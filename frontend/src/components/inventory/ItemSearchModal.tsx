@@ -196,7 +196,7 @@ export default function ItemSearchModal({
                 onChange={(e) => setSelectedWarehouse(e.target.value)}
                 className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500"
               >
-                <option value="all">UTAMA - APOTEK BERKAT</option>
+                <option value="all">Semua Gudang</option>
                 {warehouses.map((w: any) => (
                   <option key={w.id} value={w.id}>
                     {w.name}

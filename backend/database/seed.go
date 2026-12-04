@@ -61,12 +61,14 @@ func SeedInitialData(db *gorm.DB) error {
 		wh1 = models.Warehouse{
 			BranchID: branch.ID,
 			Code:     "WH01",
-			Name:     "Gudang Utama Farmasi",
+			Name:     "Gudang Utama",
 			Address:  "Lantai 1 Sayap Barat",
 			Type:     "GENERAL",
 			IsActive: true,
 		}
 		db.Create(&wh1)
+	} else if wh1.Name == "Gudang Utama Farmasi" {
+		db.Model(&wh1).Update("name", "Gudang Utama")
 	}
 
 	var wh2 models.Warehouse
@@ -74,13 +76,23 @@ func SeedInitialData(db *gorm.DB) error {
 		wh2 = models.Warehouse{
 			BranchID: branch.ID,
 			Code:     "WH02",
-			Name:     "Gudang Pendingin Cold Chain (2-8Â°C)",
-			Address:  "Ruang Refrigerator Khusus",
-			Type:     "COLD_CHAIN",
+			Name:     "Gudang Apotek",
+			Address:  "Area Apotek / Etalase Penjualan",
+			Type:     "PHARMACY",
 			IsActive: true,
 		}
 		db.Create(&wh2)
+	} else if wh2.Type == "COLD_CHAIN" {
+		db.Model(&wh2).Updates(map[string]interface{}{
+			"name":    "Gudang Apotek",
+			"address": "Area Apotek / Etalase Penjualan",
+			"type":    "PHARMACY",
+		})
 	}
+
+	// Hanya ada dua gudang: Gudang Utama & Gudang Apotek.
+	// Hapus (soft delete) gudang contoh lama hasil seed sebelumnya.
+	db.Where("branch_id = ? AND code IN ?", branch.ID, []string{"UTAMA", "02"}).Delete(&models.Warehouse{})
 
 	// 4. Seed Permissions
 	perms := []struct {
@@ -701,37 +713,22 @@ func SeedInitialData(db *gorm.DB) error {
 		}
 	}
 
-	// 23. Seed Warehouses / Dept (Screenshot 5)
+	// 23. Lengkapi data Dept/Gudang (hanya Gudang Utama & Gudang Apotek)
 	whs := []struct {
-		Code, Name, Func, Desc, Acc, Addr, Email string
+		ID         uuid.UUID
+		Func, Desc string
 	}{
-		{"UTAMA", "Apotek Berkat Utama", "Utama", "APOTEK BERKAT", "1-2010 - PERSEDIAAN BARANG", "JL.PURNAMA", "apotikberkat@gmail.com"},
-		{"02", "Gudang Farmasi 02", "Utama", "GUDANG", "1-2010 - PERSEDIAAN BARANG", "JL.PURNAMA", ""},
+		{wh1.ID, "Utama", "GUDANG UTAMA"},
+		{wh2.ID, "Gudang", "GUDANG APOTEK"},
 	}
 	for _, w := range whs {
-		var whItem models.Warehouse
-		if err := db.Where("branch_id = ? AND code = ?", branch.ID, w.Code).First(&whItem).Error; err != nil {
-			whItem = models.Warehouse{
-				BranchID:    branch.ID,
-				Code:        w.Code,
-				Name:        w.Name,
-				Function:    w.Func,
-				Description: w.Desc,
-				AccountCode: w.Acc,
-				Address:     w.Addr,
-				Email:       w.Email,
-				Type:        "GENERAL",
-				IsActive:    true,
-			}
-			db.Create(&whItem)
-		} else {
-			whItem.Function = w.Func
-			whItem.Description = w.Desc
-			whItem.AccountCode = w.Acc
-			whItem.Address = w.Addr
-			whItem.Email = w.Email
-			db.Save(&whItem)
-		}
+		db.Model(&models.Warehouse{}).
+			Where("id = ? AND (description IS NULL OR description = '')", w.ID).
+			Updates(map[string]interface{}{
+				"function":     w.Func,
+				"description":  w.Desc,
+				"account_code": "1-2010 - PERSEDIAAN BARANG",
+			})
 	}
 
 	// 24. Seed Payment Methods

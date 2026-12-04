@@ -56,6 +56,17 @@ export const formatDate = (dateStr: string): string => {
   });
 };
 
+export const formatDateOnly = (dateStr: string): string => {
+  if (!dateStr) return "-";
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
 export const resolveAssetUrl = (url?: string | null): string => {
   if (!url) return "";
   if (url.startsWith("data:") || url.startsWith("http://") || url.startsWith("https://")) {

@@ -1,5 +1,7 @@
 "use client";
 
+import { SelectedItemImage } from "@/components/common/SelectedItemImage";
+
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +29,7 @@ import {
   FileText,
   Truck,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { CariObatSalesModal } from "./CariObatSalesModal";
 import { CariPelangganModal } from "./CariPelangganModal";
@@ -987,12 +989,24 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             </label>
             <select
               value={spType}
-              onChange={(e) => setSpType(e.target.value)}
-              className="w-full h-6 px-1.5 py-0 border border-emerald-300 rounded text-[11px] font-semibold text-emerald-800 bg-emerald-50/40 focus:outline-none focus:border-emerald-500 cursor-pointer"
+              disabled={isCompleted}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                if (nextType !== spType) {
+                  setSpType(nextType);
+                  if (items.length > 0) {
+                    setItems([]);
+                    setSelectedRowIndex(null);
+                  }
+                }
+              }}
+              className={`w-full h-6 px-1.5 py-0 border border-emerald-300 rounded text-[11px] font-semibold focus:outline-none focus:border-emerald-500 ${
+                isCompleted
+                  ? "bg-slate-100 text-slate-500 cursor-not-allowed"
+                  : "text-emerald-800 bg-emerald-50/40 cursor-pointer"
+              }`}
             >
               <option value="REGULER">SP REGULER</option>
-              <option value="NARKOTIKA">SP NARKOTIKA</option>
-              <option value="PSIKOTROPIKA">SP PSIKOTROPIKA</option>
               <option value="PREKURSOR">SP PREKURSOR</option>
               <option value="OOT">SP OOT</option>
             </select>
@@ -1166,7 +1180,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                           {row.batch_mode === "MANUAL" && row.batch_number ? (
                             <span className="font-mono">
                               {row.batch_number}
-                              {row.expired_date ? ` (${formatDate(row.expired_date)})` : ""}
+                              {row.expired_date ? ` (${formatDateOnly(row.expired_date)})` : ""}
                             </span>
                           ) : (
                             <span>Auto FEFO ▾</span>
@@ -1221,6 +1235,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             </div>
             {selectedItem ? (
               <div className="space-y-1.5 text-slate-700">
+                <SelectedItemImage productId={selectedItem.product_id} alt={selectedItem.name} />
                 <div>
                   <span className="text-[10px] text-slate-400 block">Kode &amp; Nama:</span>
                   <div className="font-bold text-slate-900 leading-tight">
@@ -1709,6 +1724,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
 
       {/* MODAL 2: CARI OBAT / ITEM (CariObatSalesModal) */}
       <CariObatSalesModal
+        spType={spType}
         isOpen={isItemModalOpen}
         onClose={() => setIsItemModalOpen(false)}
         onSelect={handleSelectItem}

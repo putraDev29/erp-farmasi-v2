@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -24,7 +24,7 @@ import {
   PackagePlus,
   ShieldAlert,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
 
@@ -582,7 +582,7 @@ export const AlurVerifikasiReturPenjualanModal: React.FC<AlurVerifikasiReturPenj
                               </td>
                               <td className="p-2 border-r border-slate-100 text-slate-600 font-mono text-[10.5px]">
                                 {it.batch_number ? `Batch: ${it.batch_number}` : "-"}
-                                {it.expired_date && ` (ED: ${formatDate(it.expired_date)})`}
+                                {it.expired_date && ` (ED: ${formatDateOnly(it.expired_date)})`}
                               </td>
                               <td className="p-2 text-right font-mono font-bold text-slate-800 border-r border-slate-100">
                                 {it.qty} {it.unit?.name || "PCS"}
@@ -720,7 +720,7 @@ export const AlurVerifikasiReturPenjualanModal: React.FC<AlurVerifikasiReturPenj
                                   {isGudang && !isAdmin ? (
                                     <span className="font-mono text-[10.5px] text-slate-700">
                                       {conf.batch_number ? `Batch: ${conf.batch_number}` : "-"}
-                                      {conf.expired_date && ` (ED: ${formatDate(conf.expired_date)})`}
+                                      {conf.expired_date && ` (ED: ${formatDateOnly(conf.expired_date)})`}
                                     </span>
                                   ) : (
                                     <div className="flex gap-1.5">
@@ -986,6 +986,8 @@ export const AlurVerifikasiReturPenjualanModal: React.FC<AlurVerifikasiReturPenj
                     >
                       {ret?.settlement_status === "SETTLED"
                         ? "Keuangan Sudah Diselesaikan"
+                        : ret?.settlement_status === "PARTIAL"
+                        ? `Terpakai Sebagian — Sisa ${formatCurrency(ret?.settle_remaining || 0)}`
                         : "Menunggu Penyelesaian di Bayar Piutang"}
                     </span>
                   </div>
@@ -1106,7 +1108,7 @@ export const AlurVerifikasiReturPenjualanModal: React.FC<AlurVerifikasiReturPenj
                       <td className="p-2.5 font-medium text-slate-800">{it.product?.name}</td>
                       <td className="p-2.5 text-slate-600 font-mono text-[11px]">
                         {it.batch_number ? `Batch: ${it.batch_number}` : "-"}
-                        {it.expired_date && ` (ED: ${formatDate(it.expired_date)})`}
+                        {it.expired_date && ` (ED: ${formatDateOnly(it.expired_date)})`}
                       </td>
                       <td className="p-2.5 text-center">
                         <span

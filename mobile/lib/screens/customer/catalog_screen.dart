@@ -76,6 +76,19 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       color: AppTheme.textPrimary,
                     ),
                   ),
+                  if (product.fullImageUrl != null) ...[
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.network(
+                        product.fullImageUrl!,
+                        height: 140,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   Text(
                     'Stok Gudang: ${product.physicalStock.toStringAsFixed(0)} ${product.unitName}',

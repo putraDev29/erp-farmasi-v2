@@ -69,7 +69,10 @@ export function LogoBerkatJayaPharma({ className = "w-12 h-12" }: { className?: 
 
 export interface SingleSPSheetProps {
   supplierName: string;
+  supplierAddress?: string;
+  supplierPhone?: string;
   spNumber: string;
+  spType?: string;
   formattedDate: string;
   items: any[];
   apjName: string;
@@ -83,7 +86,10 @@ export interface SingleSPSheetProps {
 
 export function SingleSPSheet({
   supplierName,
+  supplierAddress,
+  supplierPhone,
   spNumber,
+  spType = "REGULER",
   formattedDate,
   items,
   apjName,
@@ -96,6 +102,129 @@ export function SingleSPSheet({
 }: SingleSPSheetProps) {
   const minRows = 8;
   const fillerCount = Math.max(0, minRows - items.length);
+  const normalizedSpType = (spType || "REGULER").toUpperCase();
+
+  if (normalizedSpType === "PREKURSOR") {
+    return (
+      <div
+        className="p-5 sm:p-7 font-sans text-xs bg-white text-slate-900 select-text flex flex-col justify-between print:p-0 print:border-none print:shadow-none"
+        style={{
+          minHeight: "650px",
+          pageBreakAfter: "always",
+          breakAfter: "page",
+        }}
+      >
+        <div>
+          <div className="text-center mb-3">
+            <h2 className="font-bold text-sm tracking-wider uppercase underline">
+              SURAT PESANAN OBAT PREKURSOR FARMASI
+            </h2>
+            <div className="text-xs mt-1 font-mono">Nomor : {spNumber}</div>
+          </div>
+
+          <div className="space-y-1 text-[11px] mb-3">
+            <div className="font-semibold">Yang bertanda tangan dibawah ini :</div>
+            <div className="grid grid-cols-12">
+              <span className="col-span-3">Nama</span>
+              <span className="col-span-9">: {apjName}</span>
+            </div>
+            <div className="grid grid-cols-12">
+              <span className="col-span-3">Jabatan</span>
+              <span className="col-span-9">: Apoteker Penanggung Jawab</span>
+            </div>
+            <div className="font-semibold pt-1">Mengajukan pesanan obat prekursor farmasi kepada :</div>
+            <div className="grid grid-cols-12">
+              <span className="col-span-3">Nama Supplier</span>
+              <span className="col-span-9">: {supplierName}</span>
+            </div>
+            <div className="grid grid-cols-12">
+              <span className="col-span-3">Alamat</span>
+              <span className="col-span-9">: {supplierAddress || "-"}</span>
+            </div>
+            <div className="grid grid-cols-12">
+              <span className="col-span-3">Telp</span>
+              <span className="col-span-9">: {supplierPhone || "-"}</span>
+            </div>
+            <div className="font-semibold pt-1">Dengan obat prekursor farmasi yang dipesan adalah :</div>
+          </div>
+
+          <div className="border border-slate-900">
+            <table className="w-full border-collapse text-[10.5px]">
+              <thead>
+                <tr className="border-b border-slate-900 bg-slate-50 text-slate-900 font-bold text-center">
+                  <th className="py-1 px-1 border-r border-slate-900 w-[5%]">No</th>
+                  <th className="py-1 px-1.5 border-r border-slate-900 w-[21%]">Nama Obat Prekursor Farmasi</th>
+                  <th className="py-1 px-1.5 border-r border-slate-900 w-[16%]">Prekursor Farmasi</th>
+                  <th className="py-1 px-1.5 border-r border-slate-900 w-[13%]">Bentuk sediaan</th>
+                  <th className="py-1 px-1.5 border-r border-slate-900 w-[12%]">Kekuatan</th>
+                  <th className="py-1 px-1.5 border-r border-slate-900 w-[11%]">Satuan</th>
+                  <th className="py-1 px-1.5 border-r border-slate-900 w-[10%]">Jumlah</th>
+                  <th className="py-1 px-1.5 w-[12%]">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((it: any, idx: number) => {
+                  const prodName = it.product?.name || it.name || "Obat Prekursor";
+                  const activeIng = it.product?.active_ingredient || it.product?.generic_name || "-";
+                  const dosageForm = it.product?.dosage_form || "-";
+                  const strength = it.product?.strength || "-";
+                  const unitName = it.unit?.name || it.unit?.code || "Box";
+                  const qty = Number(it.qty) || 0;
+                  return (
+                    <tr key={it.id || idx} className="border-b border-slate-800/60 h-6 text-slate-900">
+                      <td className="py-0.5 px-1 text-center border-r border-slate-900">{idx + 1}.</td>
+                      <td className="py-0.5 px-1.5 border-r border-slate-900 font-semibold">{prodName}</td>
+                      <td className="py-0.5 px-1.5 border-r border-slate-900">{activeIng}</td>
+                      <td className="py-0.5 px-1.5 border-r border-slate-900 text-center">{dosageForm}</td>
+                      <td className="py-0.5 px-1.5 border-r border-slate-900 text-center">{strength}</td>
+                      <td className="py-0.5 px-1.5 border-r border-slate-900 text-center">{unitName}</td>
+                      <td className="py-0.5 px-1.5 border-r border-slate-900 text-center font-mono font-bold">{qty}</td>
+                      <td className="py-0.5 px-1.5 text-center font-medium">{qty} {unitName}</td>
+                    </tr>
+                  );
+                })}
+                {Array.from({ length: fillerCount }).map((_, idx) => (
+                  <tr key={`fill-${idx}`} className="border-b border-slate-800/40 h-6">
+                    <td className="border-r border-slate-900" />
+                    <td className="border-r border-slate-900" />
+                    <td className="border-r border-slate-900" />
+                    <td className="border-r border-slate-900" />
+                    <td className="border-r border-slate-900" />
+                    <td className="border-r border-slate-900" />
+                    <td className="border-r border-slate-900" />
+                    <td />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="mt-4 flex justify-between items-end text-[10.5px]">
+          <div className="space-y-0.5">
+            <div className="font-semibold">Obat prekursor farmasi tersebut akan digunakan untuk:</div>
+            <div>Nama Perusahaan : PT Berkat Jaya Pharma</div>
+            <div>Izin PBF : 81201151705760001</div>
+            <div>Alamat : Jl. Karya Baru No. 43 Pontianak Selatan</div>
+          </div>
+          <div className="text-center min-w-[160px]">
+            <div>Pontianak, {formattedDate}</div>
+            <div className="mt-1 font-semibold">Pemesan</div>
+            <div className="h-14 flex items-center justify-center relative">
+              {stampUrl && (
+                <img src={stampUrl} alt="Stempel" className="h-12 object-contain opacity-80" />
+              )}
+              {signatureUrl && (
+                <img src={signatureUrl} alt="TTD" className="h-12 object-contain -ml-6" />
+              )}
+            </div>
+            <div className="font-bold underline">{apjName}</div>
+            <div className="text-[9.5px] font-mono">SIPA: {apjSipaNo}</div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -160,20 +289,61 @@ export function SingleSPSheet({
         {/* 3. Document Title */}
         <div className="text-center my-2">
           <h2 className="font-bold text-sm tracking-wider uppercase inline-block border-b-2 border-slate-900 pb-0.5">
-            SURAT PESANAN
+            {normalizedSpType === "OOT"
+              ? "SURAT PESANAN OBAT-OBAT TERTENTU"
+              : normalizedSpType === "NARKOTIKA"
+              ? "SURAT PESANAN NARKOTIKA"
+              : normalizedSpType === "PSIKOTROPIKA"
+              ? "SURAT PESANAN PSIKOTROPIKA"
+              : "SURAT PESANAN"}
           </h2>
         </div>
 
-        {/* 4. Items Table matching Image 1 */}
+        {/* 4. Items Table */}
         <div className="relative border border-slate-900 mt-2">
+          {normalizedSpType === "OOT" ? (
+            <table className="w-full border-collapse text-[10.5px]">
+              <thead>
+                <tr className="border-b border-slate-900 bg-slate-50 text-slate-900 font-bold text-center">
+                  <th className="py-1 px-1 border-r border-slate-900 w-[6%]">No.</th>
+                  <th className="py-1 px-1.5 border-r border-slate-900 text-left w-[26%]">Nama Obat Mengandung OOT Farmasi</th>
+                  <th className="py-1 px-1.5 border-r border-slate-900 w-[18%]">Kandungan</th>
+                  <th className="py-1 px-1.5 border-r border-slate-900 w-[20%]">Bentuk dan Kekuatan Sediaan</th>
+                  <th className="py-1 px-1 border-r border-slate-900 w-[10%]">Satuan</th>
+                  <th className="py-1 px-1 border-r border-slate-900 w-[10%]">Jumlah</th>
+                  <th className="py-1 px-1 w-[10%]">Ket</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((it: any, idx: number) => {
+                  const prodName = it.product?.name || it.name || "Obat OOT";
+                  const activeIng = it.product?.active_ingredient || it.product?.generic_name || "-";
+                  const formStrength = [it.product?.dosage_form, it.product?.strength].filter(Boolean).join(" ") || "-";
+                  const unitName = it.unit?.name || it.unit?.code || "Box";
+                  const qty = Number(it.qty) || 0;
+                  return (
+                    <tr key={it.id || idx} className="border-b border-slate-800/60 h-7 text-slate-900">
+                      <td className="py-1 px-1 text-center border-r border-slate-900 font-medium">{idx + 1}.</td>
+                      <td className="py-1 px-1.5 border-r border-slate-900 font-semibold">{prodName}</td>
+                      <td className="py-1 px-1.5 border-r border-slate-900">{activeIng}</td>
+                      <td className="py-1 px-1.5 border-r border-slate-900 text-center">{formStrength}</td>
+                      <td className="py-1 px-1 border-r border-slate-900 text-center">{unitName}</td>
+                      <td className="py-1 px-1 border-r border-slate-900 text-center font-mono font-bold">{qty}</td>
+                      <td className="py-1 px-1 text-center">{qty} {unitName}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
           <table className="w-full border-collapse text-[11px]">
             <thead>
               <tr className="border-b border-slate-900 bg-slate-50 text-slate-900 font-bold text-center">
-                <th className="py-1 px-1.5 border-r border-slate-900 w-[7%]">No.</th>
-                <th className="py-1 px-2 border-r border-slate-900 text-left w-[47%]">Nama Obat</th>
-                <th className="py-1 px-1.5 border-r border-slate-900 w-[12%]">Jmh</th>
-                <th className="py-1 px-2 border-r border-slate-900 text-left w-[24%]">Terbilang</th>
-                <th className="py-1 px-1.5 w-[10%]">Sat</th>
+                <th className="py-1 px-1.5 border-r border-slate-900 w-[6%]">No.</th>
+                <th className="py-1 px-2 border-r border-slate-900 text-left w-[44%]">Nama Obat</th>
+                <th className="py-1 px-1.5 border-r border-slate-900 w-[10%]">Jmh</th>
+                <th className="py-1 px-1.5 border-r border-slate-900 w-[12%]">Sat</th>
+                <th className="py-1 px-1.5 w-[28%]">Keterangan</th>
               </tr>
             </thead>
             <tbody>
@@ -192,11 +362,11 @@ export function SingleSPSheet({
                     <td className="py-1 px-1.5 text-center border-r border-slate-900 font-mono font-bold">
                       {qty}
                     </td>
-                    <td className="py-1 px-2 border-r border-slate-900 italic text-slate-800">
-                      {terbilangQty(qty)}
+                    <td className="py-1 px-1 text-center border-r border-slate-900 font-medium">
+                      {unitName}
                     </td>
                     <td className="py-1 px-1 text-center font-medium">
-                      {unitName}
+                      {terbilangQty(qty).toLowerCase()} {String(unitName).replace(/\s*\/\s*/g, "/").toLowerCase()}
                     </td>
                   </tr>
                 );
@@ -208,12 +378,12 @@ export function SingleSPSheet({
                   <td className="border-r border-slate-900"></td>
                   <td className="border-r border-slate-900"></td>
                   <td className="border-r border-slate-900"></td>
-                  <td className="border-r border-slate-900"></td>
                   <td></td>
                 </tr>
               ))}
             </tbody>
           </table>
+          )}
         </div>
       </div>
 
@@ -496,7 +666,10 @@ export function DokumenSPViewer({
             >
               <SingleSPSheet
                 supplierName={g.supplierName}
+                supplierAddress={po?.supplier?.address}
+                supplierPhone={po?.supplier?.phone}
                 spNumber={g.spNumber}
+                spType={po?.sp_type || "REGULER"}
                 formattedDate={formattedDate}
                 items={g.items}
                 apjName={apjName}
@@ -513,7 +686,10 @@ export function DokumenSPViewer({
           <div className="bg-white rounded border border-slate-200 shadow-xs print:border-none print:shadow-none print:rounded-none max-w-2xl mx-auto">
             <SingleSPSheet
               supplierName={supplierGroups[selectedSupplierTab]?.supplierName || ""}
+              supplierAddress={po?.supplier?.address}
+              supplierPhone={po?.supplier?.phone}
               spNumber={supplierGroups[selectedSupplierTab]?.spNumber || ""}
+              spType={po?.sp_type || "REGULER"}
               formattedDate={formattedDate}
               items={supplierGroups[selectedSupplierTab]?.items || []}
               apjName={apjName}

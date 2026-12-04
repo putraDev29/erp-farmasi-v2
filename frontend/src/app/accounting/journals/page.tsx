@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -47,9 +47,9 @@ export default function JournalsPage() {
   // Filters & State
   const [activeTab, setActiveTab] = useState<JournalTab>("Semua");
   const [keyword, setKeyword] = useState("");
-  const [deptGudang, setDeptGudang] = useState("UTAMA - APOTEK BERKAT");
-  const [startDate, setStartDate] = useState("2026-11-01");
-  const [endDate, setEndDate] = useState("2026-11-30");
+  const [deptGudang, setDeptGudang] = useState("all");
+  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
   const [statusFilter, setStatusFilter] = useState("Semua");
   const [sortOption, setSortOption] = useState<string>("created_at_desc");
   const [sortBy, setSortBy] = useState("created_at");
@@ -66,6 +66,14 @@ export default function JournalsPage() {
     { account_code: "", debit: 0, credit: 0, description: "" },
     { account_code: "", debit: 0, credit: 0, description: "" },
   ]);
+
+  const { data: warehouses = [] } = useQuery({
+    queryKey: ["warehouses"],
+    queryFn: async () => {
+      const res = await api.get("/warehouses");
+      return res.data?.data || [];
+    },
+  });
 
   // Accounts list for manual journal dropdown
   const { data: accounts = [] } = useQuery({
@@ -256,7 +264,12 @@ export default function JournalsPage() {
               onChange={(e) => setDeptGudang(e.target.value)}
               className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-sky-500"
             >
-              <option value="UTAMA - APOTEK BERKAT">UTAMA - APOTEK BERKAT</option>
+              <option value="all">Semua Gudang</option>
+              {warehouses.map((w: any) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
             </select>
           </div>
 

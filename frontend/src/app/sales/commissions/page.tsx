@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -24,8 +24,8 @@ export default function SalesCommissionsPage() {
   // Filters matching Ketoko Spec (Image 15)
   const [keyword, setKeyword] = useState("");
   const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState("2026-11-01");
-  const [endDate, setEndDate] = useState("2026-11-30");
+  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
   const [sortBy, setSortBy] = useState("Tanggal");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -241,7 +241,7 @@ export default function SalesCommissionsPage() {
               onChange={(e) => setSelectedWarehouse(e.target.value)}
               className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500"
             >
-              <option value="all">UTAMA - APOTEK BERKAT</option>
+              <option value="all">Semua Gudang</option>
               {warehouses.map((w: any) => (
                 <option key={w.id} value={w.id}>
                   {w.name}

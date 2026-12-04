@@ -141,6 +141,7 @@ func MigrateDB(db *gorm.DB) error {
 		&models.PurchaseReturn{},
 		&models.PurchaseReturnItem{},
 		&models.PurchaseReturnStatusLog{},
+		&models.PurchaseReturnDebtCut{},
 		&models.SupplierPayment{},
 		&models.SupplierPaymentDetail{},
 
@@ -153,6 +154,7 @@ func MigrateDB(db *gorm.DB) error {
 		&models.SalesReturn{},
 		&models.SalesReturnItem{},
 		&models.SalesReturnStatusLog{},
+		&models.SalesReturnDebtCut{},
 		&models.CustomerPayment{},
 		&models.CustomerPaymentDetail{},
 		&models.SalesCommissionPayment{},

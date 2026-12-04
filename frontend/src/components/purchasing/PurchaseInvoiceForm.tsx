@@ -1,5 +1,7 @@
 "use client";
 
+import { SelectedItemImage } from "@/components/common/SelectedItemImage";
+
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -25,6 +27,8 @@ import {
   Layers,
   Barcode,
   ShoppingCart,
+  FolderOpen as FolderOpenIcon,
+  History as HistoryIcon,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { CurrencyInput } from "@/components/common/CurrencyInput";
@@ -33,6 +37,8 @@ import { CariItemModal } from "./CariItemModal";
 import { DetailItemModal } from "./DetailItemModal";
 import { IncludeBiayaModal } from "./IncludeBiayaModal";
 import { CariPesananModal } from "./CariPesananModal";
+import { BuktiPembayaranModal } from "./BuktiPembayaranModal";
+import { InvoiceDocumentsModal, InvoiceDeductionsPanel } from "@/components/common/InvoiceDocumentsModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 
@@ -108,6 +114,39 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   const [pbfInvoiceNo, setPbfInvoiceNo] = useState("");
   const [pbfDeliveryOrderNo, setPbfDeliveryOrderNo] = useState("");
   const [taxInvoiceNo, setTaxInvoiceNo] = useState("");
+  const [taxInvoiceDupMsg, setTaxInvoiceDupMsg] = useState("");
+  const [isRiwayatPembayaranOpen, setIsRiwayatPembayaranOpen] = useState(false);
+  const [isDokumenOpen, setIsDokumenOpen] = useState(false);
+  const closeDokumen = React.useCallback(() => setIsDokumenOpen(false), []);
+  const [isCheckingTaxInvoice, setIsCheckingTaxInvoice] = useState(false);
+
+  /** Cek ke server apakah No. Faktur Pajak sudah dipakai faktur pembelian lain. Mengembalikan pesan error atau "". */
+  const checkTaxInvoiceDuplicate = async (value: string): Promise<string> => {
+    const no = value.trim();
+    if (!no) return "";
+    const params = new URLSearchParams({ no });
+    if (isEdit && invoiceId) params.append("exclude_id", invoiceId);
+    const res = await api.get(`/purchases/check-tax-invoice?${params.toString()}`);
+    const d = res.data?.data;
+    return d?.exists ? d.message || `No. Faktur Pajak "${no}" sudah dipakai pada faktur ${d.invoice_no}.` : "";
+  };
+
+  const handleTaxInvoiceBlur = async () => {
+    if (!taxInvoiceNo.trim()) {
+      setTaxInvoiceDupMsg("");
+      return;
+    }
+    setIsCheckingTaxInvoice(true);
+    try {
+      const msg = await checkTaxInvoiceDuplicate(taxInvoiceNo);
+      setTaxInvoiceDupMsg(msg);
+      if (msg) alert(msg);
+    } catch {
+      // abaikan: validasi tetap dilakukan server saat simpan
+    } finally {
+      setIsCheckingTaxInvoice(false);
+    }
+  };
   const [isPbfDocModalOpen, setIsPbfDocModalOpen] = useState(false);
   const [pbfDocCount, setPbfDocCount] = useState(0);
 
@@ -144,6 +183,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   // Bottom form state
   const [notes, setNotes] = useState("");
   const [deliveryMethod, setDeliveryMethod] = useState<"DIKIRIM" | "DIAMBIL">("DIKIRIM");
+  const [spType, setSpType] = useState("REGULER");
   const [dueDate, setDueDate] = useState(() => {
     return new Date().toISOString().split("T")[0];
   });
@@ -796,6 +836,11 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       if (items.length === 0) {
         throw new Error("Tabel item pembelian masih kosong. Silakan klik [+ Item].");
       }
+      const dupTaxMsg = await checkTaxInvoiceDuplicate(taxInvoiceNo);
+      if (dupTaxMsg) {
+        setTaxInvoiceDupMsg(dupTaxMsg);
+        throw new Error(dupTaxMsg);
+      }
 
       const defaultUnit =
         units.find((u: any) => u.name === "Pcs / Buah" || u.code === "PCS") || units[0];
@@ -971,17 +1016,24 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
               </span>
             )}
           </div>
-          {!isVerifiedByAdmin && (
-            <button
-              type="button"
-              onClick={() => verifyMutation.mutate()}
-              disabled={verifyMutation.isPending}
-              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-xs flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50"
-            >
-              <Check className="w-3.5 h-3.5 stroke-[3]" />
-              <span>{verifyMutation.isPending ? "Memverifikasi..." : "Verifikasi & Masuk Stok Sekarang"}</span>
-            </button>
-          )}
+          {!isVerifiedByAdmin &&
+            (existingInvoice.verification_status === "VERIFIKASI_GUDANG" ? (
+              <button
+                type="button"
+                onClick={() => verifyMutation.mutate()}
+                disabled={verifyMutation.isPending}
+                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-xs flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50"
+              >
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                <span>{verifyMutation.isPending ? "Memverifikasi..." : "Verifikasi & Masuk Stok Sekarang"}</span>
+              </button>
+            ) : (
+              <span className="px-2 py-1 rounded border border-amber-300 bg-white text-[11px] font-semibold text-amber-800">
+                {existingInvoice.verification_status === "REJECTED"
+                  ? "Faktur ditolak — stok tidak masuk"
+                  : "Menunggu penerimaan barang oleh Gudang — stok belum bertambah"}
+              </span>
+            ))}
         </div>
       )}
 
@@ -1004,7 +1056,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
           </div>
         </div>
 
-        <div className="md:col-span-6">
+        <div className="md:col-span-3">
           <label className="block text-slate-600 text-[10px] mb-0.5 font-medium">Supplier :</label>
           <div className="flex gap-1">
             <div
@@ -1038,6 +1090,35 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
           </div>
         </div>
 
+        <div className="md:col-span-3">
+          <label className="block text-slate-600 text-[10px] mb-0.5 font-medium">
+            No. Faktur Pajak :
+            {isCheckingTaxInvoice && <span className="ml-1 text-slate-400">(mengecek...)</span>}
+          </label>
+          <input
+            type="text"
+            value={taxInvoiceNo}
+            disabled={isVerifiedByAdmin}
+            onChange={(e) => {
+              setTaxInvoiceNo(e.target.value);
+              if (taxInvoiceDupMsg) setTaxInvoiceDupMsg("");
+            }}
+            onBlur={handleTaxInvoiceBlur}
+            placeholder="Input manual, mis. 010.000-26.12345678"
+            title={taxInvoiceDupMsg || "Nomor Faktur Pajak dari supplier (harus unik)"}
+            className={`w-full h-6 px-2 border rounded text-[11px] font-mono ${
+              taxInvoiceDupMsg
+                ? "border-rose-500 bg-rose-50 text-rose-700 focus:outline-none"
+                : isVerifiedByAdmin
+                ? "border-slate-300 bg-slate-100 text-slate-500 cursor-not-allowed"
+                : "border-slate-300 bg-white focus:outline-none focus:border-sky-500"
+            }`}
+          />
+          {taxInvoiceDupMsg && (
+            <p className="mt-0.5 text-[9.5px] leading-tight text-rose-600 font-semibold">{taxInvoiceDupMsg}</p>
+          )}
+        </div>
+
         {/* ROW 2: Masuk Ke (col-3) | PPN (col-3) | Pesanan (col-6) */}
         <div className="md:col-span-3">
           <label className="block text-slate-600 text-[10px] mb-0.5 font-medium">
@@ -1061,7 +1142,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
           </select>
         </div>
 
-        <div className="md:col-span-3">
+        <div className="md:col-span-2">
           <label className="block text-slate-600 text-[10px] mb-0.5 font-medium">PPN :</label>
           <select
             value={ppnType}
@@ -1089,7 +1170,36 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
           </select>
         </div>
 
-        <div className="md:col-span-3">
+        <div className="md:col-span-2">
+          <label className="block text-slate-600 text-[10px] mb-0.5 font-medium">
+            Jenis SP (BPOM) :
+          </label>
+          <select
+            value={spType}
+            disabled={isVerifiedByAdmin}
+            onChange={(e) => {
+              const nextType = e.target.value;
+              if (nextType !== spType) {
+                setSpType(nextType);
+                if (items.length > 0) {
+                  setItems([]);
+                  setSelectedRowIndex(null);
+                }
+              }
+            }}
+            className={`w-full h-6 px-1.5 border border-emerald-300 rounded text-[11px] font-semibold ${
+              isVerifiedByAdmin
+                ? "bg-slate-100 text-slate-500 cursor-not-allowed"
+                : "bg-emerald-50/40 text-emerald-800 focus:outline-none focus:border-emerald-500 cursor-pointer"
+            }`}
+          >
+            <option value="REGULER">SP REGULER</option>
+            <option value="OOT">SP OOT</option>
+            <option value="PREKURSOR">SP PREKURSOR</option>
+          </select>
+        </div>
+
+        <div className="md:col-span-2">
           <label className="block text-slate-600 text-[10px] mb-0.5 font-medium">
             Metode Pengiriman :
           </label>
@@ -1266,6 +1376,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
 
             {selectedItemRow ? (
               <div className="space-y-1 text-slate-600 text-[10.5px]">
+                <SelectedItemImage productId={selectedItemRow.product_id} alt={selectedItemRow.name} />
                 <div>
                   <span className="text-slate-400 block text-[9.5px]">Kode & Nama:</span>
                   <strong className="text-slate-800 text-[11px] block leading-tight">
@@ -1673,6 +1784,9 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         </div>
       </div>
 
+      {/* Potongan hutang (retur / potongan bayar) — hanya tampil bila ada */}
+      {isEdit && invoiceId && <InvoiceDeductionsPanel mode="purchase" invoiceId={invoiceId} />}
+
       {/* 6. Bottom Master Actions matching Gambar 2 */}
       {/* [+ Tambah] [💾 Simpan] [🗑️ Hapus] [🖨️ Cetak] [💳 Bayar] */}
       <div className="flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-slate-200 shrink-0">
@@ -1837,6 +1951,30 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             <CreditCard className={`w-3 h-3 ${isPaid || isPaymentSubmitted ? "text-slate-400" : "text-amber-600"}`} />
             <span>Bayar</span>
           </button>
+
+          {/* Riwayat Pembayaran & Dokumen (hanya untuk faktur yang sudah tersimpan) */}
+          {isEdit && invoiceId && (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsRiwayatPembayaranOpen(true)}
+                className="h-6 px-2.5 bg-white hover:bg-sky-50 border border-sky-500 text-sky-700 font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 cursor-pointer"
+                title="Lihat Faktur Pembayaran & Riwayat Hutang"
+              >
+                <HistoryIcon className="w-3 h-3" />
+                <span>Riwayat Pembayaran</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsDokumenOpen(true)}
+                className="h-6 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 cursor-pointer"
+                title="Dokumen Pembelian"
+              >
+                <FolderOpenIcon className="w-3 h-3" />
+                <span>Dokumen</span>
+              </button>
+            </>
+          )}
         </div>
 
         <div className="text-[10px] text-slate-400 flex flex-wrap items-center gap-2">
@@ -1882,6 +2020,18 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       {/* MODALS */}
       {/* ========================================================= */}
 
+      <BuktiPembayaranModal
+        isOpen={isRiwayatPembayaranOpen}
+        onClose={() => setIsRiwayatPembayaranOpen(false)}
+        purchaseId={invoiceId}
+      />
+      <InvoiceDocumentsModal
+        isOpen={isDokumenOpen}
+        onClose={closeDokumen}
+        mode="purchase"
+        invoice={existingInvoice}
+      />
+
       {/* MODAL 1: CARI SUPPLIER */}
       <CariSupplierModal
         isOpen={isSupplierModalOpen}
@@ -1897,6 +2047,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         onSelect={handleItemChosen}
         supplierCode={selectedSupplier?.code || ""}
         defaultWarehouseId={warehouseId}
+        spType={spType}
       />
 
       {/* MODAL 3: DETAIL ITEM EDIT (Screenshot 2) */}

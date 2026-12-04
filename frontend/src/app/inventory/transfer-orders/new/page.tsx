@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -19,7 +19,7 @@ export default function NewTransferOrderPage() {
   const queryClient = useQueryClient();
 
   const [dateStr, setDateStr] = useState("18/11/2026 19:41:22");
-  const [deliveryDate, setDeliveryDate] = useState("2026-11-18");
+  const [deliveryDate, setDeliveryDate] = useState((d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date()));
   const [fromWarehouseId, setFromWarehouseId] = useState("");
   const [toWarehouseId, setToWarehouseId] = useState("");
   const [orderStatus, setOrderStatus] = useState("PENDING");

@@ -1,5 +1,7 @@
 "use client";
 
+import { SelectedItemImage } from "@/components/common/SelectedItemImage";
+
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -25,8 +27,10 @@ import {
   Calculator,
   Undo2,
   Barcode,
+  FolderOpen as FolderOpenIcon,
+  History as HistoryIcon,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { CariObatSalesModal } from "./CariObatSalesModal";
 import { CariPelangganModal } from "./CariPelangganModal";
@@ -34,6 +38,7 @@ import { DetailItemSalesModal } from "./DetailItemSalesModal";
 import { FakturPenjualanDotMatrixModal } from "./FakturPenjualanDotMatrixModal";
 import { StrukKasirThermalModal } from "./StrukKasirThermalModal";
 import { RiwayatPembayaranSalesModal } from "./RiwayatPembayaranSalesModal";
+import { InvoiceDocumentsModal, InvoiceDeductionsPanel } from "@/components/common/InvoiceDocumentsModal";
 import { PilihBatchEDModal } from "./PilihBatchEDModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
@@ -104,6 +109,8 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   const [isThermalPrintOpen, setIsThermalPrintOpen] = useState(false);
   const [isThermalPrintAfterSave, setIsThermalPrintAfterSave] = useState(false);
   const [isRiwayatPembayaranOpen, setIsRiwayatPembayaranOpen] = useState(false);
+  const [isDokumenOpen, setIsDokumenOpen] = useState(false);
+  const closeDokumen = React.useCallback(() => setIsDokumenOpen(false), []);
   const [barcodeInput, setBarcodeInput] = useState("");
   const [barcodeError, setBarcodeError] = useState<string | null>(null);
 
@@ -278,19 +285,23 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
     if (customers.length > 0 && !hasInitializedCustomer.current) {
       hasInitializedCustomer.current = true;
       if (mode === "CASHIER") {
-        const cashCust = customers.find(
-          (c: any) =>
-            c.code === "01" ||
-            c.code?.toLowerCase() === "cash" ||
-            c.name?.toLowerCase().includes("cash") ||
-            c.name?.toLowerCase().includes("umum")
+        if (isEdit) return; // transaksi lama: pelanggan diambil dari data sale
+        const kasirCust = customers.find(
+          (c: any) => c.code?.toUpperCase() === "KASIR" || c.name?.toUpperCase() === "KASIR"
         );
-        setSelectedCustomer(cashCust || null);
+        if (kasirCust) {
+          setSelectedCustomer(kasirCust);
+        } else {
+          api
+            .get("/sales/kasir-customer")
+            .then((res) => res.data?.data && setSelectedCustomer(res.data.data))
+            .catch(() => setSelectedCustomer(null));
+        }
       } else {
         setSelectedCustomer(customers[0]);
       }
     }
-  }, [customers, mode]);
+  }, [customers, mode, isEdit]);
 
   // Load existing Sale if isEdit
   const { data: existingSale } = useQuery({
@@ -306,7 +317,12 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   // Status apakah pembayaran sudah disubmit
   // Sesuai aturan: jika pembayaran sudah disubmit, tombol bayar didisable karena pelunasan piutang dilakukan melalui menu Bayar Piutang
   // Status apakah transaksi penjualan sudah diposting / selesai -> Transaksi Terkunci
-  const isInvoiceLocked = Boolean(
+  // Transaksi kasir (POS) yang sudah POSTED tetap boleh diubah: backend membalik stok, jurnal & kas lalu memposting ulang
+  const isCashierEditable = Boolean(
+    mode === "CASHIER" && existingSale && existingSale.type === "POS" && existingSale.status === "POSTED"
+  );
+
+  const isInvoiceLocked = !isCashierEditable && Boolean(
     existingSale && (
       existingSale.status === "POSTED" ||
       existingSale.status === "SELESAI" ||
@@ -314,7 +330,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
     )
   );
 
-  const isPaymentSubmitted = Boolean(
+  const isPaymentSubmitted = !isCashierEditable && Boolean(
     (existingSale && (
       existingSale.payment_status === "PAID" ||
       existingSale.payment_status === "PARTIAL" ||
@@ -772,9 +788,9 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
 
       const payload = {
         warehouse_id: warehouseId,
-        customer_id: selectedCustomer.id,
+        customer_id: selectedCustomer?.id || undefined,
         sales_rep_id: salesRepId || undefined,
-        type: mode === "CASHIER" ? "POS" : (spNumber || selectedCustomer.is_pharmacy_facility ? "BACKOFFICE" : "POS"),
+        type: mode === "CASHIER" ? "POS" : (spNumber || selectedCustomer?.is_pharmacy_facility ? "BACKOFFICE" : "POS"),
         tax_percent: ppnType === "Non" ? 0 : taxPercent,
         discount: calculatedNominalDiscount,
         shipping_fee: extraFeeCheckbox ? Number(extraFee) : 0,
@@ -963,7 +979,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                 type="text"
                 readOnly
                 value={selectedCustomer ? `${selectedCustomer.code || "CUST"} - ${selectedCustomer.name}` : ""}
-                placeholder={mode === "CASHIER" ? "-- Tanpa Pelanggan (Kosong / Umum) --" : "Select..."}
+                placeholder={mode === "CASHIER" ? "KASIR" : "Select..."}
                 onClick={() => setIsCustomerModalOpen(true)}
                 className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white cursor-pointer focus:outline-none focus:border-sky-500 truncate"
               />
@@ -1084,12 +1100,19 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
               </label>
               <select
                 value={spType}
-                onChange={(e) => setSpType(e.target.value)}
+                onChange={(e) => {
+                  const nextType = e.target.value;
+                  if (nextType !== spType) {
+                    setSpType(nextType);
+                    if (items.length > 0) {
+                      setItems([]);
+                      setSelectedRowIndex(null);
+                    }
+                  }
+                }}
                 className="w-full h-6 px-1.5 py-0 border border-emerald-300 rounded text-[11px] font-semibold text-emerald-800 bg-emerald-50/40 focus:outline-none focus:border-emerald-500 cursor-pointer"
               >
                 <option value="REGULER">SP REGULER</option>
-                <option value="NARKOTIKA">SP NARKOTIKA</option>
-                <option value="PSIKOTROPIKA">SP PSIKOTROPIKA</option>
                 <option value="PREKURSOR">SP PREKURSOR</option>
                 <option value="OOT">SP OOT</option>
               </select>
@@ -1233,7 +1256,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                           {row.batch_mode === "MANUAL" && row.batch_number ? (
                             <span className="font-mono">
                               {row.batch_number}
-                              {row.expired_date ? ` (${formatDate(row.expired_date)})` : ""}
+                              {row.expired_date ? ` (${formatDateOnly(row.expired_date)})` : ""}
                             </span>
                           ) : (
                             <span>Auto FEFO ▾</span>
@@ -1307,6 +1330,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
             </div>
             {selectedItem ? (
               <div className="space-y-1.5 text-slate-700">
+                <SelectedItemImage productId={selectedItem.product_id} alt={selectedItem.name} />
                 <div>
                   <span className="text-[10px] text-slate-400 block">Kode &amp; Nama:</span>
                   <div className="font-bold text-slate-900 leading-tight">
@@ -1663,6 +1687,9 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         </div>
       </div>
 
+      {/* Potongan piutang (retur / potongan bayar) — hanya tampil bila ada */}
+      {isEdit && invoiceId && <InvoiceDeductionsPanel mode="sales" invoiceId={invoiceId} />}
+
       {/* 6. Bottom Button Toolbar matching Screenshot (+ Tambah, Simpan, Hapus, Cetak, Bayar) */}
       <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5 shrink-0">
         <div className="flex items-center gap-1.5">
@@ -1821,6 +1848,19 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
               <span>Faktur Pembayaran</span>
             </button>
           )}
+
+          {/* 📁 Dokumen Penjualan (tab: berkas penjualan & riwayat pembayaran) */}
+          {isEdit && invoiceId && (
+            <button
+              type="button"
+              onClick={() => setIsDokumenOpen(true)}
+              className="h-6 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 cursor-pointer"
+              title="Dokumen Penjualan"
+            >
+              <FolderOpenIcon className="w-3 h-3" />
+              <span>Dokumen</span>
+            </button>
+          )}
         </div>
 
         {/* Status Penjualan Indicator */}
@@ -1858,6 +1898,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
 
       {/* MODAL 2: CARI OBAT / ITEM (CariObatSalesModal matching Image 2) */}
       <CariObatSalesModal
+        spType={spType}
         isOpen={isItemModalOpen}
         onClose={() => setIsItemModalOpen(false)}
         onSelect={handleSelectItem}
@@ -2542,6 +2583,13 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         isOpen={isRiwayatPembayaranOpen}
         onClose={() => setIsRiwayatPembayaranOpen(false)}
         saleId={targetPrintSaleId || invoiceId || draftSaleId}
+      />
+
+      <InvoiceDocumentsModal
+        isOpen={isDokumenOpen}
+        onClose={closeDokumen}
+        mode="sales"
+        invoice={existingSale}
       />
 
       {/* MODAL EDIT ITEM / DETAIL ITEM PENJUALAN */}

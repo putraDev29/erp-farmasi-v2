@@ -59,6 +59,7 @@ type Product struct {
 	IsSoldInPharmacy    bool    `gorm:"default:true" json:"is_sold_in_pharmacy"`                     // True jika diizinkan dijual di Apotek retail
 	DrugClassification  string  `gorm:"size:50;default:'OBAT_KERAS'" json:"drug_classification"`    // OBAT_BEBAS, OBAT_BEBAS_TERBATAS, OBAT_KERAS, PSIKOTROPIKA, NARKOTIKA, PREKURSOR, OOT, OBAT_KHUSUS_RS, ALKES, LAINNYA
 	BPOMNumber          string  `gorm:"size:100" json:"bpom_number"`                                // Nomor Izin Edar BPOM (NIE)
+	StorageLocation     string  `gorm:"size:200" json:"storage_location"`                           // Lokasi penyimpanan (gudang, suhu, kondisi)
 
 	// Tab 2: Satuan dan Harga
 	LockPriceOnSale bool       `gorm:"default:false" json:"lock_price_on_sale"`

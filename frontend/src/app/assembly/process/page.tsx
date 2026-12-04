@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -24,8 +24,8 @@ export default function AssemblyProcessPage() {
   // Filters matching Ketoko Reference (Image 3)
   const [keyword, setKeyword] = useState("");
   const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState("2026-11-01");
-  const [endDate, setEndDate] = useState("2026-11-30");
+  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
   const [sortBy, setSortBy] = useState("Tanggal");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -49,7 +49,7 @@ export default function AssemblyProcessPage() {
   const [formProductName, setFormProductName] = useState("");
   const [formProcessQty, setFormProcessQty] = useState<number>(1);
   const [formFinishedQty, setFormFinishedQty] = useState<number>(0);
-  const [formDate, setFormDate] = useState("2026-11-18");
+  const [formDate, setFormDate] = useState((d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date()));
   const [formNotes, setFormNotes] = useState("");
 
   // Queries
@@ -159,7 +159,7 @@ export default function AssemblyProcessPage() {
     setFormProductName("");
     setFormProcessQty(1);
     setFormFinishedQty(0);
-    setFormDate("2026-11-18");
+    setFormDate((d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date()));
     setFormNotes("");
     setErrorMsg(null);
   };
@@ -182,7 +182,7 @@ export default function AssemblyProcessPage() {
     setFormProductName(item.product_name || "");
     setFormProcessQty(item.process_qty || 1);
     setFormFinishedQty(item.finished_qty || 0);
-    setFormDate(item.date ? item.date.substring(0, 10) : "2026-11-18");
+    setFormDate(item.date ? item.date.substring(0, 10) : (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date()));
     setFormNotes(item.notes || "");
     setErrorMsg(null);
     setEditModalOpen(true);

@@ -35,7 +35,9 @@ export default function TrialBalancePage() {
           ) : (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-red-50 text-red-800 border border-red-200 text-[11px] font-bold">
               <AlertCircle className="w-3.5 h-3.5 text-red-600" />
-              <span>Neraca Tidak Seimbang!</span>
+              <span>
+                Neraca Tidak Seimbang! Selisih {formatCurrency(Math.abs(data?.difference ?? totalDebit - totalCredit))}
+              </span>
             </span>
           )}
         </div>

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -37,7 +37,7 @@ import {
   XCircle,
   CheckCheck,
 } from "lucide-react";
-import { api, formatCurrency, formatDate, resolveAssetUrl } from "@/lib/api";
+import { api, formatCurrency, formatDate, resolveAssetUrl , formatDateOnly } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { DokumenSPViewer } from "@/components/purchasing/DokumenSPModal";
@@ -1232,7 +1232,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
                     ) : (
                       inv.items.map((it: any, idx: number) => {
                         const batchNo = it.batch_number || it.batch?.batch_number || "-";
-                        const ed = it.expired_date || it.batch?.expired_date ? formatDate(it.expired_date || it.batch?.expired_date) : "-";
+                        const ed = it.expired_date || it.batch?.expired_date ? formatDateOnly(it.expired_date || it.batch?.expired_date) : "-";
 
                         return (
                           <tr key={it.id || idx} className="hover:bg-slate-50">

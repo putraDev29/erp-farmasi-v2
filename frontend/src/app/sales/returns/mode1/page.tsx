@@ -1,10 +1,12 @@
-"use client";
+﻿"use client";
+
+import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Search, Trash2, Save, RotateCcw } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { CariPelangganModal } from "@/components/sales/CariPelangganModal";
 import { CariItemSalesModalMode1 } from "@/components/sales/CariItemSalesModalMode1";
 
@@ -529,7 +531,7 @@ export default function SalesReturnMode1Page() {
                           <div>
                             Batch: <strong className="text-slate-700">{it.batch_number || "-"}</strong>
                           </div>
-                          <div className="text-slate-500">ED: {formatDate(it.expired_date)}</div>
+                          <div className="text-slate-500">ED: {formatDateOnly(it.expired_date)}</div>
                         </td>
                         <td className="py-0.5 px-1 text-center border-r border-slate-100">
                           <select
@@ -624,6 +626,7 @@ export default function SalesReturnMode1Page() {
             </h4>
             {selectedItemRow ? (
               <div className="space-y-1 text-slate-600 text-[10.5px]">
+                <SelectedItemImage productId={selectedItemRow.product_id} alt={selectedItemRow.name} />
                 <div>
                   <span className="text-slate-400 block text-[9.5px]">Nama Obat:</span>
                   <strong className="text-slate-800 text-[11px] block leading-tight">
@@ -643,7 +646,7 @@ export default function SalesReturnMode1Page() {
                 <div className="flex justify-between">
                   <span className="text-slate-500">Expired Date:</span>
                   <span className="font-mono text-slate-800">
-                    {formatDate(selectedItemRow.expired_date)}
+                    {formatDateOnly(selectedItemRow.expired_date)}
                   </span>
                 </div>
                 <div className="flex justify-between">

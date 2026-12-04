@@ -40,12 +40,20 @@ export default function DepositBalancePage() {
   const [selectedPartyId, setSelectedPartyId] = useState("");
   const [partyModalOpen, setPartyModalOpen] = useState(false);
   const [partySearch, setPartySearch] = useState("");
-  const [gudang, setGudang] = useState("UTAMA - APOTEK BERKAT");
+  const [gudang, setGudang] = useState("all");
   const [periode, setPeriode] = useState("November");
   const [tahun, setTahun] = useState("2026");
 
   const [page, setPage] = useState(1);
   const pageSize = 20;
+
+  const { data: warehouses = [] } = useQuery({
+    queryKey: ["warehouses"],
+    queryFn: async () => {
+      const res = await api.get("/warehouses");
+      return res.data?.data || [];
+    },
+  });
 
   // Customers & Suppliers Queries
   const { data: customers = [] } = useQuery({
@@ -229,7 +237,12 @@ export default function DepositBalancePage() {
               onChange={(e) => setGudang(e.target.value)}
               className="w-full h-6 px-2 border border-slate-300 rounded bg-white text-[11px] focus:outline-none focus:border-sky-500"
             >
-              <option value="UTAMA - APOTEK BERKAT">UTAMA - APOTEK BERKAT</option>
+              <option value="all">Semua Gudang</option>
+              {warehouses.map((w: any) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
             </select>
           </div>
         </div>

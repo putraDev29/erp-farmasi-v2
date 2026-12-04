@@ -107,15 +107,7 @@ const menuItems: MenuItem[] = [
     subItems: [
       { title: "Pesanan Pembelian", href: "/purchasing/orders" },
       { title: "Pembelian", href: "/purchasing/invoices" },
-      {
-        title: "Retur Pembelian",
-        href: "/purchasing/returns",
-        children: [
-          { title: "Retur Pembelian", href: "/purchasing/returns" },
-          { title: "Retur Baru Mode 1", href: "/purchasing/returns/mode1" },
-          { title: "Retur Baru Mode 2", href: "/purchasing/returns/mode2" },
-        ],
-      },
+      { title: "Retur Pembelian", href: "/purchasing/returns" },
       { title: "History Harga Beli", href: "/purchasing/price-history" },
       {
         title: "Bayar Hutang",
@@ -125,6 +117,7 @@ const menuItems: MenuItem[] = [
           { title: "Status Lunas BG/Cek", href: "/purchasing/payments/bg-check-status" },
         ],
       },
+      { title: "Faktur Pajak Masukan", href: "/purchasing/tax-invoices" },
     ],
   },
   {
@@ -143,15 +136,7 @@ const menuItems: MenuItem[] = [
       },
       { title: "Penjualan", href: "/sales/invoices" },
       { title: "Kasir", href: "/sales/cashier" },
-      {
-        title: "Retur Penjualan",
-        href: "/sales/returns",
-        children: [
-          { title: "Retur Penjualan", href: "/sales/returns" },
-          { title: "Retur Baru Mode 1", href: "/sales/returns/mode1" },
-          { title: "Retur Baru Mode 2", href: "/sales/returns/mode2" },
-        ],
-      },
+      { title: "Retur Penjualan", href: "/sales/returns" },
       {
         title: "Point",
         href: "/sales/points",
@@ -178,6 +163,7 @@ const menuItems: MenuItem[] = [
           { title: "Status Lunas BG/Cek", href: "/sales/commissions/bg-check-status" },
         ],
       },
+      { title: "Faktur Pajak Keluaran", href: "/sales/tax-invoices" },
       { title: "Ekspor CSV/XML Faktur Pajak", href: "/sales/tax-export" },
       { title: "Terminal Harga", href: "/sales/price-terminal" },
     ],

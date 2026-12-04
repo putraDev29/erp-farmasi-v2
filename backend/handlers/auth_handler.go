@@ -144,17 +144,24 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	}
 
 	var roleNames []string
+	var roleIDs []uuid.UUID
 	var permNames []string
 	permMap := make(map[string]bool)
 
 	for _, r := range user.Roles {
 		roleNames = append(roleNames, r.Name)
+		roleIDs = append(roleIDs, r.ID)
 		for _, p := range r.Permissions {
 			if !permMap[p.Name] {
 				permMap[p.Name] = true
 				permNames = append(permNames, p.Name)
 			}
 		}
+	}
+
+	var modulePerms []models.RoleModulePermission
+	if len(roleIDs) > 0 {
+		database.DB.Where("role_id IN ?", roleIDs).Find(&modulePerms)
 	}
 
 	// Check if this user is a customer / has linked customer record
@@ -176,8 +183,9 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		"phone":       user.Phone,
 		"company_id":  user.CompanyID,
 		"branch_id":   user.BranchID,
-		"roles":       roleNames,
-		"permissions": permNames,
+		"roles":              roleNames,
+		"permissions":        permNames,
+		"module_permissions": modulePerms,
 		"company":     user.Company,
 		"branch":      user.Branch,
 		"customer":    customer,

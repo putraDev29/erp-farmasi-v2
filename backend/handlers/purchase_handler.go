@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func getComputerName(c *gin.Context, fallback ...string) string {
@@ -769,8 +771,8 @@ func (h *PurchaseHandler) GetPurchases(c *gin.Context) {
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN suppliers ON suppliers.id = purchases.supplier_id").
-			Where("purchases.invoice_no ILIKE ? OR suppliers.name ILIKE ? OR suppliers.code ILIKE ? OR purchases.notes ILIKE ?",
-				"%"+search+"%", "%"+search+"%", "%"+search+"%", "%"+search+"%")
+			Where("purchases.invoice_no ILIKE ? OR suppliers.name ILIKE ? OR suppliers.code ILIKE ? OR purchases.notes ILIKE ? OR purchases.tax_invoice_no ILIKE ? OR purchases.pbf_invoice_no ILIKE ?",
+				"%"+search+"%", "%"+search+"%", "%"+search+"%", "%"+search+"%", "%"+search+"%", "%"+search+"%")
 	}
 
 	if warehouseID := c.Query("warehouse_id"); warehouseID != "" && warehouseID != "all" {
@@ -783,6 +785,13 @@ func (h *PurchaseHandler) GetPurchases(c *gin.Context) {
 
 	if hasDebt := c.Query("has_debt"); hasDebt == "true" {
 		query = query.Where("purchases.remaining_amount > 0")
+	}
+
+	switch c.Query("has_tax_invoice") {
+	case "true":
+		query = query.Where("COALESCE(TRIM(purchases.tax_invoice_no), '') <> ''")
+	case "false":
+		query = query.Where("COALESCE(TRIM(purchases.tax_invoice_no), '') = ''")
 	}
 
 	if startDate := c.Query("start_date"); startDate != "" {
@@ -903,6 +912,11 @@ func (h *PurchaseHandler) CreatePurchase(c *gin.Context) {
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data pembelian tidak valid", err.Error())
+		return
+	}
+
+	if dupInv, taken := purchaseTaxInvoiceTaken(companyID, uuid.Nil, req.TaxInvoiceNo); taken {
+		utils.SendError(c, http.StatusBadRequest, taxInvoiceDupMsg(req.TaxInvoiceNo, dupInv), nil)
 		return
 	}
 
@@ -1143,6 +1157,11 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 		return
 	}
 
+	if dupInv, taken := purchaseTaxInvoiceTaken(companyID, purchase.ID, req.TaxInvoiceNo); taken {
+		utils.SendError(c, http.StatusBadRequest, taxInvoiceDupMsg(req.TaxInvoiceNo, dupInv), nil)
+		return
+	}
+
 	tx := database.DB.Begin()
 
 	if req.SupplierID != uuid.Nil {
@@ -1179,6 +1198,11 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 		purchase.IsVerified = true
 		purchase.Status = "POSTED"
 	} else if req.IsVerified != nil {
+		if *req.IsVerified && !wasVerified && purchase.VerificationStatus != "VERIFIKASI_GUDANG" {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Faktur pembelian belum dapat diverifikasi: barang belum diterima & diperiksa oleh Petugas Gudang. Stok baru bertambah setelah gudang menerima barang.", nil)
+			return
+		}
 		if *req.IsVerified && !wasVerified {
 			purchase.IsVerified = true
 			now := time.Now()
@@ -1532,10 +1556,17 @@ func (h *PurchaseHandler) VerifyPurchase(c *gin.Context) {
 		return
 	}
 
+	// Stok baru boleh bertambah setelah fisik barang diterima Petugas Gudang
+	if purchase.VerificationStatus != "VERIFIKASI_GUDANG" {
+		utils.SendError(c, http.StatusBadRequest, "Faktur pembelian belum dapat diverifikasi: barang belum diterima & diperiksa oleh Petugas Gudang. Stok baru bertambah setelah gudang menerima barang.", nil)
+		return
+	}
+
 	tx := database.DB.Begin()
 
 	now := time.Now()
 	purchase.IsVerified = true
+	purchase.VerificationStatus = "APPROVED"
 	purchase.VerifiedAt = &now
 	purchase.VerifiedBy = &userID
 	purchase.Status = "POSTED"
@@ -1932,6 +1963,11 @@ func (h *PurchaseHandler) ReceiveAndVerifyPO(c *gin.Context) {
 	if req.PBFDeliveryOrderNo != "" {
 		purchase.PBFDeliveryOrderNo = req.PBFDeliveryOrderNo
 	}
+	if dupInv, taken := purchaseTaxInvoiceTaken(companyID, purchase.ID, req.TaxInvoiceNo); taken {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, taxInvoiceDupMsg(req.TaxInvoiceNo, dupInv), nil)
+		return
+	}
 	if req.TaxInvoiceNo != "" {
 		purchase.TaxInvoiceNo = req.TaxInvoiceNo
 	}
@@ -2089,6 +2125,11 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 	}
 	if req.PBFDeliveryOrderNo != "" {
 		purchase.PBFDeliveryOrderNo = req.PBFDeliveryOrderNo
+	}
+	if dupInv, taken := purchaseTaxInvoiceTaken(companyID, purchase.ID, req.TaxInvoiceNo); taken {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, taxInvoiceDupMsg(req.TaxInvoiceNo, dupInv), nil)
+		return
 	}
 	if req.TaxInvoiceNo != "" {
 		purchase.TaxInvoiceNo = req.TaxInvoiceNo
@@ -3262,7 +3303,8 @@ func (h *PurchaseHandler) GetPurchaseReturns(c *gin.Context) {
 
 	if settlementStatus := c.Query("settlement_status"); settlementStatus != "" {
 		if settlementStatus == "PENDING" {
-			query = query.Where("(purchase_returns.settlement_status = 'PENDING' OR purchase_returns.settlement_status = '' OR purchase_returns.settlement_status IS NULL)")
+			// PENDING = masih punya sisa nilai retur (belum dipakai sama sekali, atau baru sebagian / PARTIAL)
+			query = query.Where("(purchase_returns.settlement_status IN ('PENDING', 'PARTIAL') OR purchase_returns.settlement_status = '' OR purchase_returns.settlement_status IS NULL)")
 		} else {
 			query = query.Where("purchase_returns.settlement_status = ?", settlementStatus)
 		}
@@ -3305,8 +3347,27 @@ func (h *PurchaseHandler) GetPurchaseReturns(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil data retur pembelian", err.Error())
 		return
 	}
+	for i := range returns {
+		returns[i].SettleRemaining = purchaseReturnRemaining(&returns[i])
+	}
 
 	utils.SendSuccess(c, "Daftar retur pembelian", returns)
+}
+
+// purchaseReturnRemaining: sisa nilai retur yang belum dipakai memotong hutang / dikembalikan ke kas.
+func purchaseReturnRemaining(r *models.PurchaseReturn) float64 {
+	if r.SettlementStatus == "SETTLED" {
+		return 0
+	}
+	// Belum pernah dipakai: nilai rencana dari finalisasi retur bukan pemakaian → sisa = seluruh nilai retur
+	if r.SettlementStatus != "PARTIAL" {
+		return math.Round(r.TotalAmount*100) / 100
+	}
+	rem := math.Round((r.TotalAmount-r.DebtDeductionAmount-r.RefundAmount)*100) / 100
+	if rem < 0 {
+		return 0
+	}
+	return rem
 }
 
 func (h *PurchaseHandler) GetPurchaseReturnByID(c *gin.Context) {
@@ -3328,12 +3389,70 @@ func (h *PurchaseHandler) GetPurchaseReturnByID(c *gin.Context) {
 		Preload("Items.Product").
 		Preload("Items.Unit").
 		Preload("StatusLogs.User").
+		Preload("DebtCuts.Purchase").
+		Preload("SupplierPayment").
 		First(&ret).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Data retur pembelian tidak ditemukan", err.Error())
 		return
 	}
 
+	attachPurchaseReturnSourceInvoices(companyID, &ret)
+	ret.SettleRemaining = purchaseReturnRemaining(&ret)
+	for i := range ret.DebtCuts {
+		if pid := ret.DebtCuts[i].SupplierPaymentID; pid != nil {
+			var sp models.SupplierPayment
+			if database.DB.Select("payment_no").First(&sp, *pid).Error == nil {
+				ret.DebtCuts[i].PaymentNo = sp.PaymentNo
+			}
+		}
+	}
+	if ret.SettledPurchaseID != nil {
+		var sp models.Purchase
+		if database.DB.Select("id", "invoice_no", "pbf_invoice_no", "date").Where("id = ? AND company_id = ?", *ret.SettledPurchaseID, companyID).First(&sp).Error == nil {
+			ret.SettledPurchase = &sp
+		}
+	}
 	utils.SendSuccess(c, "Detail retur pembelian", ret)
+}
+
+// attachPurchaseReturnSourceInvoices mengisi faktur pembelian asal tiap item retur
+// (dari original_invoice_no, atau faktur asal retur bila kosong).
+func attachPurchaseReturnSourceInvoices(companyID uuid.UUID, ret *models.PurchaseReturn) {
+	nos := map[string]bool{}
+	for _, it := range ret.Items {
+		if it.OriginalInvoiceNo != "" {
+			nos[it.OriginalInvoiceNo] = true
+		}
+	}
+	byNo := map[string]*models.ReturnSourceInvoice{}
+	if len(nos) > 0 {
+		list := make([]string, 0, len(nos))
+		for n := range nos {
+			list = append(list, n)
+		}
+		var rows []models.Purchase
+		database.DB.Select("id, invoice_no, pbf_invoice_no, date").
+			Where("company_id = ? AND invoice_no IN ?", companyID, list).Find(&rows)
+		for _, p := range rows {
+			byNo[p.InvoiceNo] = &models.ReturnSourceInvoice{ID: p.ID, InvoiceNo: p.InvoiceNo, RefNo: p.PBFInvoiceNo, Date: p.Date}
+		}
+	}
+	var fallback *models.ReturnSourceInvoice
+	if ret.Purchase != nil {
+		fallback = &models.ReturnSourceInvoice{ID: ret.Purchase.ID, InvoiceNo: ret.Purchase.InvoiceNo, RefNo: ret.Purchase.PBFInvoiceNo, Date: ret.Purchase.Date}
+	}
+	for i := range ret.Items {
+		if src, ok := byNo[ret.Items[i].OriginalInvoiceNo]; ok {
+			ret.Items[i].SourceInvoice = src
+		} else if ret.Items[i].OriginalInvoiceNo == "" {
+			ret.Items[i].SourceInvoice = fallback
+		}
+		if ret.Items[i].SourceInvoice == nil {
+			if src := inferReturnSourceInvoice("purchases", "purchase_items", "purchase_id", "pbf_invoice_no", "supplier_id", companyID, ret.SupplierID, ret.Items[i].ProductID, ret.Items[i].BatchNumber, ret.CreatedAt); src != nil {
+				ret.Items[i].SourceInvoice = src
+			}
+		}
+	}
 }
 
 func (h *PurchaseHandler) CreatePurchaseReturn(c *gin.Context) {
@@ -3393,7 +3512,7 @@ func (h *PurchaseHandler) CreatePurchaseReturn(c *gin.Context) {
 			return
 		}
 
-		if !purchase.IsVerified && purchase.Status != "POSTED" && purchase.Status != "APPROVED" {
+		if !purchase.IsVerified {
 			tx.Rollback()
 			utils.SendError(c, http.StatusBadRequest, "Retur pembelian hanya dapat diajukan untuk faktur pembelian yang sudah diverifikasi fisik dan disetujui (POSTED).", nil)
 			return
@@ -4392,87 +4511,199 @@ func (h *PurchaseHandler) SettlePurchaseReturn(c *gin.Context) {
 		return
 	}
 
-	if ret.Status != "SELESAI" {
-		utils.SendError(c, http.StatusBadRequest, "Hanya retur dengan status SELESAI yang dapat diselesaikan keuangannya.", nil)
+	tx := database.DB.Begin()
+	if sErr := settlePurchaseReturnTx(tx, &ret, req.SettlementType, req.PurchaseID, req.CashAccountID, req.Notes, companyID, branchID, userID, nil); sErr != nil {
+		tx.Rollback()
+		utils.SendError(c, sErr.Status, sErr.Message, sErr.Detail)
 		return
+	}
+	tx.Commit()
+	database.DB.Preload("Supplier").Preload("Warehouse").Preload("CashAccount").Preload("Purchase").First(&ret, ret.ID)
+	utils.SendSuccess(c, "Penyelesaian keuangan retur pembelian berhasil diproses", ret)
+}
+
+// settleError membawa status HTTP & pesan dari helper penyelesaian retur.
+type settleError struct {
+	Status  int
+	Message string
+	Detail  interface{}
+}
+
+func newSettleError(status int, msg string, detail interface{}) *settleError {
+	return &settleError{Status: status, Message: msg, Detail: detail}
+}
+
+// recomputeDebtStatus menghitung ulang status bayar setelah sisa tagihan dikembalikan.
+func recomputeDebtStatus(total, paid, remaining float64, unpaidLabel string) (float64, string) {
+	remaining = math.Round(remaining*100) / 100
+	if remaining > total {
+		remaining = total
+	}
+	if remaining <= 0.01 {
+		return 0, "PAID"
+	}
+	if remaining >= total-0.01 && paid <= 0.01 {
+		return remaining, unpaidLabel
+	}
+	return remaining, "PARTIAL"
+}
+
+// settlePurchaseReturnTx menyelesaikan keuangan satu retur pembelian di dalam transaksi tx
+// (POTONG_HUTANG → memotong sisa hutang faktur, KEMBALI_DANA_KAS → kas masuk).
+// paymentID (opsional) menautkan retur ke transaksi Bayar Hutang agar tampil di daftar pembayaran.
+// returnDebtCutReq adalah bagian nilai retur yang memotong satu faktur hutang.
+type returnDebtCutReq struct {
+	PurchaseID uuid.UUID `json:"purchase_id"`
+	Amount     float64   `json:"amount"`
+}
+
+// purchaseReturnDebtCuts mengembalikan rincian potong hutang sebuah retur: dari tabel
+// purchase_return_debt_cuts, atau (data lama) satu faktur SettledPurchaseID sebesar DebtDeductionAmount.
+func purchaseReturnDebtCuts(tx *gorm.DB, ret *models.PurchaseReturn) []returnDebtCutReq {
+	var rows []models.PurchaseReturnDebtCut
+	tx.Where("purchase_return_id = ?", ret.ID).Order("created_at asc").Find(&rows)
+	if len(rows) > 0 {
+		out := make([]returnDebtCutReq, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, returnDebtCutReq{PurchaseID: r.PurchaseID, Amount: r.Amount})
+		}
+		return out
+	}
+	if ret.SettlementType == "POTONG_HUTANG" && ret.SettledPurchaseID != nil && ret.DebtDeductionAmount > 0 {
+		return []returnDebtCutReq{{PurchaseID: *ret.SettledPurchaseID, Amount: ret.DebtDeductionAmount}}
+	}
+	return nil
+}
+
+// settlePurchaseReturnTx: cuts (opsional) membagi nilai retur ke beberapa faktur hutang; bila kosong,
+// seluruh nilai retur memotong faktur purchaseID.
+func settlePurchaseReturnTx(tx *gorm.DB, ret *models.PurchaseReturn, settlementType string, purchaseID, cashAccountID *uuid.UUID, notes string, companyID, branchID, userID uuid.UUID, paymentID *uuid.UUID, cuts ...returnDebtCutReq) *settleError {
+	if ret.Status != "SELESAI" {
+		return newSettleError(http.StatusBadRequest, fmt.Sprintf("Retur %s belum berstatus SELESAI sehingga keuangannya belum dapat diselesaikan.", ret.ReturnNo), nil)
 	}
 	if ret.SettlementStatus == "SETTLED" {
-		utils.SendError(c, http.StatusBadRequest, "Keuangan retur ini sudah diselesaikan sebelumnya.", nil)
-		return
+		return newSettleError(http.StatusBadRequest, fmt.Sprintf("Keuangan retur %s sudah diselesaikan sebelumnya.", ret.ReturnNo), nil)
 	}
 
-	tx := database.DB.Begin()
 	now := time.Now()
-	amount := math.Round(ret.TotalAmount*100) / 100
+	// Sisa nilai retur yang belum dipakai (retur boleh dipakai bertahap di beberapa Bayar Hutang)
+	amount := purchaseReturnRemaining(ret)
+	if amount <= 0.01 {
+		return newSettleError(http.StatusBadRequest, fmt.Sprintf("Nilai retur %s sudah habis dipakai.", ret.ReturnNo), nil)
+	}
+	if ret.SettlementStatus != "PARTIAL" {
+		// Pemakaian pertama: abaikan nilai rencana dari finalisasi retur
+		ret.DebtDeductionAmount = 0
+		ret.RefundAmount = 0
+	}
+	payTag := ""
+	if paymentID != nil {
+		var sp models.SupplierPayment
+		if tx.Select("payment_no").First(&sp, *paymentID).Error == nil && sp.PaymentNo != "" {
+			payTag = " [" + sp.PaymentNo + "]"
+		}
+	}
 	creditSupplierAcc := services.ResolveSettingAccountCode(tx, companyID, "purch_credit_supplier", "1-1210", "Piutang / Kredit Retur Supplier", "ASSET", "RECEIVABLE", "DEBIT")
 
 	var journalEntries []services.JournalEntryParam
 	var logNote string
 
-	switch req.SettlementType {
+	switch settlementType {
 	case "POTONG_HUTANG":
-		if req.PurchaseID == nil || *req.PurchaseID == uuid.Nil {
-			tx.Rollback()
-			utils.SendError(c, http.StatusBadRequest, "Pilih faktur hutang yang akan dipotong.", nil)
-			return
+		// Rincian potongan: satu retur boleh dibagi ke beberapa faktur hutang
+		var parts []returnDebtCutReq
+		for _, ct := range cuts {
+			if ct.PurchaseID != uuid.Nil && ct.Amount > 0.001 {
+				parts = append(parts, returnDebtCutReq{PurchaseID: ct.PurchaseID, Amount: math.Round(ct.Amount*100) / 100})
+			}
 		}
-		var purchase models.Purchase
-		if err := tx.Where("id = ? AND company_id = ? AND supplier_id = ?", req.PurchaseID, companyID, ret.SupplierID).First(&purchase).Error; err != nil {
-			tx.Rollback()
-			utils.SendError(c, http.StatusNotFound, "Faktur hutang tidak ditemukan untuk supplier ini.", nil)
-			return
+		if len(parts) == 0 {
+			if purchaseID == nil || *purchaseID == uuid.Nil {
+				return newSettleError(http.StatusBadRequest, "Pilih faktur hutang yang akan dipotong.", nil)
+			}
+			parts = []returnDebtCutReq{{PurchaseID: *purchaseID, Amount: amount}}
 		}
-		if purchase.RemainingAmount+0.001 < amount {
-			tx.Rollback()
-			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Sisa hutang faktur %s (Rp %.0f) lebih kecil dari nilai retur (Rp %.0f). Pilih hutang yang lebih besar atau sama dengan nilai retur.", purchase.InvoiceNo, purchase.RemainingAmount, amount), nil)
-			return
+		var partSum float64
+		for _, pt := range parts {
+			partSum += pt.Amount
 		}
-
-		purchase.RemainingAmount = math.Round((purchase.RemainingAmount-amount)*100) / 100
-		if purchase.RemainingAmount <= 0.01 {
-			purchase.RemainingAmount = 0
-			purchase.PaymentStatus = "PAID"
-		} else {
-			purchase.PaymentStatus = "PARTIAL"
+		partSum = math.Round(partSum*100) / 100
+		if partSum > amount+0.01 {
+			return newSettleError(http.StatusBadRequest, fmt.Sprintf("Total potongan hutang untuk retur %s (Rp %.0f) melebihi sisa nilai retur (Rp %.0f).", ret.ReturnNo, partSum, amount), nil)
 		}
-		if err := tx.Save(&purchase).Error; err != nil {
-			tx.Rollback()
-			utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui sisa hutang faktur", err.Error())
-			return
+		if partSum > amount {
+			partSum = amount
 		}
 
 		payableAcc := services.ResolveSettingAccountCode(tx, companyID, "purch_credit_payable", "2-1100", "HUTANG USAHA", "LIABILITY", "PAYABLE", "CREDIT")
-		journalEntries = []services.JournalEntryParam{
-			{
+		var invoiceNos, noteParts []string
+		var firstID *uuid.UUID
+		for _, pt := range parts {
+			var purchase models.Purchase
+			if err := tx.Where("id = ? AND company_id = ? AND supplier_id = ?", pt.PurchaseID, companyID, ret.SupplierID).First(&purchase).Error; err != nil {
+				return newSettleError(http.StatusNotFound, "Faktur hutang tidak ditemukan untuk supplier ini.", nil)
+			}
+			if purchase.RemainingAmount+0.001 < pt.Amount {
+				return newSettleError(http.StatusBadRequest, fmt.Sprintf("Sisa hutang faktur %s (Rp %.0f) lebih kecil dari potongan retur %s (Rp %.0f).", purchase.InvoiceNo, purchase.RemainingAmount, ret.ReturnNo, pt.Amount), nil)
+			}
+			purchase.RemainingAmount = math.Round((purchase.RemainingAmount-pt.Amount)*100) / 100
+			if purchase.RemainingAmount <= 0.01 {
+				purchase.RemainingAmount = 0
+				purchase.PaymentStatus = "PAID"
+			} else {
+				purchase.PaymentStatus = "PARTIAL"
+			}
+			if err := tx.Save(&purchase).Error; err != nil {
+				return newSettleError(http.StatusInternalServerError, "Gagal memperbarui sisa hutang faktur", err.Error())
+			}
+			if err := tx.Create(&models.PurchaseReturnDebtCut{
+				CompanyID:         companyID,
+				PurchaseReturnID:  ret.ID,
+				PurchaseID:        purchase.ID,
+				Amount:            pt.Amount,
+				SupplierPaymentID: paymentID,
+			}).Error; err != nil {
+				return newSettleError(http.StatusInternalServerError, "Gagal mencatat rincian potong hutang retur", err.Error())
+			}
+			if firstID == nil {
+				id := purchase.ID
+				firstID = &id
+			}
+			invoiceNos = append(invoiceNos, purchase.InvoiceNo)
+			noteParts = append(noteParts, fmt.Sprintf("%s Rp %.0f (sisa Rp %.0f, %s)", purchase.InvoiceNo, pt.Amount, purchase.RemainingAmount, purchase.PaymentStatus))
+			journalEntries = append(journalEntries, services.JournalEntryParam{
 				AccountCode: payableAcc,
-				Debit:       amount,
+				Debit:       pt.Amount,
 				Credit:      0,
 				Description: fmt.Sprintf("Potong Hutang %s dari Retur %s", purchase.InvoiceNo, ret.ReturnNo),
-			},
-			{
-				AccountCode: creditSupplierAcc,
-				Debit:       0,
-				Credit:      amount,
-				Description: fmt.Sprintf("Penyelesaian Klaim Retur %s ke Hutang %s", ret.ReturnNo, purchase.InvoiceNo),
-			},
+			})
 		}
+		journalEntries = append(journalEntries, services.JournalEntryParam{
+			AccountCode: creditSupplierAcc,
+			Debit:       0,
+			Credit:      partSum,
+			Description: fmt.Sprintf("Penyelesaian Klaim Retur %s ke Hutang %s", ret.ReturnNo, strings.Join(invoiceNos, ", ")),
+		})
 
 		ret.SettlementType = "POTONG_HUTANG"
-		ret.SettledPurchaseID = &purchase.ID
-		ret.DebtDeductionAmount = amount
-		logNote = fmt.Sprintf("Retur %s memotong hutang faktur %s sebesar Rp %.0f. Sisa hutang faktur: Rp %.0f (%s).", ret.ReturnNo, purchase.InvoiceNo, amount, purchase.RemainingAmount, purchase.PaymentStatus)
+		if ret.SettledPurchaseID == nil {
+			ret.SettledPurchaseID = firstID
+		}
+		ret.DebtDeductionAmount = math.Round((ret.DebtDeductionAmount+partSum)*100) / 100
+		ret.SettledNow = partSum
+		sisa := math.Round((amount-partSum)*100) / 100
+		logNote = fmt.Sprintf("Retur %s sebesar Rp %.0f memotong hutang faktur: %s.", ret.ReturnNo, partSum, strings.Join(noteParts, "; "))
+		if sisa > 0.01 {
+			logNote += fmt.Sprintf(" Sisa nilai retur Rp %.0f masih dapat dipakai pada pembayaran berikutnya.", sisa)
+		}
 
 	case "KEMBALI_DANA_KAS":
-		if req.CashAccountID == nil || *req.CashAccountID == uuid.Nil {
-			tx.Rollback()
-			utils.SendError(c, http.StatusBadRequest, "Pilih akun Kas/Bank penerima pengembalian dana.", nil)
-			return
+		if cashAccountID == nil || *cashAccountID == uuid.Nil {
+			return newSettleError(http.StatusBadRequest, "Pilih akun Kas/Bank penerima pengembalian dana.", nil)
 		}
 		var cashAcc models.Account
-		if err := tx.Where("id = ? AND company_id = ?", req.CashAccountID, companyID).First(&cashAcc).Error; err != nil {
-			tx.Rollback()
-			utils.SendError(c, http.StatusNotFound, "Akun Kas/Bank tidak ditemukan.", nil)
-			return
+		if err := tx.Where("id = ? AND company_id = ?", cashAccountID, companyID).First(&cashAcc).Error; err != nil {
+			return newSettleError(http.StatusNotFound, "Akun Kas/Bank tidak ditemukan.", nil)
 		}
 
 		journalEntries = []services.JournalEntryParam{
@@ -4513,50 +4744,57 @@ func (h *PurchaseHandler) SettlePurchaseReturn(c *gin.Context) {
 			cashTrx.OppositeAccID = &oppositeAcc.ID
 		}
 		if err := tx.Create(&cashTrx).Error; err != nil {
-			tx.Rollback()
-			utils.SendError(c, http.StatusInternalServerError, "Gagal mencatat kas masuk pengembalian retur", err.Error())
-			return
+			return newSettleError(http.StatusInternalServerError, "Gagal mencatat kas masuk pengembalian retur", err.Error())
 		}
 
-		ret.SettlementType = "KEMBALI_DANA_KAS"
+		// Retur yang sebelumnya sudah memotong hutang sebagian tetap bertipe POTONG_HUTANG (sisanya ke kas)
+		if ret.DebtDeductionAmount <= 0.01 {
+			ret.SettlementType = "KEMBALI_DANA_KAS"
+		}
 		ret.CashAccountID = &cashAcc.ID
-		ret.RefundAmount = amount
+		ret.RefundAmount = math.Round((ret.RefundAmount+amount)*100) / 100
+		ret.SettledNow = amount
 		logNote = fmt.Sprintf("Pengembalian dana retur %s sebesar Rp %.0f masuk ke akun %s (%s).", ret.ReturnNo, amount, cashAcc.Code, cashAcc.Name)
 
 	default:
-		tx.Rollback()
-		utils.SendError(c, http.StatusBadRequest, "Metode penyelesaian tidak valid (gunakan POTONG_HUTANG atau KEMBALI_DANA_KAS).", nil)
-		return
+		return newSettleError(http.StatusBadRequest, "Metode penyelesaian tidak valid (gunakan POTONG_HUTANG atau KEMBALI_DANA_KAS).", nil)
 	}
 
-	if amount > 0 {
+	if ret.SettledNow > 0 {
 		if _, err := services.PostDoubleEntryJournal(tx, services.JournalPostParams{
 			CompanyID:   companyID,
 			BranchID:    branchID,
 			Date:        now,
 			RefType:     "PURCHASE_RETURN_SETTLEMENT",
 			RefNo:       ret.ReturnNo,
-			Description: fmt.Sprintf("Penyelesaian Keuangan Retur %s (%s)", ret.ReturnNo, req.SettlementType),
+			Description: fmt.Sprintf("Penyelesaian Keuangan Retur %s (%s)%s", ret.ReturnNo, settlementType, payTag),
 			CreatedBy:   userID,
 			Entries:     journalEntries,
 		}); err != nil {
-			tx.Rollback()
-			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal penyelesaian retur: "+err.Error(), nil)
-			return
+			return newSettleError(http.StatusInternalServerError, "Gagal membuat jurnal penyelesaian retur: "+err.Error(), nil)
 		}
 	}
 
-	ret.SettlementStatus = "SETTLED"
+	if purchaseReturnRemaining(ret) <= 0.01 {
+		ret.SettlementStatus = "SETTLED"
+	} else {
+		ret.SettlementStatus = "PARTIAL"
+	}
 	ret.SettledAt = &now
 	ret.SettledBy = &userID
-	if err := tx.Save(&ret).Error; err != nil {
-		tx.Rollback()
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan status penyelesaian retur", err.Error())
-		return
+	ret.SupplierPaymentID = paymentID
+	// Hindari GORM ikut menyimpan relasi yang di-preload
+	saveRet := *ret
+	saveRet.Supplier = nil
+	saveRet.Purchase = nil
+	saveRet.Items = nil
+	saveRet.StatusLogs = nil
+	if err := tx.Omit(clause.Associations).Save(&saveRet).Error; err != nil {
+		return newSettleError(http.StatusInternalServerError, "Gagal menyimpan status penyelesaian retur", err.Error())
 	}
 
-	if strings.TrimSpace(req.Notes) != "" {
-		logNote += " Catatan: " + strings.TrimSpace(req.Notes)
+	if strings.TrimSpace(notes) != "" {
+		logNote += " Catatan: " + strings.TrimSpace(notes)
 	}
 	tx.Create(&models.PurchaseReturnStatusLog{
 		PurchaseReturnID: ret.ID,
@@ -4566,10 +4804,125 @@ func (h *PurchaseHandler) SettlePurchaseReturn(c *gin.Context) {
 		UserID:           userID,
 		CreatedAt:        now,
 	})
+	return nil
+}
 
-	tx.Commit()
-	database.DB.Preload("Supplier").Preload("Warehouse").Preload("CashAccount").Preload("Purchase").First(&ret, ret.ID)
-	utils.SendSuccess(c, "Penyelesaian keuangan retur pembelian berhasil diproses", ret)
+// unsettlePurchaseReturnTx membatalkan bagian penyelesaian retur pembelian yang dilakukan oleh satu
+// transaksi Bayar Hutang (dipakai saat transaksi itu dihapus): potongan hutang dari pembayaran itu
+// dikembalikan, kas masuk & jurnalnya dihapus. Bila retur masih punya potongan dari pembayaran lain,
+// statusnya menjadi PARTIAL; bila tidak, kembali PENDING.
+func unsettlePurchaseReturnTx(tx *gorm.DB, ret *models.PurchaseReturn, companyID, userID, paymentID uuid.UUID, paymentNo string) {
+	var allCuts []models.PurchaseReturnDebtCut
+	tx.Where("purchase_return_id = ?", ret.ID).Order("created_at asc").Find(&allCuts)
+
+	var revertCuts, keepCuts []models.PurchaseReturnDebtCut
+	for _, ct := range allCuts {
+		// Potongan lama tanpa tautan pembayaran ikut pembayaran yang tercatat di retur
+		if (ct.SupplierPaymentID != nil && *ct.SupplierPaymentID == paymentID) ||
+			(ct.SupplierPaymentID == nil && ret.SupplierPaymentID != nil && *ret.SupplierPaymentID == paymentID) {
+			revertCuts = append(revertCuts, ct)
+		} else {
+			keepCuts = append(keepCuts, ct)
+		}
+	}
+
+	var revertedCut float64
+	if len(allCuts) == 0 {
+		// Data lama: satu faktur lewat settled_purchase_id
+		for _, ct := range purchaseReturnDebtCuts(tx, ret) {
+			var p models.Purchase
+			if err := tx.First(&p, ct.PurchaseID).Error; err == nil {
+				p.RemainingAmount, p.PaymentStatus = recomputeDebtStatus(p.TotalAmount, p.PaidAmount, p.RemainingAmount+ct.Amount, "UNPAID")
+				tx.Save(&p)
+			}
+			revertedCut += ct.Amount
+		}
+	} else {
+		for _, ct := range revertCuts {
+			var p models.Purchase
+			if err := tx.First(&p, ct.PurchaseID).Error; err == nil {
+				p.RemainingAmount, p.PaymentStatus = recomputeDebtStatus(p.TotalAmount, p.PaidAmount, p.RemainingAmount+ct.Amount, "UNPAID")
+				tx.Save(&p)
+			}
+			revertedCut += ct.Amount
+			tx.Unscoped().Delete(&models.PurchaseReturnDebtCut{}, "id = ?", ct.ID)
+		}
+	}
+
+	// Pengembalian dana kas selalu menjadi langkah terakhir → milik pembayaran yang tercatat di retur
+	var revertedRefund float64
+	if ret.RefundAmount > 0 && ret.SupplierPaymentID != nil && *ret.SupplierPaymentID == paymentID {
+		var trxs []models.CashTransaction
+		tx.Unscoped().Where("company_id = ? AND type = 'IN' AND description LIKE ?", companyID, "%Retur Pembelian "+ret.ReturnNo+" %").Find(&trxs)
+		for _, t := range trxs {
+			tx.Unscoped().Where("transaction_id = ?", t.ID).Delete(&models.CashTransactionItem{})
+			tx.Unscoped().Delete(&t)
+		}
+		revertedRefund = ret.RefundAmount
+	}
+
+	debt := math.Round((ret.DebtDeductionAmount-revertedCut)*100) / 100
+	if len(allCuts) == 0 || len(keepCuts) == 0 {
+		debt = 0
+	}
+	refund := math.Round((ret.RefundAmount-revertedRefund)*100) / 100
+
+	if debt <= 0.01 && refund <= 0.01 {
+		services.DeleteJournalByRef(tx, companyID, "PURCHASE_RETURN_SETTLEMENT", ret.ReturnNo)
+		tx.Model(&models.PurchaseReturn{}).Where("id = ?", ret.ID).Updates(map[string]interface{}{
+			"settlement_status":     "PENDING",
+			"settlement_type":       "",
+			"settled_purchase_id":   nil,
+			"settled_at":            nil,
+			"settled_by":            nil,
+			"cash_account_id":       nil,
+			"debt_deduction_amount": 0,
+			"refund_amount":         0,
+			"supplier_payment_id":   nil,
+		})
+	} else {
+		deletePurchaseReturnJournalsByPayment(tx, companyID, ret.ReturnNo, paymentNo)
+		upd := map[string]interface{}{
+			"settlement_status":     "PARTIAL",
+			"settlement_type":       "POTONG_HUTANG",
+			"debt_deduction_amount": debt,
+			"refund_amount":         refund,
+		}
+		if refund <= 0.01 {
+			upd["cash_account_id"] = nil
+		}
+		if len(keepCuts) > 0 {
+			upd["settled_purchase_id"] = keepCuts[0].PurchaseID
+			last := keepCuts[len(keepCuts)-1]
+			upd["supplier_payment_id"] = last.SupplierPaymentID
+		}
+		tx.Model(&models.PurchaseReturn{}).Where("id = ?", ret.ID).Updates(upd)
+	}
+
+	note := fmt.Sprintf("Penyelesaian keuangan retur %s dari pembayaran hutang %s dibatalkan karena pembayaran tersebut dihapus.", ret.ReturnNo, paymentNo)
+	if debt > 0.01 || refund > 0.01 {
+		note += fmt.Sprintf(" Retur masih terpakai Rp %.0f dari pembayaran lain; sisanya kembali dapat dipakai.", debt+refund)
+	} else {
+		note += " Retur kembali menunggu penyelesaian."
+	}
+	tx.Create(&models.PurchaseReturnStatusLog{
+		PurchaseReturnID: ret.ID,
+		Status:           "SELESAI",
+		Action:           "BATAL_PENYELESAIAN_KEUANGAN",
+		Notes:            note,
+		UserID:           userID,
+		CreatedAt:        time.Now(),
+	})
+}
+
+// deletePurchaseReturnJournalsByPayment menghapus jurnal penyelesaian retur yang dibuat oleh satu pembayaran.
+func deletePurchaseReturnJournalsByPayment(tx *gorm.DB, companyID uuid.UUID, returnNo, paymentNo string) {
+	var journals []models.Journal
+	tx.Where("company_id = ? AND ref_type = ? AND ref_no = ? AND description LIKE ?", companyID, "PURCHASE_RETURN_SETTLEMENT", returnNo, "%["+paymentNo+"]%").Find(&journals)
+	for _, j := range journals {
+		tx.Unscoped().Where("journal_id = ?", j.ID).Delete(&models.JournalEntry{})
+		tx.Unscoped().Delete(&j)
+	}
 }
 
 func (h *PurchaseHandler) DeletePurchaseReturn(c *gin.Context) {
@@ -4610,7 +4963,8 @@ func (h *PurchaseHandler) GetReturnablePurchaseItems(c *gin.Context) {
 	warehouseID := c.Query("warehouse_id")
 	search := strings.TrimSpace(c.Query("search"))
 
-	query := database.DB.Where("purchases.company_id = ? AND purchases.status != 'CANCELLED'", companyID)
+	// Hanya faktur yang barangnya sudah diterima gudang & stoknya sudah masuk (terverifikasi)
+	query := database.DB.Where("purchases.company_id = ? AND purchases.status != 'CANCELLED' AND purchases.is_verified = true", companyID)
 	if purchaseID != "" {
 		query = query.Where("purchases.id = ?", purchaseID)
 	}
@@ -4943,12 +5297,95 @@ func (h *PurchaseHandler) GetSupplierPayments(c *gin.Context) {
 		Preload("Modifier").
 		Preload("Details.Purchase").
 		Preload("Details.PurchaseOrder").
+		Preload("Returns").
 		Find(&payments).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil data pembayaran utang", err.Error())
 		return
 	}
 
 	utils.SendSuccess(c, "Daftar Pembayaran Utang", payments)
+}
+
+// GetSupplierPaymentByID mengembalikan detail satu transaksi Bayar Hutang (faktur, potongan, retur).
+func (h *PurchaseHandler) GetSupplierPaymentByID(c *gin.Context) {
+	id := c.Param("id")
+	companyID := c.MustGet("company_id").(uuid.UUID)
+
+	var payment models.SupplierPayment
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).
+		Preload("Supplier").
+		Preload("Bank").
+		Preload("User").
+		Preload("Modifier").
+		Preload("Details.Purchase").
+		Preload("Details.PurchaseOrder").
+		Preload("Returns.Purchase").
+		Preload("Returns.CashAccount").
+		First(&payment).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Pembayaran utang tidak ditemukan", err.Error())
+		return
+	}
+	attachSupplierPaymentReturns(&payment)
+
+	var account *models.Account
+	if payment.Bank != nil && payment.Bank.AccountID != nil {
+		var acc models.Account
+		if err := database.DB.First(&acc, *payment.Bank.AccountID).Error; err == nil {
+			account = &acc
+		}
+	}
+	if account == nil {
+		var trx models.CashTransaction
+		if err := database.DB.Preload("Account").Where("company_id = ? AND type = 'OUT' AND (trx_no = ? OR description LIKE ?)", companyID, payment.PaymentNo, "%"+payment.PaymentNo+"%").First(&trx).Error; err == nil {
+			account = trx.Account
+		}
+	}
+
+	utils.SendSuccess(c, "Detail Pembayaran Utang", gin.H{
+		"payment": payment,
+		"account": account,
+	})
+}
+
+// attachSupplierPaymentReturns melengkapi daftar retur sebuah pembayaran: retur yang dipakai sebagian
+// di pembayaran ini (tautan lewat purchase_return_debt_cuts) ikut tampil, dan tiap retur diberi
+// AmountInPayment = nilai retur yang dipakai pada pembayaran ini.
+func attachSupplierPaymentReturns(payment *models.SupplierPayment) {
+	var cuts []models.PurchaseReturnDebtCut
+	database.DB.Where("supplier_payment_id = ?", payment.ID).Find(&cuts)
+	cutByReturn := map[uuid.UUID]float64{}
+	for _, ct := range cuts {
+		cutByReturn[ct.PurchaseReturnID] += ct.Amount
+	}
+	have := map[uuid.UUID]bool{}
+	for _, r := range payment.Returns {
+		have[r.ID] = true
+	}
+	var missing []uuid.UUID
+	for rid := range cutByReturn {
+		if !have[rid] {
+			missing = append(missing, rid)
+		}
+	}
+	if len(missing) > 0 {
+		var extra []models.PurchaseReturn
+		database.DB.Where("id IN ?", missing).Preload("Purchase").Preload("CashAccount").Find(&extra)
+		payment.Returns = append(payment.Returns, extra...)
+	}
+	for i := range payment.Returns {
+		r := &payment.Returns[i]
+		amt := cutByReturn[r.ID]
+		// Pengembalian kas (langkah terakhir) milik pembayaran yang tercatat di retur
+		if r.RefundAmount > 0 && r.SupplierPaymentID != nil && *r.SupplierPaymentID == payment.ID {
+			amt += r.RefundAmount
+		}
+		// Data lama tanpa rincian potongan: seluruh nilai retur
+		if amt <= 0 {
+			amt = r.TotalAmount
+		}
+		r.AmountInPayment = math.Round(amt*100) / 100
+		r.SettleRemaining = purchaseReturnRemaining(r)
+	}
 }
 
 func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
@@ -4975,6 +5412,14 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 			Amount          float64    `json:"amount"`
 			Discount        float64    `json:"discount"`
 		} `json:"items"`
+		// Retur yang ikut diselesaikan dalam transaksi ini (dicentang di form Bayar Hutang)
+		Returns []struct {
+			ReturnID       uuid.UUID  `json:"return_id"`
+			SettlementType string     `json:"settlement_type"` // POTONG_HUTANG | KEMBALI_DANA_KAS
+			PurchaseID     *uuid.UUID `json:"purchase_id"`
+			// Rincian potong hutang bila nilai retur dibagi ke beberapa faktur
+			Cuts []returnDebtCutReq `json:"cuts"`
+		} `json:"returns"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -5007,12 +5452,28 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 		}
 	}
 
-	if len(req.Allocations) == 0 {
-		utils.SendError(c, http.StatusBadRequest, "Pilih setidaknya satu faktur hutang yang akan dibayar", nil)
+	if len(req.Allocations) == 0 && len(req.Returns) == 0 {
+		utils.SendError(c, http.StatusBadRequest, "Pilih setidaknya satu faktur hutang atau retur yang akan diproses", nil)
 		return
 	}
 
 	tx := database.DB.Begin()
+
+	// Muat retur yang akan diselesaikan bersama pembayaran ini
+	returnsToSettle := make([]models.PurchaseReturn, len(req.Returns))
+	var totalReturn float64
+	for i, r := range req.Returns {
+		if err := tx.Where("id = ? AND company_id = ?", r.ReturnID, companyID).Preload("Supplier").First(&returnsToSettle[i]).Error; err != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusNotFound, "Retur pembelian tidak ditemukan", nil)
+			return
+		}
+		if returnsToSettle[i].SupplierID != req.SupplierID {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Retur %s bukan milik supplier yang dipilih.", returnsToSettle[i].ReturnNo), nil)
+			return
+		}
+	}
 
 	payNo, err := services.GenerateDocNumber(tx, companyID, "PAY_OUT")
 	if err != nil {
@@ -5102,6 +5563,7 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 		CheckClearedDate: clearedDate,
 		TotalAmount:      totalAmount,
 		TotalDiscount:    totalDiscount,
+		TotalReturn:      totalReturn,
 		Notes:            req.Notes,
 		ComputerName:     getComputerName(c),
 		CreatedBy:        userID,
@@ -5113,6 +5575,38 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 		return
 	}
 
+	// 1) Selesaikan retur lebih dulu (memotong sisa hutang faktur / kas masuk), ditautkan ke pembayaran ini
+	returnCutByPurchase := map[uuid.UUID]float64{}
+	var returnCutOrder []uuid.UUID
+	for i, r := range req.Returns {
+		ret := &returnsToSettle[i]
+		var cashAccID *uuid.UUID
+		if req.AccountID != nil && *req.AccountID != uuid.Nil {
+			cashAccID = req.AccountID
+		} else if kasAcc.ID != uuid.Nil {
+			cashAccID = &kasAcc.ID
+		}
+		if sErr := settlePurchaseReturnTx(tx, ret, r.SettlementType, r.PurchaseID, cashAccID, req.Notes, companyID, branchID, userID, &payment.ID, r.Cuts...); sErr != nil {
+			tx.Rollback()
+			utils.SendError(c, sErr.Status, sErr.Message, sErr.Detail)
+			return
+		}
+		totalReturn += ret.SettledNow
+		// Hanya potongan yang dibuat oleh pembayaran ini (retur bisa dipakai bertahap)
+		var nowCuts []models.PurchaseReturnDebtCut
+		tx.Where("purchase_return_id = ? AND supplier_payment_id = ?", ret.ID, payment.ID).Find(&nowCuts)
+		for _, ct := range nowCuts {
+			if _, ok := returnCutByPurchase[ct.PurchaseID]; !ok {
+				returnCutOrder = append(returnCutOrder, ct.PurchaseID)
+			}
+			returnCutByPurchase[ct.PurchaseID] += ct.Amount
+		}
+	}
+	if totalReturn > 0 {
+		tx.Model(&payment).Update("total_return", math.Round(totalReturn*100)/100)
+	}
+
+	// 2) Alokasi bayar kas / potongan ke faktur
 	for _, a := range req.Allocations {
 		totalDeduction := a.AmountPaid + a.Discount
 		// 1. If PO is specified
@@ -5162,7 +5656,9 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 					PurchaseID:        a.PurchaseID,
 					AmountPaid:        a.AmountPaid,
 					Discount:          a.Discount,
+					ReturnAmount:      returnCutByPurchase[*a.PurchaseID],
 				}
+				delete(returnCutByPurchase, *a.PurchaseID)
 				tx.Create(&detail)
 			} else {
 				// Fallback: check if the id belongs to a PO
@@ -5194,6 +5690,22 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 		}
 	}
 
+	// Faktur yang hanya dibayar dengan retur (tanpa bayar kas) tetap dicatat di rincian pembayaran
+	for _, pid := range returnCutOrder {
+		cut, ok := returnCutByPurchase[pid]
+		if !ok {
+			continue
+		}
+		purchaseID := pid
+		tx.Create(&models.SupplierPaymentDetail{
+			SupplierPaymentID: payment.ID,
+			PurchaseID:        &purchaseID,
+			AmountPaid:        0,
+			Discount:          0,
+			ReturnAmount:      cut,
+		})
+	}
+
 	if payment.BankID == nil && req.AccountID != nil && *req.AccountID != uuid.Nil {
 		var b models.Bank
 		if errB := tx.Where("company_id = ? AND account_id = ?", companyID, *req.AccountID).First(&b).Error; errB == nil {
@@ -5202,9 +5714,22 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 		}
 	}
 
+	if totalAmount+totalDiscount <= 0 {
+		// Transaksi hanya berisi penyelesaian retur (jurnal retur sudah dibuat per retur)
+		if err := tx.Commit().Error; err != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan pembayaran utang: "+err.Error(), nil)
+			return
+		}
+		database.DB.Preload("Supplier").Preload("Bank").Preload("User").Preload("Details.Purchase").Preload("Details.PurchaseOrder").Preload("Returns").First(&payment, payment.ID)
+		utils.SendCreated(c, "Penyelesaian retur berhasil dicatat", payment)
+		return
+	}
+
+	payableAcc := services.ResolveSettingAccountCode(tx, companyID, "purch_credit_payable", "2-1100", "Hutang Usaha", "LIABILITY", "PAYABLE", "CREDIT")
 	totalDebtSettled := totalAmount + totalDiscount
 	entries := []services.JournalEntryParam{
-		{AccountCode: "2-1100", Debit: totalDebtSettled, Credit: 0, Description: "Pelunasan Utang Usaha"},
+		{AccountCode: payableAcc, Debit: totalDebtSettled, Credit: 0, Description: "Pelunasan Utang Usaha"},
 		{AccountCode: creditAccount, Debit: 0, Credit: totalAmount, Description: fmt.Sprintf("Pengeluaran Kas/Bank (%s - %s)", creditAccount, kasAcc.Name)},
 	}
 	if totalDiscount > 0 {
@@ -5241,7 +5766,7 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 		return
 	}
 
-	database.DB.Preload("Supplier").Preload("Bank").Preload("User").Preload("Details.Purchase").Preload("Details.PurchaseOrder").First(&payment, payment.ID)
+	database.DB.Preload("Supplier").Preload("Bank").Preload("User").Preload("Details.Purchase").Preload("Details.PurchaseOrder").Preload("Returns").First(&payment, payment.ID)
 	utils.SendCreated(c, "Pembayaran utang berhasil dicatat", payment)
 }
 
@@ -5256,10 +5781,22 @@ func (h *PurchaseHandler) DeleteSupplierPayment(c *gin.Context) {
 	}
 
 	tx := database.DB.Begin()
+	userID := c.MustGet("user_id").(uuid.UUID)
+
+	// Batalkan penyelesaian retur yang ikut dalam pembayaran ini (sisa hutang & kas dikembalikan)
+	var linkedReturns []models.PurchaseReturn
+	tx.Where("company_id = ? AND (supplier_payment_id = ? OR id IN (SELECT purchase_return_id FROM purchase_return_debt_cuts WHERE supplier_payment_id = ? AND deleted_at IS NULL))", companyID, payment.ID, payment.ID).Find(&linkedReturns)
+	for i := range linkedReturns {
+		unsettlePurchaseReturnTx(tx, &linkedReturns[i], companyID, userID, payment.ID, payment.PaymentNo)
+	}
+
 	// Revert purchase & PO allocations
 	var details []models.SupplierPaymentDetail
 	tx.Where("supplier_payment_id = ?", payment.ID).Find(&details)
 	for _, d := range details {
+		if d.AmountPaid == 0 && d.Discount == 0 {
+			continue // baris hanya berisi potongan retur (sudah dikembalikan di atas)
+		}
 		totalDeduction := d.AmountPaid + d.Discount
 		if d.PurchaseOrderID != nil && *d.PurchaseOrderID != uuid.Nil {
 			var po models.PurchaseOrder
@@ -5278,13 +5815,11 @@ func (h *PurchaseHandler) DeleteSupplierPayment(c *gin.Context) {
 			var p models.Purchase
 			if err := tx.First(&p, *d.PurchaseID).Error; err == nil {
 				p.PaidAmount -= d.AmountPaid
-				p.RemainingAmount += totalDeduction
-				if p.RemainingAmount >= p.TotalAmount || p.PaidAmount <= 0 {
-					p.PaymentStatus = "UNPAID"
-					p.RemainingAmount = p.TotalAmount
-				} else {
-					p.PaymentStatus = "PARTIAL"
+				if p.PaidAmount < 0 {
+					p.PaidAmount = 0
 				}
+				// Sisa hutang dikembalikan sebesar bayar + potongan saja, agar potongan retur lain pada faktur ini tidak ikut hilang
+				p.RemainingAmount, p.PaymentStatus = recomputeDebtStatus(p.TotalAmount, p.PaidAmount, p.RemainingAmount+totalDeduction, "UNPAID")
 				tx.Save(&p)
 			}
 		}
@@ -5319,6 +5854,10 @@ func (h *PurchaseHandler) DeleteSupplierPayment(c *gin.Context) {
 			tx.Unscoped().Where("transaction_id = ?", ot.ID).Delete(&models.CashTransactionItem{})
 			tx.Unscoped().Delete(&ot)
 		}
+	}
+
+	if len(linkedReturns) > 0 {
+		_ = services.SyncAllAccountBalances(tx, companyID)
 	}
 
 	if err := tx.Delete(&payment).Error; err != nil {
@@ -5531,19 +6070,105 @@ func (h *PurchaseHandler) GetPurchasePaymentHistory(c *gin.Context) {
 			if sp.User != nil && sp.User.FullName != "" {
 				userName = sp.User.FullName
 			}
+			if d.AmountPaid > 0 {
+				history = append(history, PaymentHistoryItem{
+					ID:            d.ID.String(),
+					Date:          sp.Date,
+					TrxNo:         sp.PaymentNo,
+					Category:      "Bayar Hutang",
+					PaymentMethod: sp.PaymentMethod,
+					AccountName:   accName,
+					Amount:        d.AmountPaid,
+					Notes:         sp.Notes,
+					CreatedBy:     userName,
+				})
+			}
+			if d.Discount > 0 {
+				history = append(history, PaymentHistoryItem{
+					ID:            d.ID.String() + "-disc",
+					Date:          sp.Date,
+					TrxNo:         sp.PaymentNo,
+					Category:      "Potongan Hutang",
+					PaymentMethod: "POTONGAN",
+					AccountName:   "-",
+					Amount:        d.Discount,
+					Notes:         "Keringanan / potongan hutang",
+					CreatedBy:     userName,
+				})
+			}
+		}
+	}
+
+	// 3. Potongan hutang dari retur pembelian
+	// (rincian per faktur di purchase_return_debt_cuts; data lama lewat settled_purchase_id)
+	var cutReturns []models.PurchaseReturn
+	database.DB.Where("company_id = ? AND settlement_status IN ('SETTLED', 'PARTIAL') AND settlement_type = 'POTONG_HUTANG' AND (id IN (SELECT purchase_return_id FROM purchase_return_debt_cuts WHERE purchase_id = ? AND deleted_at IS NULL) OR (settled_purchase_id = ? AND NOT EXISTS (SELECT 1 FROM purchase_return_debt_cuts dc WHERE dc.purchase_return_id = purchase_returns.id AND dc.deleted_at IS NULL)))", companyID, p.ID, p.ID).
+		Order("settled_at asc").Find(&cutReturns)
+	for _, r := range cutReturns {
+		// Satu retur bisa memotong faktur ini di beberapa pembayaran → satu baris per pembayaran
+		type cutGroup struct {
+			payID  *uuid.UUID
+			amount float64
+			date   time.Time
+		}
+		var groups []*cutGroup
+		var rows []models.PurchaseReturnDebtCut
+		database.DB.Where("purchase_return_id = ? AND purchase_id = ?", r.ID, p.ID).Order("created_at asc").Find(&rows)
+		if len(rows) == 0 {
+			for _, ct := range purchaseReturnDebtCuts(database.DB, &r) {
+				if ct.PurchaseID == p.ID {
+					groups = append(groups, &cutGroup{payID: r.SupplierPaymentID, amount: ct.Amount})
+				}
+			}
+		}
+		byPay := map[string]*cutGroup{}
+		for _, ct := range rows {
+			key := ""
+			if ct.SupplierPaymentID != nil {
+				key = ct.SupplierPaymentID.String()
+			}
+			g, ok := byPay[key]
+			if !ok {
+				payID := ct.SupplierPaymentID
+				if payID == nil {
+					payID = r.SupplierPaymentID
+				}
+				g = &cutGroup{payID: payID, date: ct.CreatedAt}
+				byPay[key] = g
+				groups = append(groups, g)
+			}
+			g.amount += ct.Amount
+		}
+		for _, g := range groups {
+			trxNo := r.ReturnNo
+			if g.payID != nil {
+				var sp models.SupplierPayment
+				if err := database.DB.Select("payment_no").First(&sp, *g.payID).Error; err == nil {
+					trxNo = sp.PaymentNo
+				}
+			}
+			date := g.date
+			if date.IsZero() {
+				date = r.Date
+				if r.SettledAt != nil {
+					date = *r.SettledAt
+				}
+			}
 			history = append(history, PaymentHistoryItem{
-				ID:            d.ID.String(),
-				Date:          sp.Date,
-				TrxNo:         sp.PaymentNo,
-				Category:      "Bayar Hutang",
-				PaymentMethod: sp.PaymentMethod,
-				AccountName:   accName,
-				Amount:        d.AmountPaid,
-				Notes:         sp.Notes,
-				CreatedBy:     userName,
+				ID:            r.ID.String(),
+				Date:          date,
+				TrxNo:         trxNo,
+				Category:      "Potong Retur " + r.ReturnNo,
+				PaymentMethod: "RETUR",
+				AccountName:   "-",
+				Amount:        math.Round(g.amount*100) / 100,
+				Notes:         fmt.Sprintf("Retur %s memotong hutang faktur %s", r.ReturnNo, p.InvoiceNo),
+				CreatedBy:     "-",
 			})
 		}
 	}
+
+	sort.SliceStable(history, func(i, j int) bool { return history[i].Date.Before(history[j].Date) })
 
 	utils.SendSuccess(c, "Riwayat Pembayaran Faktur", gin.H{
 		"purchase": p,
@@ -5958,5 +6583,79 @@ func syncPurchaseOrderCashTransaction(tx *gorm.DB, po *models.PurchaseOrder, com
 		}
 	}
 
+	return nil
+}
+
+// purchaseTaxInvoiceTaken memeriksa apakah No. Faktur Pajak sudah dipakai faktur pembelian lain
+// di perusahaan yang sama (tidak peka huruf besar/kecil & spasi di tepi).
+func purchaseTaxInvoiceTaken(companyID, excludeID uuid.UUID, taxInvoiceNo string) (string, bool) {
+	no := strings.TrimSpace(taxInvoiceNo)
+	if no == "" {
+		return "", false
+	}
+	var dup models.Purchase
+	q := database.DB.Select("id, invoice_no").
+		Where("company_id = ? AND LOWER(TRIM(tax_invoice_no)) = LOWER(?)", companyID, no)
+	if excludeID != uuid.Nil {
+		q = q.Where("id <> ?", excludeID)
+	}
+	if err := q.First(&dup).Error; err != nil {
+		return "", false
+	}
+	return dup.InvoiceNo, true
+}
+
+func taxInvoiceDupMsg(no, usedBy string) string {
+	return fmt.Sprintf("No. Faktur Pajak \"%s\" sudah dipakai pada faktur pembelian %s. Tidak bisa input dengan nomor faktur pajak yang sama.", strings.TrimSpace(no), usedBy)
+}
+
+// CheckPurchaseTaxInvoice GET /purchases/check-tax-invoice?no=...&exclude_id=...
+// Dipakai form untuk memberi notifikasi langsung bila No. Faktur Pajak sudah terpakai.
+func (h *PurchaseHandler) CheckPurchaseTaxInvoice(c *gin.Context) {
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	exclude, _ := uuid.Parse(c.Query("exclude_id"))
+	no := c.Query("no")
+	usedBy, taken := purchaseTaxInvoiceTaken(companyID, exclude, no)
+	msg := ""
+	if taken {
+		msg = taxInvoiceDupMsg(no, usedBy)
+	}
+	utils.SendSuccess(c, "Cek faktur pajak", gin.H{"exists": taken, "invoice_no": usedBy, "message": msg})
+}
+
+// inferReturnSourceInvoice menebak faktur asal item retur yang tidak menyimpan nomor faktur
+// (mis. retur Mode 2), dari riwayat transaksi. Urutan pencarian:
+//  1. pihak (supplier/pelanggan) & produk sama, faktur dibuat sebelum retur (batch sama diprioritaskan);
+//  2. pihak & produk sama, kapan pun;
+//  3. produk & batch sama, pihak mana pun.
+// Nama tabel/kolom hanya diisi dari konstanta pemanggil, bukan dari input user.
+func inferReturnSourceInvoice(invTable, itemTable, itemFK, refCol, partyCol string, companyID, partyID, productID uuid.UUID, batch string, before time.Time) *models.ReturnSourceInvoice {
+	base := fmt.Sprintf(`SELECT p.id, p.invoice_no, p.%s AS ref_no, p.date
+		FROM %s p JOIN %s pi ON pi.%s = p.id
+		WHERE p.company_id = ? AND p.status <> 'CANCELLED' AND p.deleted_at IS NULL AND pi.product_id = ?`,
+		refCol, invTable, itemTable, itemFK)
+	order := ` ORDER BY (COALESCE(pi.batch_number,'') <> '' AND pi.batch_number = ?) DESC, p.date DESC, p.created_at DESC LIMIT 1`
+
+	type attempt struct {
+		where string
+		args  []interface{}
+	}
+	attempts := []attempt{
+		{fmt.Sprintf(" AND p.%s = ? AND p.created_at <= ?", partyCol), []interface{}{partyID, before}},
+		{fmt.Sprintf(" AND p.%s = ?", partyCol), []interface{}{partyID}},
+	}
+	if strings.TrimSpace(batch) != "" {
+		attempts = append(attempts, attempt{" AND pi.batch_number = ?", []interface{}{batch}})
+	}
+	for _, a := range attempts {
+		args := append([]interface{}{companyID, productID}, a.args...)
+		args = append(args, batch)
+		var src models.ReturnSourceInvoice
+		database.DB.Raw(base+a.where+order, args...).Scan(&src)
+		if src.ID != uuid.Nil {
+			src.Inferred = true
+			return &src
+		}
+	}
 	return nil
 }

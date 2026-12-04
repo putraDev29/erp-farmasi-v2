@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -540,13 +540,13 @@ export default function MenuLaporanPage() {
   const [toCode, setToCode] = useState("");
   const [fromTx, setFromTx] = useState("");
   const [toTx, setToTx] = useState("");
-  const [fromDate, setFromDate] = useState("2026-11-01 00:00:00");
-  const [toDate, setToDate] = useState("2026-11-30 23:59:59");
+  const [fromDate, setFromDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01` + " 00:00:00"; });
+  const [toDate, setToDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)) + " 23:59:59"; });
   const [selectedCategory, setSelectedCategory] = useState("-- Semua Jenis --");
   const [selectedSupplier, setSelectedSupplier] = useState("");
   const [selectedCustomerGroup, setSelectedCustomerGroup] = useState("Semua Grup");
   const [itemType, setItemType] = useState("Semua");
-  const [warehouse, setWarehouse] = useState("UTAMA - APOTEK BERKAT");
+  const [warehouse, setWarehouse] = useState("all");
   const [brand, setBrand] = useState("-- Semua Merek --");
   const [priceType, setPriceType] = useState<"satu" | "satuan" | "level" | "jumlah">("satu");
   const [sortBy, setSortBy] = useState("Kode Item");
@@ -561,6 +561,18 @@ export default function MenuLaporanPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Query Backend Data for Live Preview & Real Export
+  const { data: warehouses = [] } = useQuery({
+    queryKey: ["warehouses"],
+    queryFn: async () => {
+      try {
+        const res = await api.get("/warehouses");
+        return res.data?.data || [];
+      } catch {
+        return [];
+      }
+    },
+  });
+
   const { data: products = [] } = useQuery({
     queryKey: ["products-for-reports"],
     queryFn: async () => {
@@ -773,7 +785,7 @@ export default function MenuLaporanPage() {
   // Export CSV Handler
   const handleExportCSV = () => {
     if (!selectedReport) return;
-    const filename = `${selectedReport.id}_${activeSubReport.replace(/\s+/g, "_").toLowerCase()}_${new Date().toISOString().slice(0, 10)}`;
+    const filename = `${selectedReport.id}_${activeSubReport.replace(/\s+/g, "_").toLowerCase()}_${(d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date())}`;
     downloadCSV(filename, reportData.headers, reportData.rows);
     setToastMsg(`Laporan berhasil diekspor ke CSV (${filename}.csv)!`);
     setTimeout(() => setToastMsg(null), 3500);
@@ -782,7 +794,7 @@ export default function MenuLaporanPage() {
   // Export Excel Handler
   const handleExportExcel = () => {
     if (!selectedReport) return;
-    const filename = `${selectedReport.id}_${activeSubReport.replace(/\s+/g, "_").toLowerCase()}_${new Date().toISOString().slice(0, 10)}`;
+    const filename = `${selectedReport.id}_${activeSubReport.replace(/\s+/g, "_").toLowerCase()}_${(d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date())}`;
     downloadExcel(filename, activeSubReport.slice(0, 30), reportData.headers, reportData.rows);
     setToastMsg(`Laporan berhasil diekspor ke Excel (${filename}.xls)!`);
     setTimeout(() => setToastMsg(null), 3500);
@@ -993,8 +1005,12 @@ export default function MenuLaporanPage() {
                         onChange={(e) => setWarehouse(e.target.value)}
                         className="w-full h-7 px-2 text-xs bg-white border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-cyan-500"
                       >
-                        <option value="UTAMA - APOTEK BERKAT">UTAMA - APOTEK BERKAT</option>
-                        <option value="GUDANG_A - GUDANG LOGISTIK">GUDANG_A - GUDANG LOGISTIK</option>
+                        <option value="all">Semua Gudang</option>
+                        {warehouses.map((w: any) => (
+                          <option key={w.id} value={w.id}>
+                            {w.name}
+                          </option>
+                        ))}
                       </select>
                     </div>
                     <div>
@@ -1252,8 +1268,12 @@ export default function MenuLaporanPage() {
                         onChange={(e) => setWarehouse(e.target.value)}
                         className="w-full h-7 px-2 text-xs bg-white border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-cyan-500"
                       >
-                        <option value="UTAMA - APOTEK BERKAT">UTAMA - APOTEK BERKAT</option>
-                        <option value="GUDANG_A - GUDANG LOGISTIK">GUDANG_A - GUDANG LOGISTIK</option>
+                        <option value="all">Semua Gudang</option>
+                        {warehouses.map((w: any) => (
+                          <option key={w.id} value={w.id}>
+                            {w.name}
+                          </option>
+                        ))}
                       </select>
                     </div>
 

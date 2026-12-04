@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { BarcodeImage } from "@/components/common/BarcodeImage";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -714,8 +715,8 @@ export default function ItemListPage() {
                       </td>
 
                       {/* Column 3: Barcode */}
-                      <td className="py-1.5 px-3 border-r border-slate-200 font-mono text-slate-500">
-                        {item.barcode || "-"}
+                      <td className="py-1 px-2 border-r border-slate-200 bg-white">
+                        <BarcodeImage value={item.barcode || item.code || ""} height={18} moduleWidth={0.8} />
                       </td>
 
                       {/* Column 4: SKU */}
@@ -789,8 +790,19 @@ export default function ItemListPage() {
               Menampilkan {items.length} dari total {total} item
             </span>
             {selectedItem && (
-              <span className="text-[11px] px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium">
-                Terpilih: {selectedItem.code} - {selectedItem.name}
+              <span className="inline-flex items-center gap-2 text-[11px] px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium">
+                {selectedItem.images?.[0]?.image_url && (
+                  <img
+                    src={
+                      selectedItem.images[0].image_url.startsWith("http")
+                        ? selectedItem.images[0].image_url
+                        : `${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1").replace(/\/api\/v1\/?$/, "")}${selectedItem.images[0].image_url}`
+                    }
+                    alt={selectedItem.name}
+                    className="w-5 h-5 rounded object-cover border border-sky-300 bg-white"
+                  />
+                )}
+                <span>Terpilih: {selectedItem.code} - {selectedItem.name}</span>
               </span>
             )}
           </div>

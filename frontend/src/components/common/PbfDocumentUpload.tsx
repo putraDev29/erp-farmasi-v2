@@ -26,6 +26,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { api, formatDate } from "@/lib/api";
+import { useAuthStore } from "@/lib/auth-store";
 
 export interface DocumentAttachment {
   id: string;
@@ -94,8 +95,51 @@ export default function PbfDocumentUpload({
   onUploadedCountChange,
 }: PbfDocumentUploadProps) {
   const queryClient = useQueryClient();
+  const { user } = useAuthStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bundleInputRef = useRef<HTMLInputElement>(null);
+
+  const isPurchaseDoc = ["purchase", "purchase_order", "purchase_return"].includes(entityType);
+  const isSalesDoc = ["sale", "sales_order", "sales_return"].includes(entityType);
+  const isSalesOrPurchaseDoc = isPurchaseDoc || isSalesDoc;
+  const docModuleName = isPurchaseDoc
+    ? "Dokumen Pembelian (PBF & CDOB)"
+    : isSalesDoc
+    ? "Dokumen Penjualan (PBF & CDOB)"
+    : "";
+
+  const { data: meData } = useQuery({
+    queryKey: ["auth-me"],
+    queryFn: async () => {
+      const res = await api.get("/auth/me");
+      return res.data?.data;
+    },
+    staleTime: 10000,
+    enabled: isSalesOrPurchaseDoc,
+  });
+
+  const matchedDocPerms = React.useMemo(() => {
+    if (!isSalesOrPurchaseDoc || !meData?.module_permissions) return [];
+    return (meData.module_permissions as any[]).filter(
+      (p) => p.module === docModuleName
+    );
+  }, [isSalesOrPurchaseDoc, meData, docModuleName]);
+
+  const canUploadDoc = !isSalesOrPurchaseDoc
+    ? true
+    : matchedDocPerms.length > 0
+    ? matchedDocPerms.some((p) => p.can_create)
+    : false;
+  const canEditDoc = !isSalesOrPurchaseDoc
+    ? true
+    : matchedDocPerms.length > 0
+    ? matchedDocPerms.some((p) => p.can_edit)
+    : false;
+  const canDeleteDoc = !isSalesOrPurchaseDoc
+    ? true
+    : matchedDocPerms.length > 0
+    ? matchedDocPerms.some((p) => p.can_delete)
+    : false;
 
   // Modes & UI States
   const isCustomer = entityType === "customer";
@@ -654,6 +698,7 @@ export default function PbfDocumentUpload({
         </div>
 
         {/* Tab Mode Switcher */}
+        {canUploadDoc && (
         <div className="flex items-center bg-white p-0.5 rounded-lg border border-slate-300 shadow-2xs">
           <button
             type="button"
@@ -680,6 +725,7 @@ export default function PbfDocumentUpload({
             <span>Upload Semua Jadi 1 (Bundle)</span>
           </button>
         </div>
+        )}
       </div>
 
       {/* Alerts */}
@@ -799,15 +845,17 @@ export default function PbfDocumentUpload({
                                 </button>
 
                                 {/* Edit */}
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(doc)}
-                                  className="h-6 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-semibold inline-flex items-center gap-1 transition"
-                                  title="Edit Dokumen / Ganti File / Tanggal Expired"
-                                >
-                                  <Edit2 className="w-3 h-3 text-amber-600" />
-                                  <span>Edit</span>
-                                </button>
+                                {canEditDoc && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEdit(doc)}
+                                    className="h-6 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-semibold inline-flex items-center gap-1 transition"
+                                    title="Edit Dokumen / Ganti File / Tanggal Expired"
+                                  >
+                                    <Edit2 className="w-3 h-3 text-amber-600" />
+                                    <span>Edit</span>
+                                  </button>
+                                )}
                               </div>
 
                               {/* Company Approval Actions (KHUSUS PELANGGAN PBF) & Delete */}
@@ -904,18 +952,20 @@ export default function PbfDocumentUpload({
                                   </>
                                 )}
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (confirm(`Hapus dokumen "${doc.original_name}"?`)) {
-                                      deleteMutation.mutate(doc.id);
-                                    }
-                                  }}
-                                  className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                  title="Hapus"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {canDeleteDoc && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (confirm(`Hapus dokumen "${doc.original_name}"?`)) {
+                                        deleteMutation.mutate(doc.id);
+                                      }
+                                    }}
+                                    className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded"
+                                    title="Hapus"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -925,8 +975,9 @@ export default function PbfDocumentUpload({
                   </div>
 
                   {/* Upload button for this specific slot */}
-                  <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded text-[11px] shadow-2xs transition active:scale-95">
+                  {canUploadDoc && (
+                    <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded text-[11px] shadow-2xs transition active:scale-95">
                       <Upload className="w-3.5 h-3.5 text-[#00c875]" />
                       <span>{isUploaded ? "+ Tambah File Lain" : "Unggah File Ini"}</span>
                       <input
@@ -941,7 +992,8 @@ export default function PbfDocumentUpload({
                       />
                     </label>
                     <span className="text-[10px] text-slate-400">PDF, JPG, PNG</span>
-                  </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

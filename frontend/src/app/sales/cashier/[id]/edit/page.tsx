@@ -1,19 +1,12 @@
 "use client";
 
-import React, { use } from "react";
+import React from "react";
+import { useParams } from "next/navigation";
 import { SalesInvoiceForm } from "@/components/sales/SalesInvoiceForm";
 
-export default function EditCashierSalePage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const unwrappedParams = use(params);
-  return (
-    <SalesInvoiceForm
-      isEdit={true}
-      invoiceId={unwrappedParams.id}
-      mode="CASHIER"
-    />
-  );
+export default function EditCashierSalePage() {
+  const params = useParams();
+  const invoiceId = params?.id as string;
+
+  return <SalesInvoiceForm isEdit={true} invoiceId={invoiceId} mode="CASHIER" />;
 }

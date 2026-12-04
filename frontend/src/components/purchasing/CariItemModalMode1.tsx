@@ -1,9 +1,9 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, X, Check, ChevronLeft, ChevronRight, ArrowUpDown, AlertCircle } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 
 interface CariItemModalMode1Props {
   isOpen: boolean;
@@ -355,7 +355,7 @@ export const CariItemModalMode1: React.FC<CariItemModalMode1Props> = ({
                         </td>
                         <td className="py-1 px-2 font-mono text-[10.5px] border-r border-slate-200">
                           <div>Batch: <strong className="text-slate-700">{it.batch_number || "-"}</strong></div>
-                          <div className="text-slate-500">ED: {formatDate(it.expired_date)}</div>
+                          <div className="text-slate-500">ED: {formatDateOnly(it.expired_date)}</div>
                         </td>
                         <td className="py-1 px-2 text-right font-mono border-r border-slate-200">
                           {it.purchased_qty}

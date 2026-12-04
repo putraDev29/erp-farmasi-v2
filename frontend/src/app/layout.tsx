@@ -1,7 +1,7 @@
 "use client";
 
 import "./globals.css";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/AppLayout";
 
@@ -10,6 +10,7 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const [mounted, setMounted] = useState(false);
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -23,16 +24,22 @@ export default function RootLayout({
       })
   );
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   return (
     <html lang="id" suppressHydrationWarning>
       <head>
-        <title>ERP Farmasi & POS Ketoko 2.0</title>
+        <title>PT Berkat Jaya</title>
         <meta name="description" content="Sistem Terpadu ERP, POS, Inventori & Akuntansi Farmasi" />
       </head>
       <body suppressHydrationWarning>
-        <QueryClientProvider client={queryClient}>
-          <AppLayout>{children}</AppLayout>
-        </QueryClientProvider>
+        {mounted ? (
+          <QueryClientProvider client={queryClient}>
+            <AppLayout>{children}</AppLayout>
+          </QueryClientProvider>
+        ) : null}
       </body>
     </html>
   );

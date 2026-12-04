@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -22,7 +22,7 @@ import {
   Send,
   UserCheck,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { DokumenSPSalesViewer } from "./DokumenSPSalesViewer";
 
@@ -994,7 +994,7 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
                         <td className="py-1.5 px-2 text-center text-slate-600">{it.unit?.name || "PCS"}</td>
                         <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-800">{Number(it.qty).toFixed(2)}</td>
                         <td className="py-1.5 px-2.5 font-mono text-slate-700">{it.batch_number || "-"}</td>
-                        <td className="py-1.5 px-2.5 text-slate-600">{it.expired_date ? formatDate(it.expired_date) : "-"}</td>
+                        <td className="py-1.5 px-2.5 text-slate-600">{it.expired_date ? formatDateOnly(it.expired_date) : "-"}</td>
                         <td className="py-1.5 px-2.5 text-right font-mono text-slate-700">{formatCurrency(it.unit_price)}</td>
                         <td className="py-1.5 px-2.5 text-right font-mono font-bold text-slate-900">
                           {formatCurrency(it.total_amount || (it.qty * it.unit_price))}

@@ -8,20 +8,16 @@ import {
   Pencil,
   Trash2,
   Search,
-  Printer,
   ChevronLeft,
   ChevronRight,
-  ArrowUpDown,
   X,
   AlertCircle,
   FileSpreadsheet,
   FileText,
-  CreditCard,
-  Building,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { sortTableData } from "@/components/common/TableSortSelect";
-import { BuktiPembayaranModal } from "@/components/purchasing/BuktiPembayaranModal";
+import { PaymentViewer, type PaymentOverlay } from "@/components/common/PaymentDetailModal";
 
 export default function SupplierPaymentsPage() {
   const router = useRouter();
@@ -42,7 +38,8 @@ export default function SupplierPaymentsPage() {
 
   // Modals state
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [overlay, setOverlay] = useState<PaymentOverlay>(null);
   const [excelImportOpen, setExcelImportOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -79,6 +76,11 @@ export default function SupplierPaymentsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["supplier-payments"] });
       queryClient.invalidateQueries({ queryKey: ["purchases"] });
+      queryClient.invalidateQueries({ queryKey: ["payment-detail"] });
+      queryClient.invalidateQueries({ queryKey: ["pending-returns-settlement"] });
+      queryClient.invalidateQueries({ queryKey: ["purchase-returns"] });
+      setDetailOpen(false);
+      setOverlay(null);
       setDeleteConfirmOpen(false);
       setSelectedId(null);
     },
@@ -144,10 +146,10 @@ export default function SupplierPaymentsPage() {
           type="button"
           disabled={!selectedId}
           onClick={() => {
-            if (selectedId) router.push("/purchasing/payments/new");
+            if (selectedId) setDetailOpen(true);
           }}
           className="h-6 px-2.5 bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-40"
-          title="Ubah Pembayaran"
+          title="Lihat detail pembayaran (atau klik 2x baris)"
         >
           <Pencil className="w-3 h-3" />
           <span>Ubah</span>
@@ -185,7 +187,9 @@ export default function SupplierPaymentsPage() {
   );
 
   return (
-    <div className="flex flex-col h-full min-h-0 space-y-1 text-xs select-none">
+    <div className="flex flex-col h-full min-h-0 text-xs select-none">
+      {!detailOpen ? (
+      <div className="flex flex-col h-full min-h-0 space-y-1">
       {/* 1. HEADER BAR */}
       <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-slate-200 pb-1">
         <div>
@@ -270,6 +274,9 @@ export default function SupplierPaymentsPage() {
               <th className="py-0.5 px-1.5 border-r border-slate-200">Kode Supplier</th>
               <th className="py-0.5 px-2 border-r border-slate-200">Nama Supplier</th>
               <th className="py-0.5 px-2 border-r border-slate-200">Keterangan</th>
+              <th className="py-0.5 px-2 border-r border-slate-200">No Retur</th>
+              <th className="py-0.5 px-2 text-right border-r border-slate-200">Bayar Kas</th>
+              <th className="py-0.5 px-2 text-right border-r border-slate-200">Retur</th>
               <th className="py-0.5 px-2 text-right border-r border-slate-200">Total</th>
               <th className="py-0.5 px-2 border-r border-slate-200">User Buat</th>
               <th className="py-0.5 px-2">User Ubah</th>
@@ -278,13 +285,13 @@ export default function SupplierPaymentsPage() {
           <tbody className="divide-y divide-slate-100 text-slate-700">
             {isLoading ? (
               <tr>
-                <td colSpan={11} className="text-center py-12 text-slate-400">
+                <td colSpan={14} className="text-center py-12 text-slate-400">
                   Memuat data pembayaran hutang...
                 </td>
               </tr>
             ) : paginatedPayments.length === 0 ? (
               <tr>
-                <td colSpan={11} className="text-center py-12 text-slate-400">
+                <td colSpan={14} className="text-center py-12 text-slate-400">
                   Tidak ada data pembayaran hutang.
                 </td>
               </tr>
@@ -298,10 +305,21 @@ export default function SupplierPaymentsPage() {
                   pbfInvoices.length > 0
                     ? Array.from(new Set(pbfInvoices)).join(", ")
                     : "-";
+                const cashAmount = Number(p.total_amount) || 0;
+                const returnAmount =
+                  Number(p.total_return) ||
+                  (p.returns || []).reduce((s: number, r: any) => s + (Number(r.total_amount) || 0), 0);
+                const returnNos = (p.returns || []).map((r: any) => r.return_no).join(", ");
+                const returnOnly = cashAmount <= 0 && returnAmount > 0;
                 return (
                   <tr
                     key={p.id}
                     onClick={() => setSelectedId(p.id)}
+                    onDoubleClick={() => {
+                      setSelectedId(p.id);
+                      setDetailOpen(true);
+                    }}
+                    title="Klik 2x untuk melihat detail pembayaran"
                     className={`cursor-pointer transition-colors h-6.5 border-b border-slate-100 ${
                       isSelected
                         ? "bg-teal-50/70 font-semibold text-slate-900"
@@ -314,10 +332,10 @@ export default function SupplierPaymentsPage() {
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedId(p.id);
-                          setPrintModalOpen(true);
+                          setDetailOpen(true);
                         }}
                         className="text-teal-600 hover:text-teal-800 inline-flex items-center"
-                        title="Lihat Bukti"
+                        title="Lihat Detail Pembayaran"
                       >
                         <FileText className="w-3.5 h-3.5" />
                       </button>
@@ -332,11 +350,17 @@ export default function SupplierPaymentsPage() {
                       {formatDate(p.date)}
                     </td>
                     <td className="py-0.5 px-2 border-r border-slate-100">
-                      <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-semibold bg-slate-100 text-slate-800">
-                        {p.payment_method === "CEK_BG"
-                          ? `BG/Cek (${p.check_no || "-"})`
-                          : p.payment_method}
-                      </span>
+                      {returnOnly ? (
+                        <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-semibold bg-amber-100 text-amber-800">
+                          RETUR
+                        </span>
+                      ) : (
+                        <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-semibold bg-slate-100 text-slate-800">
+                          {p.payment_method === "CEK_BG"
+                            ? `BG/Cek (${p.check_no || "-"})`
+                            : p.payment_method}
+                        </span>
+                      )}
                     </td>
                     <td className="py-0.5 px-1.5 font-mono text-slate-500 border-r border-slate-100">
                       {p.supplier?.code || "-"}
@@ -347,8 +371,17 @@ export default function SupplierPaymentsPage() {
                     <td className="py-0.5 px-2 text-slate-500 max-w-xs truncate border-r border-slate-100">
                       {p.notes || "-"}
                     </td>
+                    <td className="py-0.5 px-2 font-mono text-amber-800 max-w-[160px] truncate border-r border-slate-100" title={returnNos}>
+                      {returnNos || "-"}
+                    </td>
+                    <td className="py-0.5 px-2 text-right font-mono text-slate-700 border-r border-slate-100">
+                      {formatCurrency(cashAmount)}
+                    </td>
+                    <td className="py-0.5 px-2 text-right font-mono text-amber-700 border-r border-slate-100">
+                      {returnAmount > 0 ? formatCurrency(returnAmount) : "-"}
+                    </td>
                     <td className="py-0.5 px-2 text-right font-mono font-bold text-teal-700 border-r border-slate-100">
-                      {formatCurrency(p.total_amount)}
+                      {formatCurrency(cashAmount + returnAmount)}
                     </td>
                     <td className="py-0.5 px-2 text-slate-600 border-r border-slate-100">
                       {p.user?.full_name || p.user?.username || "Admin"}
@@ -366,6 +399,20 @@ export default function SupplierPaymentsPage() {
 
       {/* 5. BOTTOM TOOLBAR (< Hal 1/X >, [+], [✏️], [🗑️], [Import Data Excel]) */}
       <div className="shrink-0 pt-0.5">{renderToolbar(false)}</div>
+      </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex flex-col">
+          <PaymentViewer
+            mode="purchase"
+            paymentId={selectedId}
+            detailOpen={detailOpen}
+            overlay={overlay}
+            onCloseDetail={() => { setDetailOpen(false); setOverlay(null); }}
+            onOpenOverlay={(o) => setOverlay(o)}
+            onCloseOverlay={() => setOverlay(null)}
+          />
+        </div>
+      )}
 
       {/* 6. MODAL KONFIRMASI HAPUS */}
       {deleteConfirmOpen && (
@@ -377,7 +424,11 @@ export default function SupplierPaymentsPage() {
             <div className="text-center">
               <h4 className="text-sm font-bold text-slate-800">Hapus Pembayaran Hutang?</h4>
               <p className="text-xs text-slate-500 mt-1">
-                Yakin ingin menghapus pembayaran <strong>{selectedPayment?.payment_no}</strong>? Sisa hutang faktur terkait akan dikembalikan ke posisi semula.
+                Yakin ingin menghapus pembayaran <strong>{selectedPayment?.payment_no}</strong>? Sisa hutang faktur terkait akan dikembalikan ke posisi semula
+                {selectedPayment?.returns?.length > 0 && (
+                  <> dan retur <strong>{selectedPayment.returns.map((r: any) => r.return_no).join(", ")}</strong> kembali menunggu penyelesaian</>
+                )}
+                .
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-2">
@@ -400,15 +451,6 @@ export default function SupplierPaymentsPage() {
           </div>
         </div>
       )}
-
-      {/* 7. MODAL CETAK BUKTI BAYAR & RIWAYAT */}
-      <BuktiPembayaranModal
-        isOpen={printModalOpen}
-        onClose={() => setPrintModalOpen(false)}
-        paymentId={selectedId}
-        orderId={selectedPayment?.details?.find((d: any) => d.purchase_order_id)?.purchase_order_id}
-        purchaseId={selectedPayment?.details?.find((d: any) => d.purchase_id)?.purchase_id}
-      />
 
       {/* 8. MODAL IMPORT EXCEL */}
       {excelImportOpen && (

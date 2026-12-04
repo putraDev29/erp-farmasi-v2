@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +27,7 @@ import {
   FileText,
   Printer,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
@@ -575,7 +575,7 @@ export const AlurVerifikasiReturModal: React.FC<AlurVerifikasiReturModalProps> =
                                   {it.product?.name} ({it.product?.code})
                                 </td>
                                 <td className="p-2 font-mono text-slate-600 border-r border-slate-100">
-                                  {it.batch_number || "NO-BATCH"} • {formatDate(it.expired_date)}
+                                  {it.batch_number || "NO-BATCH"} • {formatDateOnly(it.expired_date)}
                                 </td>
                                 <td className="p-2 text-right font-bold text-rose-700 border-r border-slate-100">
                                   {it.qty} {it.unit?.name || "PCS"}
@@ -913,7 +913,7 @@ export const AlurVerifikasiReturModal: React.FC<AlurVerifikasiReturModalProps> =
                       </td>
                       <td className="p-2 border-r border-slate-100 font-mono text-[11px]">
                         <div>Batch: <strong className="text-slate-700">{it.batch_number || "-"}</strong></div>
-                        <div className="text-slate-500">ED: {formatDate(it.expired_date)}</div>
+                        <div className="text-slate-500">ED: {formatDateOnly(it.expired_date)}</div>
                       </td>
                       <td className="p-2 text-center border-r border-slate-100">
                         <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">

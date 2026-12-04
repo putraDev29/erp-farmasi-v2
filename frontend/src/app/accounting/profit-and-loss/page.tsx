@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
@@ -63,8 +63,8 @@ export default function ProfitAndLossPage() {
   // ----------------------------------------------------
   // Date Filters
   // ----------------------------------------------------
-  const [startDate, setStartDate] = useState("2026-11-01");
-  const [endDate, setEndDate] = useState("2026-11-30");
+  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
   const [activeQuickFilter, setActiveQuickFilter] = useState<string>("this_month");
   const [chartMode, setChartMode] = useState<"daily" | "monthly">("daily");
   const [metricView, setMetricView] = useState<"revenue_expense" | "all" | "profit_only">("revenue_expense");
@@ -119,25 +119,29 @@ export default function ProfitAndLossPage() {
     setActiveQuickFilter(type);
 
     if (type === "today") {
-      const dateStr = "2026-11-24";
+      const dateStr = (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date());
       setStartDate(dateStr);
       setEndDate(dateStr);
     } else if (type === "this_month") {
-      setStartDate("2026-11-01");
-      setEndDate("2026-11-30");
+      const n = new Date();
+      setStartDate(`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`);
+      setEndDate((d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`)(new Date(n.getFullYear(), n.getMonth()+1, 0)));
     } else if (type === "last_month") {
-      setStartDate("2026-10-01");
-      setEndDate("2026-10-31");
+      const lm = new Date(); lm.setDate(1); lm.setMonth(lm.getMonth() - 1);
+      setStartDate(`${lm.getFullYear()}-${String(lm.getMonth()+1).padStart(2,'0')}-01`);
+      setEndDate((d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`)(new Date(lm.getFullYear(), lm.getMonth()+1, 0)));
     } else if (type === "this_year") {
-      setStartDate("2026-01-01");
-      setEndDate("2026-12-31");
+      const y = new Date().getFullYear();
+      setStartDate(`${y}-01-01`);
+      setEndDate(`${y}-12-31`);
     }
   };
 
   const handleResetFilter = () => {
+    const n = new Date();
     setActiveQuickFilter("this_month");
-    setStartDate("2026-11-01");
-    setEndDate("2026-11-30");
+    setStartDate(`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`);
+    setEndDate((d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`)(new Date(n.getFullYear(), n.getMonth()+1, 0)));
     setSearchTerm("");
   };
 

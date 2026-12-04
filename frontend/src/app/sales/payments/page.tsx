@@ -10,15 +10,15 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
-  ArrowUpDown,
   FileSpreadsheet,
   AlertCircle,
-  ChevronLeft as BackIcon,
   Printer,
+  ChevronLeft as BackIcon,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { sortTableData } from "@/components/common/TableSortSelect";
 import { RiwayatPembayaranSalesModal } from "@/components/sales/RiwayatPembayaranSalesModal";
+import { PaymentViewer, type PaymentOverlay } from "@/components/common/PaymentDetailModal";
 
 export default function CustomerPaymentsPage() {
   const router = useRouter();
@@ -40,6 +40,8 @@ export default function CustomerPaymentsPage() {
   // Modals state
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [overlay, setOverlay] = useState<PaymentOverlay>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Queries
@@ -69,6 +71,11 @@ export default function CustomerPaymentsPage() {
       queryClient.invalidateQueries({ queryKey: ["customer-payments"] });
       queryClient.invalidateQueries({ queryKey: ["sales-invoices"] });
       queryClient.invalidateQueries({ queryKey: ["sales"] });
+      queryClient.invalidateQueries({ queryKey: ["payment-detail"] });
+      queryClient.invalidateQueries({ queryKey: ["pending-sales-returns-settlement"] });
+      queryClient.invalidateQueries({ queryKey: ["sales-returns"] });
+      setDetailOpen(false);
+      setOverlay(null);
       setDeleteConfirmOpen(false);
       setSelectedId(null);
     },
@@ -76,6 +83,8 @@ export default function CustomerPaymentsPage() {
       setErrorMsg(err.response?.data?.message || err.message || "Gagal menghapus pembayaran");
     },
   });
+
+  const selectedRow: any = payments.find((p: any) => p.id === selectedId);
 
   const sortedPayments = sortTableData(payments, sortOption, {
     getCode: (p: any) => p.payment_no,
@@ -140,9 +149,10 @@ export default function CustomerPaymentsPage() {
           type="button"
           disabled={!selectedId}
           onClick={() => {
-            if (selectedId) router.push("/sales/payments/new");
+            if (selectedId) setDetailOpen(true);
           }}
           className="h-6 px-2.5 bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
+          title="Lihat detail pembayaran (atau klik 2x baris)"
         >
           <Pencil className="w-3 h-3 stroke-[2.5]" />
           <span>Ubah</span>
@@ -195,7 +205,9 @@ export default function CustomerPaymentsPage() {
   );
 
   return (
-    <div className="flex flex-col h-full min-h-0 space-y-1 text-xs select-none">
+    <div className="flex flex-col h-full min-h-0 text-xs select-none">
+      {!detailOpen ? (
+      <div className="flex flex-col h-full min-h-0 space-y-1">
       {/* 1. TOP HEADER BAR */}
       <div className="shrink-0 flex items-center justify-between border-b border-slate-200 pb-1">
         <div className="flex items-center gap-2">
@@ -288,6 +300,9 @@ export default function CustomerPaymentsPage() {
               <th className="py-0.5 px-2.5 border-r border-slate-200">Kode Pelanggan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Nama Pelanggan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Keterangan</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200">No Retur</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right">Bayar Kas</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right">Retur</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-right">Total</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">User Buat</th>
               <th className="py-0.5 px-2.5">User Ubah</th>
@@ -296,38 +311,49 @@ export default function CustomerPaymentsPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={10} className="text-center py-12 text-slate-400">
+                <td colSpan={13} className="text-center py-12 text-slate-400">
                   Memuat data pembayaran piutang...
                 </td>
               </tr>
             ) : paginatedPayments.length === 0 ? (
               <tr>
-                <td colSpan={10} className="text-center py-20 text-slate-400">
+                <td colSpan={13} className="text-center py-20 text-slate-400">
                   Tidak ada data pembayaran piutang.
                 </td>
               </tr>
             ) : (
               paginatedPayments.map((p: any) => {
                 const isSelected = selectedId === p.id;
+                const cashAmount = Number(p.total_amount) || 0;
+                const returnAmount =
+                  Number(p.total_return) ||
+                  (p.returns || []).reduce((s: number, r: any) => s + (Number(r.total_amount) || 0), 0);
+                const returnNos = (p.returns || []).map((r: any) => r.return_no).join(", ");
+                const returnOnly = cashAmount <= 0 && returnAmount > 0;
 
                 return (
                   <tr
                     key={p.id}
                     onClick={() => setSelectedId(isSelected ? null : p.id)}
+                    onDoubleClick={() => {
+                      setSelectedId(p.id);
+                      setDetailOpen(true);
+                    }}
+                    title="Klik 2x untuk melihat detail pembayaran"
                     className={`border-b border-slate-100 cursor-pointer h-6 transition-colors ${
                       isSelected ? "bg-sky-50 text-sky-900 font-medium" : "hover:bg-slate-50/80"
                     }`}
                   >
                     <td className="py-0.5 px-2 border-r border-slate-100 text-center">
                       <div className="flex items-center justify-center gap-1">
-                        <button 
+                        <button
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedId(p.id);
-                            router.push("/sales/payments/new");
+                            setDetailOpen(true);
                           }}
                           className="text-sky-600 hover:text-sky-800 p-0.5"
-                          title="Ubah"
+                          title="Detail Pembayaran"
                         >
                           <Pencil className="w-3 h-3" />
                         </button>
@@ -352,7 +378,13 @@ export default function CustomerPaymentsPage() {
                       {formatDate(p.date)}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100">
-                      {p.payment_method}
+                      {returnOnly ? (
+                        <span className="inline-block px-1.5 rounded text-[9.5px] font-semibold bg-amber-100 text-amber-800">
+                          RETUR
+                        </span>
+                      ) : (
+                        p.payment_method
+                      )}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 font-mono text-slate-600">
                       {p.customer?.code || "CUST-001"}
@@ -363,8 +395,17 @@ export default function CustomerPaymentsPage() {
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-slate-600">
                       {p.notes || "-"}
                     </td>
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 font-mono text-amber-800 max-w-[160px] truncate" title={returnNos}>
+                      {returnNos || "-"}
+                    </td>
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-mono text-slate-700">
+                      {formatCurrency(cashAmount)}
+                    </td>
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-mono text-amber-700">
+                      {returnAmount > 0 ? formatCurrency(returnAmount) : "-"}
+                    </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-bold text-slate-800">
-                      {formatCurrency(p.total_amount)}
+                      {formatCurrency(cashAmount + returnAmount)}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 font-mono text-slate-600">
                       {p.user?.username || "ADMIN2"}
@@ -382,6 +423,20 @@ export default function CustomerPaymentsPage() {
 
       {/* 5. BOTTOM TOOLBAR */}
       <div className="shrink-0 pt-0.5">{renderToolbar(false)}</div>
+      </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex flex-col">
+          <PaymentViewer
+            mode="sales"
+            paymentId={selectedId}
+            detailOpen={detailOpen}
+            overlay={overlay}
+            onCloseDetail={() => { setDetailOpen(false); setOverlay(null); }}
+            onOpenOverlay={(o) => setOverlay(o)}
+            onCloseOverlay={() => setOverlay(null)}
+          />
+        </div>
+      )}
 
       {/* DELETE CONFIRM MODAL */}
       {deleteConfirmOpen && (
@@ -391,6 +446,12 @@ export default function CustomerPaymentsPage() {
             <h3 className="font-bold text-slate-800 text-sm">Hapus Pembayaran Piutang</h3>
             <p className="text-slate-600 text-[11px]">
               Apakah Anda yakin ingin menghapus dokumen pembayaran piutang yang dipilih?
+              {selectedRow?.returns?.length > 0 && (
+                <>
+                  {" "}Retur <strong>{selectedRow.returns.map((r: any) => r.return_no).join(", ")}</strong> akan kembali
+                  menunggu penyelesaian.
+                </>
+              )}
             </p>
             <div className="flex justify-center gap-2 pt-2">
               <button
@@ -425,6 +486,7 @@ export default function CustomerPaymentsPage() {
           />
         );
       })()}
+
     </div>
   );
 }

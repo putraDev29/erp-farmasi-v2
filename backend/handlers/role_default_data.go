@@ -47,6 +47,7 @@ var DefaultModules = []DefaultModuleDef{
 	{"Pembelian", "Pembelian", true, true, true, true, true},
 	{"Pembelian", "Bayar Hutang", true, true, true, true, true},
 	{"Pembelian", "Retur Beli", true, true, true, true, true},
+	{"Pembelian", "Dokumen Pembelian (PBF & CDOB)", true, true, true, false, false},
 	{"Pembelian", "History Harga Beli", true, true, true, true, true},
 	{"Pembelian", "Ubah Harga Jual saat Pembelian dan Pesanan Pembelian", false, false, false, false, false},
 	{"Pembelian", "Tampil Harga Pokok pada Pencarian Item Pembelian", false, false, false, false, false},
@@ -56,6 +57,7 @@ var DefaultModules = []DefaultModuleDef{
 	{"Penjualan", "Penjualan", true, true, true, true, true},
 	{"Penjualan", "Bayar Piutang", true, true, true, true, true},
 	{"Penjualan", "Retur Jual", true, true, true, true, true},
+	{"Penjualan", "Dokumen Penjualan (PBF & CDOB)", true, true, true, false, false},
 	{"Penjualan", "Bayar Komisi Sales", true, true, true, true, true},
 	{"Penjualan", "Cek Point", false, false, true, false, false},
 	{"Penjualan", "Modul Cek Point, Penjualan & Kasir : Aktif Ambil Point", false, false, false, false, false},
@@ -214,8 +216,11 @@ func EnsureDefaultRolePermissions(roleID uuid.UUID, roleName string) []models.Ro
 		existingMap[p.Category+"::"+p.Module] = true
 	}
 
-	isAdmin := strings.ToUpper(roleName) == "ADMINISTRATOR" || strings.ToUpper(roleName) == "SUPERADMIN"
-	isKasir := strings.ToUpper(roleName) == "KASIR"
+	upperRole := strings.ToUpper(roleName)
+	isAdmin := upperRole == "ADMINISTRATOR" || upperRole == "SUPERADMIN" || upperRole == "SUPER ADMIN"
+	isRoleAdmin := upperRole == "ADMIN"
+	isGudang := upperRole == "GUDANG" || upperRole == "WAREHOUSE"
+	isKasir := upperRole == "KASIR"
 
 	var missing []models.RoleModulePermission
 	for _, def := range DefaultModules {
@@ -233,6 +238,20 @@ func EnsureDefaultRolePermissions(roleID uuid.UUID, roleName string) []models.Ro
 				p.CanDelete = def.HasDelete
 				p.LockTransactionNumber = def.HasLockTx
 				p.LockDate = def.HasLockDate
+			} else if isRoleAdmin {
+				if def.Module == "Dokumen Pembelian (PBF & CDOB)" || def.Module == "Dokumen Penjualan (PBF & CDOB)" {
+					p.CanOpen = true
+					p.CanCreate = true
+					p.CanEdit = false
+					p.CanDelete = false
+				}
+			} else if isGudang {
+				if def.Module == "Dokumen Pembelian (PBF & CDOB)" || def.Module == "Dokumen Penjualan (PBF & CDOB)" {
+					p.CanOpen = true
+					p.CanCreate = false
+					p.CanEdit = false
+					p.CanDelete = false
+				}
 			} else if isKasir {
 				if def.Category == "Penjualan" {
 					p.CanOpen = true

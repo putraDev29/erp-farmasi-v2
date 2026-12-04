@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -15,8 +15,37 @@ import {
   Package,
   FileText,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { BarcodeScannerModal } from "@/components/common/BarcodeScannerModal";
+
+/** Label tipe transaksi kartu stok (Bahasa Indonesia). */
+const DOC_TYPE_LABEL: Record<string, string> = {
+  OPENING: "Stok Awal",
+  PURCHASE: "Pembelian",
+  PURCHASE_CANCEL: "Batal Pembelian",
+  PURCHASE_RETURN: "Retur Pembelian",
+  PURCHASE_RETURN_REJECT: "Retur Pembelian Ditolak",
+  SALE: "Penjualan",
+  SALE_INVOICE: "Penjualan",
+  SALE_VOID: "Batal Penjualan",
+  SALES_ORDER: "Pesanan Penjualan",
+  SALES_DELIVERY: "Pengiriman Penjualan",
+  SALES_RETURN: "Retur Penjualan",
+  SALE_RETURN: "Retur Penjualan",
+  SALES_RETURN_VOID: "Batal Retur Penjualan",
+  TRANSFER_IN: "Transfer Masuk",
+  TRANSFER_OUT: "Transfer Keluar",
+  ITEM_IN: "Barang Masuk",
+  ITEM_OUT: "Barang Keluar",
+  OPNAME: "Stok Opname",
+  ADJUSTMENT: "Penyesuaian Stok",
+  ASSEMBLY_IN: "Perakitan Masuk",
+  ASSEMBLY_OUT: "Perakitan Keluar",
+  ASSEMBLY_FIN: "Hasil Perakitan",
+  FAKTUR: "Faktur",
+};
+const docTypeLabel = (t?: string) =>
+  t ? DOC_TYPE_LABEL[t] || t.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : "-";
 
 export default function StockCardPage() {
   const router = useRouter();
@@ -154,7 +183,7 @@ export default function StockCardPage() {
     if (docType === "SALES_ORDER" || docNo.startsWith("SO/")) {
       return `/sales/orders?search=${encodeURIComponent(docNo)}`;
     }
-    if (docType.includes("SALE_RETURN") || docNo.startsWith("RS/") || docNo.startsWith("RJ/")) {
+    if (docType.includes("SALE_RETURN") || docType.includes("SALES_RETURN") || docNo.startsWith("RS/") || docNo.startsWith("RJ/")) {
       return `/sales/returns?keyword=${encodeURIComponent(docNo)}`;
     }
     if (docType === "SALES_DELIVERY" || docNo.startsWith("SJ/")) {
@@ -226,7 +255,7 @@ export default function StockCardPage() {
       // Navigasi tetap di tab yang sama tanpa membuka tab baru
       router.push(url);
     } else {
-      alert(`Detail untuk transaksi "${m.doc_no || m.doc_type}" tidak tersedia.`);
+      alert(`Detail untuk transaksi "${m.doc_no || docTypeLabel(m.doc_type)}" tidak tersedia.`);
     }
   };
 
@@ -371,7 +400,7 @@ export default function StockCardPage() {
               }`}
               title={
                 selectedMovement
-                  ? `Buka transaksi: ${selectedMovement.doc_no || selectedMovement.doc_type} (Tab Saat Ini)`
+                  ? `Buka transaksi: ${selectedMovement.doc_no || docTypeLabel(selectedMovement.doc_type)} (Tab Saat Ini)`
                   : "Klik salah satu baris tabel lalu klik Buka Transaksi"
               }
             >
@@ -464,7 +493,7 @@ export default function StockCardPage() {
                         {m.batch_number || "-"}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 font-mono text-slate-700">
-                        {m.expired_date ? formatDate(m.expired_date) : "-"}
+                        {m.expired_date ? formatDateOnly(m.expired_date) : "-"}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 text-slate-600">
                         {m.branch?.name || "UTAMA"}
@@ -473,7 +502,7 @@ export default function StockCardPage() {
                         {formatDate(m.created_at)}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 font-semibold text-slate-700">
-                        {m.doc_type}
+                        {docTypeLabel(m.doc_type)}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 text-slate-700">
                         {m.notes || "-"}
@@ -488,7 +517,7 @@ export default function StockCardPage() {
                         {Number(m.balance_after || 0).toFixed(2)}
                       </td>
                       <td className="py-1.5 px-3 text-slate-600">
-                        {m.notes?.includes("SUP") ? "Supplier" : m.notes?.includes("CUST") ? "Pelanggan" : "-"}
+                        {(m as any).party_name || "-"}
                       </td>
                     </tr>
                   );

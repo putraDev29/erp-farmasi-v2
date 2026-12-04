@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -404,8 +405,10 @@ func (h *AccountingHandler) GetGeneralLedger(c *gin.Context) {
 // Trial Balance (Neraca Saldo)
 func (h *AccountingHandler) GetTrialBalance(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
+	// Termasuk akun header: transaksi yang terlanjur diposting ke akun header tetap dihitung
+	// (akun header tanpa mutasi otomatis terlewati karena saldonya 0).
 	var accounts []models.Account
-	database.DB.Where("company_id = ? AND is_header = false", companyID).Order("code ASC").Find(&accounts)
+	database.DB.Where("company_id = ?", companyID).Order("code ASC").Find(&accounts)
 
 	type TBRow struct {
 		Code          string  `json:"code"`
@@ -416,30 +419,27 @@ func (h *AccountingHandler) GetTrialBalance(c *gin.Context) {
 		Credit        float64 `json:"credit"`
 	}
 
+	movMap, initDiff := loadAccountMovements(companyID)
+
 	var rows []TBRow
 	var totalDebit, totalCredit float64
 
-	for _, a := range accounts {
+	addRow := func(code, name, accType, normal string, net float64) {
+		// net = debit - kredit; tampilkan di kolom debit bila positif, kredit bila negatif
 		var debit, credit float64
-		if a.NormalBalance == "DEBIT" {
-			if a.Balance >= 0 {
-				debit = a.Balance
-			} else {
-				credit = -a.Balance
-			}
+		if net >= 0 {
+			debit = net
 		} else {
-			if a.Balance >= 0 {
-				credit = a.Balance
-			} else {
-				debit = -a.Balance
-			}
+			credit = -net
 		}
-
+		if math.Abs(debit) < 0.005 && math.Abs(credit) < 0.005 {
+			return // Lewati akun tanpa saldo
+		}
 		rows = append(rows, TBRow{
-			Code:          a.Code,
-			Name:          a.Name,
-			Type:          a.Type,
-			NormalBalance: a.NormalBalance,
+			Code:          code,
+			Name:          name,
+			Type:          accType,
+			NormalBalance: normal,
 			Debit:         debit,
 			Credit:        credit,
 		})
@@ -447,12 +447,105 @@ func (h *AccountingHandler) GetTrialBalance(c *gin.Context) {
 		totalCredit += credit
 	}
 
+	for _, a := range accounts {
+		mov := movMap[a.ID]
+		addRow(a.Code, a.Name, a.Type, a.NormalBalance, mov.TotalDebit-mov.TotalCredit)
+	}
+
+	// Selisih input saldo awal satu sisi diimbangi ke ekuitas (sama seperti Neraca)
+	if math.Abs(initDiff) > 0.005 {
+		addRow(initBalanceEquityCode, initBalanceEquityName, "EQUITY", "CREDIT", -initDiff)
+	}
+
 	utils.SendSuccess(c, "Neraca Saldo (Trial Balance)", gin.H{
 		"rows":         rows,
 		"total_debit":  totalDebit,
 		"total_credit": totalCredit,
-		"is_balanced":  (totalDebit - totalCredit) < 0.01 && (totalCredit - totalDebit) < 0.01,
+		"difference":   totalDebit - totalCredit,
+		"is_balanced":  math.Abs(totalDebit-totalCredit) < 0.01,
 	})
+}
+
+const (
+	initBalanceEquityCode = "3-9999"
+	initBalanceEquityName = "Ekuitas Saldo Awal (Selisih Input Saldo Awal)"
+)
+
+type accountMovement struct {
+	AccountID   uuid.UUID
+	TotalDebit  float64
+	TotalCredit float64
+}
+
+// loadAccountMovements menjumlahkan mutasi debit/kredit per akun dari jurnal POSTED
+// ditambah saldo awal (initial_balance_entries). Saldo awal sebuah akun yang sudah
+// tercatat lewat jurnal INITIAL_BALANCE tidak ditambahkan lagi agar tidak dihitung
+// dua kali (sama seperti Buku Besar). initDiff = total debit - kredit saldo awal yang
+// dipakai; bila ≠ 0 berarti input saldo awal tidak seimbang dan harus diimbangi ke ekuitas.
+// Dipakai bersama oleh Neraca Saldo dan Neraca agar hasilnya selalu konsisten.
+func loadAccountMovements(companyID uuid.UUID) (map[uuid.UUID]accountMovement, float64) {
+	var movements []accountMovement
+	database.DB.Table("journal_entries").
+		Select("journal_entries.account_id, COALESCE(SUM(journal_entries.debit), 0) as total_debit, COALESCE(SUM(journal_entries.credit), 0) as total_credit").
+		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+		Where("journals.company_id = ? AND journals.status = 'POSTED' AND journal_entries.deleted_at IS NULL AND journals.deleted_at IS NULL", companyID).
+		Group("journal_entries.account_id").
+		Scan(&movements)
+
+	movMap := make(map[uuid.UUID]accountMovement, len(movements))
+	for _, m := range movements {
+		movMap[m.AccountID] = m
+	}
+
+	type initBal struct {
+		AccountID uuid.UUID
+		Debit     float64
+		Credit    float64
+	}
+	var initBals []initBal
+	database.DB.Table("initial_balance_entries").
+		Select("account_id, COALESCE(SUM(debit), 0) as debit, COALESCE(SUM(credit), 0) as credit").
+		Where("company_id = ? AND type = 'ACCOUNT' AND account_id IS NOT NULL AND deleted_at IS NULL", companyID).
+		Group("account_id").
+		Scan(&initBals)
+
+	var saJournalAccIDs []uuid.UUID
+	database.DB.Table("journal_entries").
+		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+		Where("journals.company_id = ? AND journals.ref_type = 'INITIAL_BALANCE' AND journals.status = 'POSTED' AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL", companyID).
+		Distinct("journal_entries.account_id").
+		Pluck("journal_entries.account_id", &saJournalAccIDs)
+	hasSAJournal := make(map[uuid.UUID]bool, len(saJournalAccIDs))
+	for _, id := range saJournalAccIDs {
+		hasSAJournal[id] = true
+	}
+
+	var initDiff float64
+	for _, ib := range initBals {
+		if hasSAJournal[ib.AccountID] {
+			continue
+		}
+		m := movMap[ib.AccountID]
+		m.AccountID = ib.AccountID
+		m.TotalDebit += ib.Debit
+		m.TotalCredit += ib.Credit
+		movMap[ib.AccountID] = m
+		initDiff += ib.Debit - ib.Credit
+	}
+	return movMap, initDiff
+}
+
+// SyncAccountBalances recalculates all account balances from journal entries
+func (h *AccountingHandler) SyncAccountBalances(c *gin.Context) {
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	tx := database.DB.Begin()
+	if err := services.SyncAllAccountBalances(tx, companyID); err != nil {
+		tx.Rollback()
+		utils.SendError(c, 500, "Gagal sinkronisasi saldo akun", err.Error())
+		return
+	}
+	tx.Commit()
+	utils.SendSuccess(c, "Saldo semua akun berhasil disinkronisasi dari jurnal", nil)
 }
 
 // Financial Statements: Profit & Loss (Laba Rugi)
@@ -709,33 +802,102 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 func (h *AccountingHandler) GetBalanceSheet(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	var assetAccounts []models.Account
-	var liabilityAccounts []models.Account
-	var equityAccounts []models.Account
+	// Termasuk akun header: bila ada transaksi yang terlanjur diposting ke akun header,
+	// saldonya tetap harus ikut dihitung agar Aktiva = Pasiva.
+	var allAccounts []models.Account
+	database.DB.Where("company_id = ?", companyID).Order("code ASC").Find(&allAccounts)
 
-	database.DB.Where("company_id = ? AND type = 'ASSET' AND is_header = false", companyID).Find(&assetAccounts)
-	database.DB.Where("company_id = ? AND type = 'LIABILITY' AND is_header = false", companyID).Find(&liabilityAccounts)
-	database.DB.Where("company_id = ? AND type = 'EQUITY' AND is_header = false", companyID).Find(&equityAccounts)
+	// Mutasi per akun (jurnal + saldo awal tanpa dobel) — helper yang sama dengan Neraca Saldo
+	movMap, initDiff := loadAccountMovements(companyID)
 
+	// Saldo per sisi neraca (bukan per saldo normal akun), supaya akun kontra
+	// (mis. akumulasi penyusutan, potongan penjualan, prive) mengurangi kelompoknya.
+	debitSide := func(acc models.Account) float64 {
+		mov := movMap[acc.ID]
+		return mov.TotalDebit - mov.TotalCredit
+	}
+	creditSide := func(acc models.Account) float64 {
+		mov := movMap[acc.ID]
+		return mov.TotalCredit - mov.TotalDebit
+	}
+	hasMovement := func(acc models.Account) bool {
+		mov := movMap[acc.ID]
+		return math.Abs(mov.TotalDebit) > 0.005 || math.Abs(mov.TotalCredit) > 0.005
+	}
+
+	type BSAccount struct {
+		ID            uuid.UUID `json:"id"`
+		Code          string    `json:"code"`
+		Name          string    `json:"name"`
+		Type          string    `json:"type"`
+		NormalBalance string    `json:"normal_balance"`
+		Balance       float64   `json:"balance"` // computed balance (bukan cached)
+	}
+
+	var assetAccounts, liabilityAccounts, equityAccounts []BSAccount
 	var totalAssets, totalLiabilities, totalEquity float64
-	for _, a := range assetAccounts {
-		totalAssets += a.Balance
+	var currentYearPL float64 // Laba/Rugi tahun berjalan dari akun REVENUE & EXPENSE
+
+	for _, acc := range allAccounts {
+		// Akun header tanpa transaksi langsung cukup dilewati (saldonya ada di akun detail)
+		if acc.IsHeader && !hasMovement(acc) {
+			continue
+		}
+		bsAcc := BSAccount{
+			ID:            acc.ID,
+			Code:          acc.Code,
+			Name:          acc.Name,
+			Type:          acc.Type,
+			NormalBalance: acc.NormalBalance,
+		}
+		switch acc.Type {
+		case "ASSET":
+			bsAcc.Balance = debitSide(acc)
+			assetAccounts = append(assetAccounts, bsAcc)
+			totalAssets += bsAcc.Balance
+		case "LIABILITY":
+			bsAcc.Balance = creditSide(acc)
+			liabilityAccounts = append(liabilityAccounts, bsAcc)
+			totalLiabilities += bsAcc.Balance
+		case "EQUITY":
+			bsAcc.Balance = creditSide(acc)
+			equityAccounts = append(equityAccounts, bsAcc)
+			totalEquity += bsAcc.Balance
+		default:
+			// REVENUE, EXPENSE (dan tipe lain di luar neraca) masuk Laba/Rugi Tahun Berjalan
+			currentYearPL += creditSide(acc)
+		}
 	}
-	for _, a := range liabilityAccounts {
-		totalLiabilities += a.Balance
+
+	// Saldo awal yang diinput tidak seimbang (debit ≠ kredit) diimbangi ke ekuitas
+	// "Ekuitas Saldo Awal" agar neraca tetap seimbang dan selisihnya terlihat.
+	if math.Abs(initDiff) > 0.005 {
+		equityAccounts = append(equityAccounts, BSAccount{
+			Code:          initBalanceEquityCode,
+			Name:          initBalanceEquityName,
+			Type:          "EQUITY",
+			NormalBalance: "CREDIT",
+			Balance:       initDiff,
+		})
+		totalEquity += initDiff
 	}
-	for _, a := range equityAccounts {
-		totalEquity += a.Balance
-	}
+
+	// Laba Tahun Berjalan ditambahkan ke total ekuitas untuk balance sheet
+	totalEquityWithPL := totalEquity + currentYearPL
+	totalLiabEquity := totalLiabilities + totalEquityWithPL
+	difference := totalAssets - totalLiabEquity
 
 	utils.SendSuccess(c, "Laporan Neraca Keuangan", gin.H{
-		"asset_accounts":      assetAccounts,
-		"total_assets":        totalAssets,
-		"liability_accounts":  liabilityAccounts,
-		"total_liabilities":   totalLiabilities,
-		"equity_accounts":     equityAccounts,
-		"total_equity":        totalEquity,
-		"total_liab_equity":   totalLiabilities + totalEquity,
+		"asset_accounts":     assetAccounts,
+		"total_assets":       totalAssets,
+		"liability_accounts": liabilityAccounts,
+		"total_liabilities":  totalLiabilities,
+		"equity_accounts":    equityAccounts,
+		"total_equity":       totalEquityWithPL,
+		"current_year_pl":    currentYearPL,
+		"total_liab_equity":  totalLiabEquity,
+		"difference":         difference,
+		"is_balanced":        math.Abs(difference) < 1.0,
 	})
 }
 

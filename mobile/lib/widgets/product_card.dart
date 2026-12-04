@@ -48,6 +48,25 @@ class ProductCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Product Image
+            if (product.fullImageUrl != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Image.network(
+                  product.fullImageUrl!,
+                  height: 76,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    height: 76,
+                    width: double.infinity,
+                    color: Colors.grey.shade100,
+                    child: const Icon(Icons.medication_outlined, size: 28, color: AppTheme.textSecondary),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
             // Row 1: Code & Category Tag
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,

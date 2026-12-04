@@ -3,6 +3,8 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +21,41 @@ type MasterHandler struct{}
 
 func NewMasterHandler() *MasterHandler {
 	return &MasterHandler{}
+}
+
+// UploadProductImage handles uploading a product image to ./uploads/products
+func (h *MasterHandler) UploadProductImage(c *gin.Context) {
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		utils.SendError(c, http.StatusBadRequest, "File gambar wajib dipilih", err.Error())
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(fileHeader.Filename))
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".webp", ".gif":
+	default:
+		utils.SendError(c, http.StatusBadRequest, "Format gambar tidak didukung (gunakan JPG, PNG, WEBP, atau GIF)", "")
+		return
+	}
+
+	uploadDir := filepath.Join(".", "uploads", "products")
+	if err := os.MkdirAll(uploadDir, 0755); err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat direktori upload", err.Error())
+		return
+	}
+
+	storedFileName := fmt.Sprintf("%s%s", uuid.New().String(), ext)
+	destPath := filepath.Join(uploadDir, storedFileName)
+	if err := c.SaveUploadedFile(fileHeader, destPath); err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan file gambar", err.Error())
+		return
+	}
+
+	webPath := fmt.Sprintf("/uploads/products/%s", storedFileName)
+	utils.SendSuccess(c, "Gambar produk berhasil diunggah", gin.H{
+		"url": webPath,
+	})
 }
 
 // Products
@@ -126,7 +163,7 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	query.Count(&total)
 
 	var products []models.Product
-	query.Offset((page - 1) * pageSize).Limit(pageSize).Order(orderClause).Find(&products)
+	query.Preload("Images").Offset((page - 1) * pageSize).Limit(pageSize).Order(orderClause).Find(&products)
 
 	// Calculate and assign TotalStock and AvgCost per product
 	for i := range products {
@@ -240,6 +277,11 @@ func (h *MasterHandler) CreateProduct(c *gin.Context) {
 		}
 	}
 
+	// Barcode default = kode item yang digenerate
+	if strings.TrimSpace(product.Barcode) == "" {
+		product.Barcode = product.Code
+	}
+
 	tx := database.DB.Begin()
 	if err := tx.Create(&product).Error; err != nil {
 		tx.Rollback()
@@ -273,6 +315,13 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 
 	payload.ID = id
 	payload.CompanyID = existing.CompanyID
+	if strings.TrimSpace(payload.Barcode) == "" {
+		if strings.TrimSpace(payload.Code) != "" {
+			payload.Barcode = payload.Code
+		} else {
+			payload.Barcode = existing.Code
+		}
+	}
 
 	tx := database.DB.Begin()
 	// Update conversions if provided

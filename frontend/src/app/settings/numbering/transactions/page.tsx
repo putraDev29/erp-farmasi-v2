@@ -26,8 +26,16 @@ export default function SettingNomorTransaksiPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Form states matching Screenshot 8
-  const [dept, setDept] = useState("UTAMA - APOTEK BERKAT");
+  const [dept, setDept] = useState("all");
   const [selectedModule, setSelectedModule] = useState("SI");
+
+  const { data: warehouses = [] } = useQuery({
+    queryKey: ["warehouses"],
+    queryFn: async () => {
+      const res = await api.get("/warehouses");
+      return res.data?.data || [];
+    },
+  });
 
   // 7 segment format boxes
   const [seg1, setSeg1] = useState("07");
@@ -125,8 +133,12 @@ export default function SettingNomorTransaksiPage() {
             onChange={(e) => setDept(e.target.value)}
             className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-cyan-500"
           >
-            <option value="UTAMA - APOTEK BERKAT">UTAMA - APOTEK BERKAT</option>
-            <option value="GUDANG_A - GUDANG LOGISTIK">GUDANG_A - GUDANG LOGISTIK</option>
+            <option value="all">Semua Gudang</option>
+            {warehouses.map((w: any) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
           </select>
         </div>
 

@@ -147,7 +147,10 @@ export function DokumenSPSalesViewer({ sale, company }: DokumenSPSalesViewerProp
         <div className="bg-white rounded border border-slate-200 shadow-xs print:border-none print:shadow-none print:rounded-none max-w-2xl mx-auto">
           <SingleSPSheet
             supplierName={customerName}
+            supplierAddress={sale?.customer?.address}
+            supplierPhone={sale?.customer?.phone}
             spNumber={spNumber}
+            spType={sale?.customer_sp_type || "REGULER"}
             formattedDate={formattedDate}
             items={items}
             apjName={apjName}

@@ -140,7 +140,7 @@ export const CariPelangganModal: React.FC<CariPelangganModalProps> = ({
                         )}
                       </td>
                       <td className="py-2 px-3 text-slate-600">
-                        {c.customer_group || c.pharmacy_type || "Reguler"}
+                        {c.customer_group?.name || c.pharmacy_type || "Reguler"}
                       </td>
                       <td className="py-2 px-3 text-slate-600 font-mono">{c.phone || "-"}</td>
                       <td className="py-2 px-3 text-slate-500 truncate max-w-xs">{c.address || "-"}</td>

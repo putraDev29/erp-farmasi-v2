@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -23,7 +23,7 @@ import {
   X,
   FileSpreadsheet,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { TableSortSelect, sortTableData } from "@/components/common/TableSortSelect";
 
 type FilterType = "all" | "expired" | "1_week" | "2_weeks" | "30_days" | "2_months" | "3_months";
@@ -559,7 +559,7 @@ export default function ExpiredDrugsPage() {
                       </td>
                       <td className="py-2.5 px-3">
                         <div className="font-bold text-slate-800">
-                          {formatDate(item.expired_date)}
+                          {formatDateOnly(item.expired_date)}
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono">
                           {item.expired_date_str}

@@ -95,6 +95,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/products", masterHandler.GetProducts)
 			protected.GET("/products/:id", masterHandler.GetProductByID)
 			protected.POST("/products", masterHandler.CreateProduct)
+			protected.POST("/products/upload", masterHandler.UploadProductImage)
 			protected.PUT("/products/:id", masterHandler.UpdateProduct)
 			protected.DELETE("/products/:id", masterHandler.DeleteProduct)
 
@@ -262,6 +263,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/purchases/orders/:id/payment-history", purchaseHandler.GetPurchaseOrderPaymentHistory)
 
 			protected.GET("/purchases", purchaseHandler.GetPurchases)
+			protected.GET("/purchases/check-tax-invoice", purchaseHandler.CheckPurchaseTaxInvoice)
 			protected.GET("/purchases/:id", purchaseHandler.GetPurchase)
 			protected.GET("/purchases/:id/payment-history", purchaseHandler.GetPurchasePaymentHistory)
 			protected.POST("/purchases", purchaseHandler.CreatePurchase)
@@ -292,6 +294,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Supplier Payments & BG/Cek
 			protected.GET("/purchases/payments", purchaseHandler.GetSupplierPayments)
+			protected.GET("/purchases/payments/:id", purchaseHandler.GetSupplierPaymentByID)
 			protected.POST("/purchases/payments", purchaseHandler.CreateSupplierPayment)
 			protected.DELETE("/purchases/payments/:id", purchaseHandler.DeleteSupplierPayment)
 			protected.GET("/purchases/bg-checks", purchaseHandler.GetBGChecks)
@@ -314,11 +317,13 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/sales/orders/:id/payment-history", salesHandler.GetSalesOrderPaymentHistory)
 
 			protected.GET("/sales", salesHandler.GetSales)
+			protected.GET("/sales/kasir-customer", salesHandler.GetKasirCustomer)
 			protected.GET("/sales/:id", salesHandler.GetSale)
 			protected.GET("/sales/:id/print-data", salesHandler.GetSalePrintData)
 			protected.POST("/sales/:id/print", salesHandler.PrintSaleInvoice)
 			protected.GET("/sales/:id/payment-history", salesHandler.GetSalePaymentHistory)
 			protected.POST("/sales", salesHandler.CreateSale)
+			protected.PATCH("/sales/:id/tax-invoice", salesHandler.UpdateSaleTaxInvoice)
 			protected.PUT("/sales/:id", salesHandler.UpdateSale)
 			protected.DELETE("/sales/:id", salesHandler.DeleteSale)
 			protected.POST("/sales/:id/receive", salesHandler.ReceiveSale)
@@ -345,6 +350,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Customer Payments & BG/Cek
 			protected.GET("/sales/payments", salesHandler.GetCustomerPayments)
+			protected.GET("/sales/payments/:id", salesHandler.GetCustomerPaymentByID)
 			protected.POST("/sales/payments", salesHandler.CreateCustomerPayment)
 			protected.DELETE("/sales/payments/:id", salesHandler.DeleteCustomerPayment)
 			protected.GET("/sales/bg-checks", salesHandler.GetCustomerBGChecks)
@@ -391,6 +397,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.POST("/accounting/journals/manual", accountingHandler.CreateManualJournal)
 			protected.GET("/accounting/ledger", accountingHandler.GetGeneralLedger)
 			protected.GET("/accounting/trial-balance", accountingHandler.GetTrialBalance)
+			protected.POST("/accounting/sync-balances", accountingHandler.SyncAccountBalances)
 			protected.GET("/accounting/profit-and-loss", accountingHandler.GetProfitAndLoss)
 			protected.GET("/accounting/balance-sheet", accountingHandler.GetBalanceSheet)
 			protected.GET("/accounting/fixed-assets", accountingHandler.GetFixedAssets)

@@ -26,8 +26,18 @@ export default function BalanceSheetPage() {
       <div className="shrink-0 flex items-center justify-between border-b border-slate-200 pb-1">
         <div>
           <h1 className="text-sm font-bold text-slate-800">Neraca Keuangan (Balance Sheet)</h1>
-          
         </div>
+        {data && (
+          data.is_balanced ? (
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+              ✓ Seimbang (Aktiva = Pasiva)
+            </span>
+          ) : (
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">
+              Tidak seimbang, selisih {formatCurrency(data.difference ?? (data.total_assets - data.total_liab_equity))} — cek jurnal yang debit ≠ kredit
+            </span>
+          )
+        )}
       </div>
 
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-2 overflow-hidden">
@@ -87,6 +97,14 @@ export default function BalanceSheetPage() {
                     <span className="font-mono font-bold text-slate-900">{formatCurrency(a.balance)}</span>
                   </div>
                 ))}
+                {data?.current_year_pl !== undefined && (
+                  <div className="py-1 flex justify-between border-t border-slate-200">
+                    <span className="text-slate-700 font-semibold">Laba / (Rugi) Tahun Berjalan</span>
+                    <span className={`font-mono font-bold ${(data.current_year_pl ?? 0) >= 0 ? "text-emerald-700" : "text-red-600"}`}>
+                      {(data.current_year_pl ?? 0) < 0 ? `(${formatCurrency(Math.abs(data.current_year_pl))})` : formatCurrency(data.current_year_pl)}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>

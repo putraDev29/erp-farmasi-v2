@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { BarcodeImage } from "@/components/common/BarcodeImage";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -168,6 +169,17 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
 
   // TAB 6: GAMBAR
   const [images, setImages] = useState<{ image_url: string; caption?: string }[]>([]);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const resolveImageUrl = (url: string) => {
+    if (!url) return "";
+    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
+      return url;
+    }
+    const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1").replace(/\/api\/v1\/?$/, "");
+    return `${base}${url.startsWith("/") ? "" : "/"}${url}`;
+  };
 
   // TAB 7: SHARE ITEM
   const [canShare, setCanShare] = useState<boolean>(false);
@@ -192,6 +204,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
   const [isSoldInPharmacy, setIsSoldInPharmacy] = useState<boolean>(true);
   const [drugClassification, setDrugClassification] = useState<string>("OBAT_KERAS");
   const [bpomNumber, setBpomNumber] = useState<string>("");
+  const [storageLocation, setStorageLocation] = useState<string>("");
 
   // Populate data when editing
   useEffect(() => {
@@ -215,6 +228,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
       setIsSoldInPharmacy(initialData.is_sold_in_pharmacy !== undefined ? Boolean(initialData.is_sold_in_pharmacy) : true);
       setDrugClassification(initialData.drug_classification || "OBAT_KERAS");
       setBpomNumber(initialData.bpom_number || "");
+      setStorageLocation(initialData.storage_location || "");
 
       setLockPriceOnSale(Boolean(initialData.lock_price_on_sale));
       setPricingType(initialData.pricing_type || "SATU_HARGA");
@@ -593,6 +607,8 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
     setSelectedPricingRowIdx(null);
   };
 
+  const [successToast, setSuccessToast] = useState<string | null>(null);
+
   // Save Mutation
   const saveMutation = useMutation({
     mutationFn: async (payload: any) => {
@@ -602,9 +618,22 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
         return await api.post("/products", payload);
       }
     },
-    onSuccess: () => {
+    onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
-      router.push("/master/items");
+      const savedId = initialData?.id || res?.data?.data?.id;
+      if (savedId) {
+        queryClient.invalidateQueries({ queryKey: ["product", savedId] });
+      }
+      if (isEdit || activeTab === "gambar") {
+        setSuccessToast(
+          activeTab === "gambar"
+            ? "Sukses simpan gambar"
+            : "Data item berhasil disimpan"
+        );
+        setTimeout(() => setSuccessToast(null), 3500);
+      } else {
+        router.push("/master/items");
+      }
     },
     onError: (err: any) => {
       setErrorMsg(err.response?.data?.message || "Gagal menyimpan data item");
@@ -709,6 +738,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
       is_sold_in_pharmacy: isSoldInPharmacy,
       drug_classification: drugClassification,
       bpom_number: bpomNumber.trim(),
+      storage_location: storageLocation.trim(),
 
       lock_price_on_sale: lockPriceOnSale,
       pricing_type: pricingType,
@@ -802,9 +832,39 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
       alert("Batas upload maksimal 5 gambar.");
       return;
     }
-    const sampleUrl = prompt("Masukkan URL Gambar produk (contoh: https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=500):");
-    if (sampleUrl && sampleUrl.trim()) {
-      setImages((prev) => [...prev, { image_url: sampleUrl.trim() }]);
+    fileInputRef.current?.click();
+  };
+
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    const remainingSlots = 5 - images.length;
+    const selectedFiles = Array.from(files).slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      alert(`Hanya ${remainingSlots} gambar yang dapat ditambahkan (maksimal 5 gambar).`);
+    }
+
+    setIsUploadingImage(true);
+    try {
+      for (const file of selectedFiles) {
+        const formData = new FormData();
+        formData.append("file", file);
+        const res = await api.post("/products/upload", formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        const uploadedUrl = res.data?.data?.url;
+        if (uploadedUrl) {
+          setImages((prev) => [...prev, { image_url: uploadedUrl }]);
+        }
+      }
+    } catch (err: any) {
+      alert(err?.response?.data?.message || "Gagal mengunggah gambar produk.");
+    } finally {
+      setIsUploadingImage(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
   };
 
@@ -993,26 +1053,74 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
               />
             </div>
 
-            {/* No. Batch & Tanggal Expired (ED) */}
+            {/* Lokasi Penyimpanan */}
             <div>
-              <label className="block text-slate-700 font-medium mb-1">No. Batch / Lot (CDOB) :</label>
+              <label className="block text-slate-700 font-medium mb-1">Lokasi Penyimpanan :</label>
               <input
                 type="text"
-                value={batchNumber}
-                onChange={(e) => setBatchNumber(e.target.value)}
-                placeholder="Contoh: BATCH-2026-X01"
-                className="w-full sm:w-80 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white font-mono"
+                value={storageLocation}
+                onChange={(e) => setStorageLocation(e.target.value)}
+                placeholder="Contoh: Gudang A, Suhu 15-25°C, Lemari Narkotika"
+                className="w-full sm:w-96 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
               />
             </div>
 
+            {/* Stok Fisik (read-only, tampil saat edit) */}
+            {isEdit && (
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Stok Fisik :</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={
+                      initialData?.total_stock != null
+                        ? Number(initialData.total_stock).toLocaleString("id-ID", { maximumFractionDigits: 2 })
+                        : initialData?.stock != null
+                        ? Number(initialData.stock).toLocaleString("id-ID", { maximumFractionDigits: 2 })
+                        : "0"
+                    }
+                    className="w-full sm:w-80 px-2.5 py-1.5 border border-slate-200 rounded bg-slate-50 text-slate-700 cursor-not-allowed"
+                  />
+                  <span className="text-slate-500 text-xs">(dari transaksi)</span>
+                </div>
+              </div>
+            )}
+
+            {/* Barcode (sinkron dengan barcode Satuan Dasar di tabel Satuan & Harga) */}
             <div>
-              <label className="block text-slate-700 font-medium mb-1">Tanggal Kadaluarsa (ED) :</label>
+              <label className="block text-slate-700 font-medium mb-1">Barcode :</label>
+              <div className="flex items-center gap-2">
               <input
-                type="date"
-                value={expiredDate}
-                onChange={(e) => setExpiredDate(e.target.value)}
-                className="w-full sm:w-80 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white font-semibold"
+                type="text"
+                value={barcode}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setBarcode(v);
+                  updatePricingRow(0, (r) => ({ ...r, barcode: v }));
+                }}
+                placeholder="Scan / ketik barcode item"
+                className="w-full sm:w-80 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white font-mono"
               />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = code && code.toUpperCase() !== "AUTO" ? code.trim() : String(Date.now()).slice(-12);
+                    setBarcode(base);
+                    updatePricingRow(0, (r) => ({ ...r, barcode: base }));
+                  }}
+                  className="h-7 px-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded text-[11px] font-semibold"
+                  title="Generate barcode dari kode item"
+                >
+                  Generate
+                </button>
+              </div>
+              <div className="mt-2 inline-block p-2 border border-slate-200 rounded bg-white">
+                <BarcodeImage value={barcode || (code && code.toUpperCase() !== "AUTO" ? code : "")} height={45} />
+              </div>
+              {!barcode && (
+                <p className="text-[10px] text-slate-500 mt-1">Jika dikosongkan, barcode otomatis = kode item saat disimpan.</p>
+              )}
             </div>
 
             {/* Regulasi Farmasi & Saluran Distribusi (Apotek vs PBF / RS) */}
@@ -1042,6 +1150,92 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                     <option value="BMHP">Bahan Medis Habis Pakai (BMHP)</option>
                     <option value="BAHAN_BAKU">Bahan Baku Obat</option>
                   </select>
+                  {/* Logo Obat — visual icon berdasarkan golongan */}
+                  <div className="mt-2 flex items-center gap-2.5">
+                    {drugClassification === "OBAT_BEBAS" && (
+                      <>
+                        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                          <circle cx="18" cy="18" r="16" fill="#22c55e" stroke="#15803d" strokeWidth="2"/>
+                        </svg>
+                        <span className="text-emerald-700 font-medium text-[11px]">Obat Bebas · Lingkaran Hijau</span>
+                      </>
+                    )}
+                    {drugClassification === "OBAT_BEBAS_TERBATAS" && (
+                      <>
+                        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                          <circle cx="18" cy="18" r="16" fill="#3b82f6" stroke="#1d4ed8" strokeWidth="2"/>
+                          {[0,1,2,3,4,5].map(i => {
+                            const a = (i * 60 - 90) * Math.PI / 180;
+                            return <circle key={i} cx={18 + 9 * Math.cos(a)} cy={18 + 9 * Math.sin(a)} r="2.5" fill="#1e3a5f"/>;
+                          })}
+                        </svg>
+                        <span className="text-blue-700 font-medium text-[11px]">Obat Bebas Terbatas · Lingkaran Biru</span>
+                      </>
+                    )}
+                    {(drugClassification === "OBAT_KERAS" || drugClassification === "PSIKOTROPIKA" || drugClassification === "OOT") && (
+                      <>
+                        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                          <circle cx="18" cy="18" r="16" fill="#ef4444" stroke="#b91c1c" strokeWidth="2"/>
+                          <circle cx="18" cy="18" r="11" fill="none" stroke="#ffffff" strokeWidth="1.5"/>
+                          <text x="18" y="23" textAnchor="middle" fill="#ffffff" fontSize="13" fontWeight="bold" fontFamily="serif">K</text>
+                        </svg>
+                        <span className="text-red-700 font-medium text-[11px]">
+                          {drugClassification === "OOT" ? "OOT" : drugClassification === "PSIKOTROPIKA" ? "Psikotropika" : "Obat Keras"} · Lingkaran Merah K
+                        </span>
+                      </>
+                    )}
+                    {drugClassification === "NARKOTIKA" && (
+                      <>
+                        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                          <circle cx="18" cy="18" r="16" fill="#dc2626" stroke="#991b1b" strokeWidth="2"/>
+                          <line x1="18" y1="6" x2="18" y2="30" stroke="white" strokeWidth="3.5" strokeLinecap="round"/>
+                          <line x1="6" y1="18" x2="30" y2="18" stroke="white" strokeWidth="3.5" strokeLinecap="round"/>
+                        </svg>
+                        <span className="text-red-800 font-medium text-[11px]">Narkotika · Palang Merah</span>
+                      </>
+                    )}
+                    {drugClassification === "PREKURSOR" && (
+                      <>
+                        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                          <circle cx="18" cy="18" r="16" fill="#f59e0b" stroke="#b45309" strokeWidth="2"/>
+                          <text x="18" y="23" textAnchor="middle" fill="#ffffff" fontSize="13" fontWeight="bold" fontFamily="sans-serif">P</text>
+                        </svg>
+                        <span className="text-amber-700 font-medium text-[11px]">Prekursor Farmasi</span>
+                      </>
+                    )}
+                    {drugClassification === "OBAT_KHUSUS_RS" && (
+                      <>
+                        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                          <circle cx="18" cy="18" r="16" fill="#7c3aed" stroke="#5b21b6" strokeWidth="2"/>
+                          <text x="18" y="23" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="bold" fontFamily="sans-serif">RS</text>
+                        </svg>
+                        <span className="text-violet-700 font-medium text-[11px]">Obat Khusus RS</span>
+                      </>
+                    )}
+                    {drugClassification === "ALKES" && (
+                      <>
+                        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                          <circle cx="18" cy="18" r="16" fill="#0ea5e9" stroke="#0369a1" strokeWidth="2"/>
+                          <line x1="18" y1="9" x2="18" y2="27" stroke="white" strokeWidth="3.5" strokeLinecap="round"/>
+                          <line x1="9" y1="18" x2="27" y2="18" stroke="white" strokeWidth="3.5" strokeLinecap="round"/>
+                        </svg>
+                        <span className="text-sky-700 font-medium text-[11px]">Alat Kesehatan (Alkes)</span>
+                      </>
+                    )}
+                    {(drugClassification === "BMHP" || drugClassification === "BAHAN_BAKU") && (
+                      <>
+                        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                          <circle cx="18" cy="18" r="16" fill="#64748b" stroke="#334155" strokeWidth="2"/>
+                          <text x="18" y="23" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="bold" fontFamily="sans-serif">
+                            {drugClassification === "BMHP" ? "BMHP" : "BB"}
+                          </text>
+                        </svg>
+                        <span className="text-slate-600 font-medium text-[11px]">
+                          {drugClassification === "BMHP" ? "Bahan Medis Habis Pakai" : "Bahan Baku Obat"}
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {/* Saluran Distribusi */}
@@ -1826,23 +2020,38 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
 
             {/* Tambah Gambar Button */}
             <div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                multiple
+                onChange={handleImageFileChange}
+                className="hidden"
+              />
               <button
                 type="button"
                 onClick={handleAddImage}
-                className="px-3.5 py-1.5 border border-slate-300 rounded text-slate-700 bg-white hover:bg-slate-50 transition text-xs font-medium flex items-center gap-1.5 shadow-2xs"
+                disabled={isUploadingImage || images.length >= 5}
+                className="px-3.5 py-1.5 border border-slate-300 rounded text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 transition text-xs font-medium flex items-center gap-1.5 shadow-2xs cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5 text-slate-500" />
-                <span>Tambah Gambar</span>
+                <span>{isUploadingImage ? "Mengunggah..." : "Tambah Gambar"}</span>
               </button>
             </div>
 
             {/* Image Preview Grid */}
+            {successToast && (
+              <div className="fixed top-4 right-4 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold flex items-center gap-2">
+                <span>✓</span>
+                <span>{successToast}</span>
+              </div>
+            )}
             {images.length > 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
                 {images.map((img, idx) => (
                   <div key={idx} className="relative group border border-slate-200 rounded p-1.5 bg-slate-50">
                     <img
-                      src={img.image_url}
+                      src={resolveImageUrl(img.image_url)}
                       alt={`Product img ${idx + 1}`}
                       className="w-full h-28 object-cover rounded"
                     />

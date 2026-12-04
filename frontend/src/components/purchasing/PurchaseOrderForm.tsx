@@ -1,5 +1,7 @@
 "use client";
 
+import { SelectedItemImage } from "@/components/common/SelectedItemImage";
+
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -1238,7 +1240,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
         {/* ROW 2: Masuk Ke | PPN | Terpenuhi | Dokumen SP */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-1.5 items-end">
           {/* Masuk Ke */}
-          <div className="md:col-span-5">
+          <div className="md:col-span-3">
             <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
               Masuk Ke :
             </label>
@@ -1256,7 +1258,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
           </div>
 
           {/* PPN */}
-          <div className="md:col-span-3">
+          <div className="md:col-span-1">
             <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
               PPN :
             </label>
@@ -1278,6 +1280,37 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
               <option value="Non">Non</option>
               <option value="Include">Include</option>
               <option value="Exclude">Exclude</option>
+            </select>
+          </div>
+
+          {/* Jenis SP (BPOM) */}
+          <div className="md:col-span-2">
+            <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
+              Jenis SP (BPOM) :
+            </label>
+            <select
+              value={spType}
+              disabled={isCompleted}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                if (nextType !== spType) {
+                  setSpType(nextType);
+                  if (items.length > 0) {
+                    setItems([]);
+                    setSelectedRowIndex(null);
+                    setSelectedItemIndices([]);
+                  }
+                }
+              }}
+              className={`w-full h-6 px-1.5 py-0 border border-emerald-300 rounded text-[11px] font-semibold focus:outline-none focus:border-emerald-500 ${
+                isCompleted
+                  ? "bg-slate-100 text-slate-500 cursor-not-allowed"
+                  : "text-emerald-800 bg-emerald-50/40 cursor-pointer"
+              }`}
+            >
+              <option value="REGULER">SP REGULER</option>
+              <option value="OOT">SP OOT</option>
+              <option value="PREKURSOR">SP PREKURSOR</option>
             </select>
           </div>
 
@@ -1517,6 +1550,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
             </h4>
             {selectedItemRow ? (
               <div className="space-y-1 text-slate-600 leading-tight">
+                <SelectedItemImage productId={selectedItemRow.product_id} alt={selectedItemRow.name} />
                 <div>
                   <span className="block text-[9px] text-slate-400">Kode &amp; Nama:</span>
                   <strong className="block text-slate-900 text-[11px] truncate">{selectedItemRow.name}</strong>
@@ -1990,6 +2024,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
         onSelect={handleItemChosen}
         supplierCode={selectedSupplier?.code || ""}
         defaultWarehouseId={warehouseId}
+        spType={spType}
       />
 
       {/* MODAL INCLUDE BIAYA */}
@@ -2585,6 +2620,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
           order_no: orderNo,
           date: new Date(),
           sp_number: spNumber,
+          sp_type: spType,
           apj_name: apjName,
           apj_sipa_no: apjSipaNo,
           supplier: selectedSupplier,

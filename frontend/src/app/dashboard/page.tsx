@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
@@ -32,7 +32,7 @@ import {
   CartesianGrid,
   Legend,
 } from "recharts";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 
 export default function DashboardPage() {
   const [showExpiryModal, setShowExpiryModal] = useState(false);
@@ -1061,7 +1061,7 @@ export default function DashboardPage() {
                             </span>
                           </td>
                           <td className="py-2.5 px-3 font-semibold text-slate-700 whitespace-nowrap">
-                            {formatDate(item.expired_date)}
+                            {formatDateOnly(item.expired_date)}
                           </td>
                           <td className="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
                             {item.status_label}

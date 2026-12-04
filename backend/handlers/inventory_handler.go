@@ -70,7 +70,7 @@ func (h *InventoryHandler) GetStockCard(c *gin.Context) {
 	}
 
 	query := database.DB.Model(&models.StockMovement{}).
-		Where("product_id = ?", productID).
+		Where("company_id = ? AND product_id = ?", companyID, productID).
 		Preload("Product.BaseUnit").Preload("Warehouse").Preload("User")
 
 	if warehouseID != "" && warehouseID != "all" {
@@ -97,30 +97,124 @@ func (h *InventoryHandler) GetStockCard(c *gin.Context) {
 		}
 	}
 
-	invoiceMap := make(map[string]uuid.UUID)
+	type docInfo struct {
+		ID        uuid.UUID
+		PartyName string
+	}
+	type purchRow struct {
+		ID           uuid.UUID `gorm:"column:id"`
+		InvoiceNo    string    `gorm:"column:invoice_no"`
+		SupplierName string    `gorm:"column:supplier_name"`
+	}
+	type saleRow struct {
+		ID           uuid.UUID `gorm:"column:id"`
+		InvoiceNo    string    `gorm:"column:invoice_no"`
+		CustomerName string    `gorm:"column:customer_name"`
+	}
+	type soRow struct {
+		ID           uuid.UUID `gorm:"column:id"`
+		OrderNo      string    `gorm:"column:order_no"`
+		CustomerName string    `gorm:"column:customer_name"`
+	}
+	type returnPartyRow struct {
+		ID        uuid.UUID `gorm:"column:id"`
+		ReturnNo  string `gorm:"column:return_no"`
+		PartyName string `gorm:"column:party_name"`
+	}
+
+	invoiceMap := make(map[string]docInfo)
 	if len(purchaseDocNos) > 0 {
-		var purchases []models.Purchase
-		database.DB.Select("id, invoice_no").Where("company_id = ? AND invoice_no IN ?", companyID, purchaseDocNos).Find(&purchases)
-		for _, p := range purchases {
-			invoiceMap[p.InvoiceNo] = p.ID
+		var rows []purchRow
+		database.DB.Table("purchases").
+			Select("purchases.id, purchases.invoice_no, suppliers.name as supplier_name").
+			Joins("LEFT JOIN suppliers ON suppliers.id = purchases.supplier_id").
+			Where("purchases.company_id = ? AND purchases.invoice_no IN ?", companyID, purchaseDocNos).
+			Find(&rows)
+		for _, r := range rows {
+			invoiceMap[r.InvoiceNo] = docInfo{ID: r.ID, PartyName: r.SupplierName}
 		}
 	}
 
-	saleMap := make(map[string]uuid.UUID)
+	saleMap := make(map[string]docInfo)
 	if len(saleDocNos) > 0 {
-		var sales []models.Sale
-		database.DB.Select("id, invoice_no").Where("company_id = ? AND invoice_no IN ?", companyID, saleDocNos).Find(&sales)
-		for _, s := range sales {
-			saleMap[s.InvoiceNo] = s.ID
+		var rows []saleRow
+		database.DB.Table("sales").
+			Select("sales.id, sales.invoice_no, customers.name as customer_name").
+			Joins("LEFT JOIN customers ON customers.id = sales.customer_id").
+			Where("sales.company_id = ? AND sales.invoice_no IN ?", companyID, saleDocNos).
+			Find(&rows)
+		for _, r := range rows {
+			saleMap[r.InvoiceNo] = docInfo{ID: r.ID, PartyName: r.CustomerName}
 		}
 	}
 
-	soMap := make(map[string]uuid.UUID)
+	soMap := make(map[string]docInfo)
 	if len(soDocNos) > 0 {
-		var sos []models.SalesOrder
-		database.DB.Select("id, order_no").Where("company_id = ? AND order_no IN ?", companyID, soDocNos).Find(&sos)
-		for _, so := range sos {
-			soMap[so.OrderNo] = so.ID
+		var rows []soRow
+		database.DB.Table("sales_orders").
+			Select("sales_orders.id, sales_orders.order_no, customers.name as customer_name").
+			Joins("LEFT JOIN customers ON customers.id = sales_orders.customer_id").
+			Where("sales_orders.company_id = ? AND sales_orders.order_no IN ?", companyID, soDocNos).
+			Find(&rows)
+		for _, r := range rows {
+			soMap[r.OrderNo] = docInfo{ID: r.ID, PartyName: r.CustomerName}
+		}
+	}
+
+	// build return doc → party name maps
+	var purchReturnDocNos, saleReturnDocNos []string
+	for _, m := range movements {
+		if m.DocNo == "" {
+			continue
+		}
+		if strings.Contains(m.DocType, "PURCHASE_RETURN") || strings.HasPrefix(m.DocNo, "RB/") {
+			purchReturnDocNos = append(purchReturnDocNos, m.DocNo)
+		} else if (strings.Contains(m.DocType, "SALE_RETURN") || strings.Contains(m.DocType, "SALES_RETURN")) || strings.HasPrefix(m.DocNo, "RS/") || strings.HasPrefix(m.DocNo, "RJ/") {
+			saleReturnDocNos = append(saleReturnDocNos, m.DocNo)
+		}
+	}
+
+	purchReturnMap := make(map[string]docInfo)
+	if len(purchReturnDocNos) > 0 {
+		var rows []returnPartyRow
+		database.DB.Table("purchase_returns").
+			Select("purchase_returns.id, purchase_returns.return_no, suppliers.name as party_name").
+			Joins("LEFT JOIN suppliers ON suppliers.id = purchase_returns.supplier_id").
+			Where("purchase_returns.company_id = ? AND purchase_returns.return_no IN ?", companyID, purchReturnDocNos).
+			Find(&rows)
+		for _, r := range rows {
+			purchReturnMap[r.ReturnNo] = docInfo{ID: r.ID, PartyName: r.PartyName}
+		}
+	}
+
+	saleReturnMap := make(map[string]docInfo)
+	if len(saleReturnDocNos) > 0 {
+		var rows []returnPartyRow
+		database.DB.Table("sales_returns").
+			Select("sales_returns.id, sales_returns.return_no, customers.name as party_name").
+			Joins("LEFT JOIN customers ON customers.id = sales_returns.customer_id").
+			Where("sales_returns.company_id = ? AND sales_returns.return_no IN ?", companyID, saleReturnDocNos).
+			Find(&rows)
+		for _, r := range rows {
+			saleReturnMap[r.ReturnNo] = docInfo{ID: r.ID, PartyName: r.PartyName}
+		}
+	}
+
+	// Item Masuk → halaman detail item masuk
+	itemInMap := make(map[string]docInfo)
+	{
+		var inNos []string
+		for _, m := range movements {
+			if m.DocType == "ITEM_IN" && m.DocNo != "" {
+				inNos = append(inNos, m.DocNo)
+			}
+		}
+		if len(inNos) > 0 {
+			var rows []models.ItemEntry
+			database.DB.Select("id", "doc_no").Where("company_id = ? AND doc_no IN ?", companyID, inNos).Find(&rows)
+			for _, r := range rows {
+				itemInMap[r.DocNo] = docInfo{ID: r.ID}
+			}
 		}
 	}
 
@@ -130,32 +224,55 @@ func (h *InventoryHandler) GetStockCard(c *gin.Context) {
 		SaleID       *uuid.UUID `json:"sale_id,omitempty"`
 		SalesOrderID *uuid.UUID `json:"sales_order_id,omitempty"`
 		TargetURL    string     `json:"target_url,omitempty"`
+		PartyName    string     `json:"party_name,omitempty"`
 	}
 
 	result := make([]StockMovementDetail, len(movements))
 	for i, m := range movements {
 		result[i].StockMovement = m
-		var targetURL string
+		var targetURL, partyName string
 
-		if pid, ok := invoiceMap[m.DocNo]; ok {
-			result[i].PurchaseID = &pid
-			targetURL = fmt.Sprintf("/purchasing/invoices/%s/edit", pid.String())
+		isPurchReturn := strings.Contains(m.DocType, "PURCHASE_RETURN") || strings.HasPrefix(m.DocNo, "RB/")
+		isSaleReturn := strings.Contains(m.DocType, "SALE_RETURN") || strings.Contains(m.DocType, "SALES_RETURN") || strings.HasPrefix(m.DocNo, "RS/") || strings.HasPrefix(m.DocNo, "RJ/")
+
+		// Tujuan link mengikuti tipe dokumen: retur → detail retur, dst.
+		if isPurchReturn {
+			if info, ok := purchReturnMap[m.DocNo]; ok {
+				partyName = info.PartyName
+				targetURL = fmt.Sprintf("/purchasing/returns/%s", info.ID.String())
+			} else {
+				targetURL = fmt.Sprintf("/purchasing/returns?keyword=%s", m.DocNo)
+			}
+		} else if isSaleReturn {
+			if info, ok := saleReturnMap[m.DocNo]; ok {
+				partyName = info.PartyName
+				targetURL = fmt.Sprintf("/sales/returns/%s", info.ID.String())
+			} else {
+				targetURL = fmt.Sprintf("/sales/returns?keyword=%s", m.DocNo)
+			}
+		} else if info, ok := itemInMap[m.DocNo]; ok && m.DocType == "ITEM_IN" {
+			targetURL = fmt.Sprintf("/inventory/in/%s/edit", info.ID.String())
+		} else if info, ok := invoiceMap[m.DocNo]; ok {
+			id := info.ID
+			result[i].PurchaseID = &id
+			partyName = info.PartyName
+			targetURL = fmt.Sprintf("/purchasing/invoices/%s/edit", info.ID.String())
 		} else if m.DocType == "PURCHASE" || strings.HasPrefix(m.DocNo, "PI/") {
 			targetURL = fmt.Sprintf("/purchasing/invoices?search=%s", m.DocNo)
-		} else if sid, ok := saleMap[m.DocNo]; ok {
-			result[i].SaleID = &sid
-			targetURL = fmt.Sprintf("/sales/invoices/%s/edit", sid.String())
+		} else if info, ok := saleMap[m.DocNo]; ok {
+			id := info.ID
+			result[i].SaleID = &id
+			partyName = info.PartyName
+			targetURL = fmt.Sprintf("/sales/invoices/%s/edit", info.ID.String())
 		} else if m.DocType == "SALE" || m.DocType == "SALE_INVOICE" || m.DocType == "SALE_VOID" || strings.HasPrefix(m.DocNo, "INV/") {
 			targetURL = fmt.Sprintf("/sales/invoices?search=%s", m.DocNo)
-		} else if soid, ok := soMap[m.DocNo]; ok {
-			result[i].SalesOrderID = &soid
-			targetURL = fmt.Sprintf("/sales/orders/%s/edit", soid.String())
+		} else if info, ok := soMap[m.DocNo]; ok {
+			id := info.ID
+			result[i].SalesOrderID = &id
+			partyName = info.PartyName
+			targetURL = fmt.Sprintf("/sales/orders/%s/edit", info.ID.String())
 		} else if m.DocType == "SALES_ORDER" || strings.HasPrefix(m.DocNo, "SO/") {
 			targetURL = fmt.Sprintf("/sales/orders?search=%s", m.DocNo)
-		} else if strings.Contains(m.DocType, "PURCHASE_RETURN") || strings.HasPrefix(m.DocNo, "RB/") {
-			targetURL = fmt.Sprintf("/purchasing/returns?keyword=%s", m.DocNo)
-		} else if strings.Contains(m.DocType, "SALE_RETURN") || strings.HasPrefix(m.DocNo, "RS/") || strings.HasPrefix(m.DocNo, "RJ/") {
-			targetURL = fmt.Sprintf("/sales/returns?keyword=%s", m.DocNo)
 		} else if m.DocType == "SALES_DELIVERY" || strings.HasPrefix(m.DocNo, "SJ/") {
 			targetURL = fmt.Sprintf("/sales/deliveries?search=%s", m.DocNo)
 		} else if m.DocType == "OPENING" || strings.HasPrefix(m.DocNo, "OP-STK") {
@@ -171,6 +288,7 @@ func (h *InventoryHandler) GetStockCard(c *gin.Context) {
 		}
 
 		result[i].TargetURL = targetURL
+		result[i].PartyName = partyName
 	}
 
 	utils.SendSuccess(c, "Kartu stok produk", result)

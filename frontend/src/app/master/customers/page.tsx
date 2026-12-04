@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +13,7 @@ import {
   X,
   History,
   CheckCircle,
+  Check,
   Users,
   CreditCard,
   Building,
@@ -45,10 +46,21 @@ export default function CustomersPage() {
   // Modals
   const [modalOpen, setModalOpen] = useState(false);
   const [customerTab, setCustomerTab] = useState<"UMUM" | "PBF">("UMUM");
+  const [formInnerTab, setFormInnerTab] = useState<"DATA_UMUM" | "PAJAK">("DATA_UMUM");
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [docModalTargetId, setDocModalTargetId] = useState<string | null>(null);
+
+  // Customer Group Picker state
+  const [groupPickerOpen, setGroupPickerOpen] = useState(false);
+  const [groupSearch, setGroupSearch] = useState("");
+  const [groupPage, setGroupPage] = useState(1);
+  const groupPageSize = 8;
+  const [addGroupOpen, setAddGroupOpen] = useState(false);
+  const [groupForm, setGroupForm] = useState({ code: "", name: "", discount_percent: 0, use_price_level: false, price_level: 1 });
+  const [tempGroupId, setTempGroupId] = useState("");
+  const [selectedGroupName, setSelectedGroupName] = useState("");
   const [formData, setFormData] = useState({
     id: "",
     code: "",
@@ -56,18 +68,44 @@ export default function CustomersPage() {
     address: "",
     city: "",
     province: "",
+    country: "",
+    zip_code: "",
     phone: "",
+    fax: "",
     contact_person: "",
     email: "",
     notes: "",
+    account_number: "",
+    account_name: "",
+    bank_name: "",
     credit_limit: 0,
+    credit_days_limit: 0,
     term_of_payment_days: 0,
+    max_credit: 0,
+    customer_group_id: "",
+    discount_type: "Pot. Grup Per Item",
+    territory_id: "",
+    sub_territory_id: "",
+    sales_rep_id: "",
     is_pharmacy_facility: false,
     pharmacy_type: "KLINIK",
     customer_status: "Terdaftar",
     nib: "",
     operational_license_number: "",
     npwp: "",
+    nik: "",
+    nitku: "",
+    passport_no: "",
+    other_doc_id: "",
+    tax_name: "",
+    tax_email: "",
+    tax_address: "",
+    tax_country: "IDN",
+    tax_doc_type: "TIN_NPWP",
+    use_tax: "Default",
+    tax_value_from: "Default",
+    tax_type: "",
+    tax_value: 0,
     sia_number: "",
     sia_expiry_date: "",
     apj_name: "",
@@ -145,6 +183,46 @@ export default function CustomersPage() {
     },
   });
 
+  // Customer Groups query
+  const { data: customerGroups = [], refetch: refetchGroups } = useQuery({
+    queryKey: ["customer-groups", groupSearch],
+    queryFn: async () => {
+      const res = await api.get(`/customer-groups?search=${encodeURIComponent(groupSearch)}`);
+      return res.data?.data || [];
+    },
+  });
+
+  const filteredGroups: any[] = customerGroups;
+  const totalGroupPages = Math.max(1, Math.ceil(filteredGroups.length / groupPageSize));
+  const pagedGroups = filteredGroups.slice((groupPage - 1) * groupPageSize, groupPage * groupPageSize);
+
+  // Create customer group
+  const createGroupMutation = useMutation({
+    mutationFn: async (data: typeof groupForm) => {
+      return await api.post("/customer-groups", {
+        code: data.code || "auto",
+        name: data.name,
+        discount_percent: data.discount_percent,
+        price_level: data.use_price_level ? data.price_level : 0,
+      });
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["customer-groups"] });
+      refetchGroups();
+      setAddGroupOpen(false);
+      setGroupForm({ code: "", name: "", discount_percent: 0, use_price_level: false, price_level: 1 });
+      const newGroup = res.data?.data;
+      if (newGroup) {
+        setTempGroupId(newGroup.id);
+        setFormData(prev => ({ ...prev, customer_group_id: newGroup.id }));
+        setSelectedGroupName(newGroup.name);
+      }
+    },
+    onError: (err: any) => {
+      alert("Gagal menyimpan grup: " + (err.response?.data?.message || err.message));
+    },
+  });
+
   const resetForm = () => {
     const newId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "";
     setFormData({
@@ -154,18 +232,44 @@ export default function CustomersPage() {
       address: "",
       city: "",
       province: "",
+      country: "",
+      zip_code: "",
       phone: "",
+      fax: "",
       contact_person: "",
       email: "",
       notes: "",
+      account_number: "",
+      account_name: "",
+      bank_name: "",
       credit_limit: 0,
+      credit_days_limit: 0,
       term_of_payment_days: 0,
+      max_credit: 0,
+      customer_group_id: "",
+      discount_type: "Pot. Grup Per Item",
+      territory_id: "",
+      sub_territory_id: "",
+      sales_rep_id: "",
       is_pharmacy_facility: false,
       pharmacy_type: "KLINIK",
       customer_status: "Terdaftar",
       nib: "",
       operational_license_number: "",
       npwp: "",
+      nik: "",
+      nitku: "",
+      passport_no: "",
+      other_doc_id: "",
+      tax_name: "",
+      tax_email: "",
+      tax_address: "",
+      tax_country: "IDN",
+      tax_doc_type: "TIN_NPWP",
+      use_tax: "Default",
+      tax_value_from: "Default",
+      tax_type: "",
+      tax_value: 0,
       sia_number: "",
       sia_expiry_date: "",
       apj_name: "",
@@ -176,7 +280,10 @@ export default function CustomersPage() {
       apj_email: "",
     });
     setCustomerTab("UMUM");
+    setFormInnerTab("DATA_UMUM");
     setIsEditing(false);
+    setSelectedGroupName("");
+    setTempGroupId("");
   };
 
   const handleOpenAdd = () => {
@@ -201,6 +308,7 @@ export default function CustomersPage() {
     }
     const isPbf = Boolean(target.is_pharmacy_facility);
     setCustomerTab(isPbf ? "PBF" : "UMUM");
+    setFormInnerTab("DATA_UMUM");
     setFormData({
       id: target.id,
       code: target.code || "",
@@ -208,18 +316,44 @@ export default function CustomersPage() {
       address: target.address || "",
       city: target.city || "",
       province: target.province || "",
+      country: target.country || "",
+      zip_code: target.zip_code || "",
       phone: target.phone || "",
+      fax: target.fax || "",
       contact_person: target.contact_person || "",
       email: target.email || "",
       notes: target.notes || "",
+      account_number: target.account_number || "",
+      account_name: target.account_name || "",
+      bank_name: target.bank_name || "",
       credit_limit: target.credit_limit || 0,
+      credit_days_limit: target.credit_days_limit || 0,
       term_of_payment_days: target.term_of_payment_days || 0,
+      max_credit: target.max_credit || 0,
+      customer_group_id: target.customer_group_id || "",
+      discount_type: target.discount_type || "Pot. Grup Per Item",
+      territory_id: target.territory_id || "",
+      sub_territory_id: target.sub_territory_id || "",
+      sales_rep_id: target.sales_rep_id || "",
       is_pharmacy_facility: isPbf,
       pharmacy_type: target.pharmacy_type || "KLINIK",
       customer_status: target.customer_status || "Terdaftar",
       nib: target.nib || "",
       operational_license_number: target.operational_license_number || target.sia_number || "",
       npwp: target.npwp || "",
+      nik: target.nik || "",
+      nitku: target.nitku || "",
+      passport_no: target.passport_no || "",
+      other_doc_id: target.other_doc_id || "",
+      tax_name: target.tax_name || "",
+      tax_email: target.tax_email || "",
+      tax_address: target.tax_address || "",
+      tax_country: target.tax_country || "IDN",
+      tax_doc_type: target.tax_doc_type || "TIN_NPWP",
+      use_tax: target.use_tax || "Default",
+      tax_value_from: target.tax_value_from || "Default",
+      tax_type: target.tax_type || "",
+      tax_value: target.tax_value || 0,
       sia_number: target.sia_number || target.operational_license_number || "",
       sia_expiry_date: target.sia_expiry_date ? target.sia_expiry_date.split("T")[0] : "",
       apj_name: target.apj_name || "",
@@ -229,6 +363,8 @@ export default function CustomersPage() {
       apj_phone: target.apj_phone || target.phone || "",
       apj_email: target.apj_email || target.email || "",
     });
+    setSelectedGroupName(target.customer_group?.name || "");
+    setTempGroupId(target.customer_group_id || "");
     setSelectedId(target.id);
     setIsEditing(true);
     setModalOpen(true);
@@ -710,21 +846,200 @@ export default function CustomersPage() {
       {/* Bottom Toolbar */}
       <div className="shrink-0 pt-0.5">{renderToolbar(false)}</div>
 
+      {/* Customer Group Picker — single modal, no stacking */}
+      {groupPickerOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-lg shadow-2xl w-[560px] border border-slate-200 flex flex-col" style={{ maxHeight: "75vh" }}>
+
+            {/* Header — changes title based on view */}
+            <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-200 bg-slate-50 shrink-0">
+              {addGroupOpen && (
+                <button onClick={() => setAddGroupOpen(false)} className="p-1 rounded hover:bg-slate-200 text-slate-500 mr-1"><ChevronLeft size={16} /></button>
+              )}
+              <span className="text-sm font-semibold text-slate-700 flex-1">
+                {addGroupOpen ? "Tambah Grup Pelanggan" : "Grup Pelanggan"}
+              </span>
+              <button onClick={() => { setGroupPickerOpen(false); setAddGroupOpen(false); }} className="p-1 rounded hover:bg-slate-200 text-slate-500"><X size={16} /></button>
+            </div>
+
+            {/* ── LIST VIEW ── */}
+            {!addGroupOpen && (
+              <>
+                {/* Toolbar */}
+                <div className="flex items-center gap-1.5 px-3 py-2 border-b border-slate-100 bg-slate-50 shrink-0">
+                  <button onClick={() => setGroupPage(p => Math.max(1, p - 1))} disabled={groupPage === 1} className="h-6 w-6 flex items-center justify-center rounded border border-slate-300 bg-white text-slate-500 disabled:opacity-40 hover:bg-slate-100"><ChevronLeft size={13} /></button>
+                  <span className="text-xs text-slate-500 min-w-[64px] text-center">Hal {groupPage} / {totalGroupPages}</span>
+                  <button onClick={() => setGroupPage(p => Math.min(totalGroupPages, p + 1))} disabled={groupPage === totalGroupPages} className="h-6 w-6 flex items-center justify-center rounded border border-slate-300 bg-white text-slate-500 disabled:opacity-40 hover:bg-slate-100"><ChevronRight size={13} /></button>
+                  <button
+                    onClick={() => { setAddGroupOpen(true); setGroupForm({ code: "", name: "", discount_percent: 0, use_price_level: false, price_level: 1 }); }}
+                    title="Tambah grup baru"
+                    className="h-6 w-6 flex items-center justify-center rounded bg-emerald-500 hover:bg-emerald-600 text-white ml-1"
+                  ><Plus size={13} /></button>
+                  <button
+                    onClick={() => {
+                      const g = filteredGroups.find((g: any) => g.id === tempGroupId);
+                      if (g) { setFormData(prev => ({ ...prev, customer_group_id: g.id })); setSelectedGroupName(g.name); }
+                      setGroupPickerOpen(false);
+                    }}
+                    disabled={!tempGroupId}
+                    className="flex items-center gap-1 h-6 px-2.5 rounded bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-white text-xs font-medium ml-1"
+                  ><Check size={12} /> Pilih</button>
+                  <div className="ml-auto relative">
+                    <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={groupSearch}
+                      onChange={e => { setGroupSearch(e.target.value); setGroupPage(1); }}
+                      placeholder="Cari..."
+                      className="h-6 pl-6 pr-2 text-xs rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-400 w-32"
+                    />
+                  </div>
+                </div>
+
+                {/* Table */}
+                <div className="flex-1 overflow-y-auto">
+                  <table className="w-full text-xs">
+                    <thead className="sticky top-0 bg-slate-50 border-b border-slate-200">
+                      <tr>
+                        <th className="w-7 px-2 py-2"></th>
+                        <th className="text-left px-3 py-2 font-semibold text-slate-600">Kode</th>
+                        <th className="text-left px-3 py-2 font-semibold text-slate-600">Grup</th>
+                        <th className="text-right px-3 py-2 font-semibold text-slate-600">Potongan</th>
+                        <th className="text-right px-3 py-2 font-semibold text-slate-600">Level Harga</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pagedGroups.length === 0 && (
+                        <tr><td colSpan={5} className="text-center py-10 text-slate-400">Tidak ada data</td></tr>
+                      )}
+                      {pagedGroups.map((group: any) => (
+                        <tr
+                          key={group.id}
+                          onClick={() => setTempGroupId(group.id)}
+                          onDoubleClick={() => { setFormData(prev => ({ ...prev, customer_group_id: group.id })); setSelectedGroupName(group.name); setGroupPickerOpen(false); }}
+                          className={`cursor-pointer border-b border-slate-100 hover:bg-sky-50 ${tempGroupId === group.id ? "bg-sky-50" : ""}`}
+                        >
+                          <td className="text-center px-2 py-1.5">{tempGroupId === group.id && <Check size={12} className="text-emerald-500 mx-auto" />}</td>
+                          <td className="px-3 py-1.5">{group.code}</td>
+                          <td className="px-3 py-1.5">{group.name}</td>
+                          <td className="text-right px-3 py-1.5">{(group.discount_percent || 0).toFixed(2)}</td>
+                          <td className="text-right px-3 py-1.5">{group.price_level > 0 ? group.price_level : "-"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Bottom toolbar */}
+                <div className="flex items-center gap-1.5 px-3 py-2 border-t border-slate-100 bg-slate-50 shrink-0">
+                  <button onClick={() => setGroupPage(p => Math.max(1, p - 1))} disabled={groupPage === 1} className="h-6 w-6 flex items-center justify-center rounded border border-slate-300 bg-white text-slate-500 disabled:opacity-40 hover:bg-slate-100"><ChevronLeft size={13} /></button>
+                  <span className="text-xs text-slate-500 min-w-[64px] text-center">Hal {groupPage} / {totalGroupPages}</span>
+                  <button onClick={() => setGroupPage(p => Math.min(totalGroupPages, p + 1))} disabled={groupPage === totalGroupPages} className="h-6 w-6 flex items-center justify-center rounded border border-slate-300 bg-white text-slate-500 disabled:opacity-40 hover:bg-slate-100"><ChevronRight size={13} /></button>
+                  <button
+                    onClick={() => { setAddGroupOpen(true); setGroupForm({ code: "", name: "", discount_percent: 0, use_price_level: false, price_level: 1 }); }}
+                    className="h-6 w-6 flex items-center justify-center rounded bg-emerald-500 hover:bg-emerald-600 text-white ml-1"
+                  ><Plus size={13} /></button>
+                  <button
+                    onClick={() => {
+                      const g = filteredGroups.find((g: any) => g.id === tempGroupId);
+                      if (g) { setFormData(prev => ({ ...prev, customer_group_id: g.id })); setSelectedGroupName(g.name); }
+                      setGroupPickerOpen(false);
+                    }}
+                    disabled={!tempGroupId}
+                    className="flex items-center gap-1 h-6 px-2.5 rounded bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-white text-xs font-medium ml-1"
+                  ><Check size={12} /> Pilih</button>
+                </div>
+              </>
+            )}
+
+            {/* ── ADD FORM VIEW ── replaces list, same modal */}
+            {addGroupOpen && (
+              <div className="p-5 space-y-3 text-xs overflow-y-auto">
+                <div>
+                  <label className="block text-slate-600 font-medium mb-1">Kode Grup :</label>
+                  <input
+                    value={groupForm.code}
+                    onChange={e => setGroupForm(f => ({ ...f, code: e.target.value }))}
+                    placeholder="Kosongkan untuk auto"
+                    className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-medium mb-1">Nama :</label>
+                  <input
+                    autoFocus
+                    value={groupForm.name}
+                    onChange={e => setGroupForm(f => ({ ...f, name: e.target.value }))}
+                    placeholder="Nama grup pelanggan"
+                    className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-medium mb-1">Potongan :</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.01}
+                    value={groupForm.discount_percent}
+                    onChange={e => setGroupForm(f => ({ ...f, discount_percent: Number(e.target.value) }))}
+                    className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 text-right text-sm"
+                  />
+                </div>
+                <div className="flex items-center gap-2 py-1">
+                  <input
+                    id="use_price_level"
+                    type="checkbox"
+                    checked={groupForm.use_price_level}
+                    onChange={e => setGroupForm(f => ({ ...f, use_price_level: e.target.checked }))}
+                    className="rounded w-4 h-4"
+                  />
+                  <label htmlFor="use_price_level" className="text-slate-700 font-medium cursor-pointer text-sm">Aktifkan Harga Pelanggan</label>
+                </div>
+                {groupForm.use_price_level && (
+                  <div>
+                    <label className="block text-slate-600 font-medium mb-1">Level Harga :</label>
+                    <select
+                      value={groupForm.price_level}
+                      onChange={e => setGroupForm(f => ({ ...f, price_level: Number(e.target.value) }))}
+                      className="w-full h-8 px-3 rounded border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-sky-500 text-sm"
+                    >
+                      {[1, 2, 3, 4, 5, 6].map(n => (
+                        <option key={n} value={n}>{n}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button onClick={() => setAddGroupOpen(false)} className="px-4 py-1.5 rounded border border-slate-300 text-slate-600 text-xs hover:bg-slate-50">Batal</button>
+                  <button
+                    onClick={() => createGroupMutation.mutate(groupForm)}
+                    disabled={!groupForm.name.trim() || createGroupMutation.isPending}
+                    className="px-5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-medium"
+                  >{createGroupMutation.isPending ? "Menyimpan..." : "Simpan"}</button>
+                </div>
+              </div>
+            )}
+
+          </div>
+        </div>
+      )}
+
       {/* Add / Edit Customer Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div
-            className={`bg-white rounded-xl shadow-2xl w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 flex flex-col ${
-              customerTab === "PBF" ? "max-w-4xl max-h-[92vh]" : "max-w-xl max-h-[90vh]"
-            }`}
-          >
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-5xl max-h-[92vh] border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 flex flex-col">
             {/* Modal Header */}
-            <div className="flex items-center justify-between px-5 py-3 bg-slate-50 border-b border-slate-200 shrink-0">
-              <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-sky-600" />
-                <h2 className="text-sm font-bold text-slate-800">
-                  {isEditing ? "Edit Data Pelanggan" : "Tambah Pelanggan Baru"}
+            <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50 border-b border-slate-200 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Users className="w-4 h-4 text-sky-600 shrink-0" />
+                <h2 className="text-xs font-bold text-slate-800 truncate">
+                  {isEditing ? `Edit Pelanggan : ${formData.code || formData.name}` : "Tambah Pelanggan Baru"}
                 </h2>
+                {formData.is_pharmacy_facility && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
+                    PBF / Sarana Farmasi
+                  </span>
+                )}
               </div>
               <button
                 onClick={() => setModalOpen(false)}
@@ -734,31 +1049,29 @@ export default function CustomersPage() {
               </button>
             </div>
 
-            {/* TAB SELECTOR: Pelanggan Umum vs Pelanggan PBF */}
-            <div className="flex items-center border-b border-slate-200 bg-slate-100/70 px-5 pt-2 gap-2 shrink-0">
+            {/* Inner Tab Selector: Data Umum / Data Pendukung Pajak */}
+            <div className="flex items-center border-b border-slate-200 bg-slate-100/70 px-4 pt-1.5 gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() => handleTabChange("UMUM")}
-                className={`flex items-center gap-2 px-4 py-2 font-bold text-xs rounded-t-lg border-t border-x transition-all ${
-                  customerTab === "UMUM"
+                onClick={() => setFormInnerTab("DATA_UMUM")}
+                className={`px-4 py-1.5 font-bold text-xs rounded-t border-t border-x transition-all ${
+                  formInnerTab === "DATA_UMUM"
                     ? "bg-white text-sky-700 border-slate-200 shadow-2xs -mb-px"
                     : "text-slate-600 hover:text-slate-900 border-transparent hover:bg-slate-200/50"
                 }`}
               >
-                <Users className="w-4 h-4 text-sky-600" />
-                <span>Pelanggan Umum</span>
+                Data Umum
               </button>
               <button
                 type="button"
-                onClick={() => handleTabChange("PBF")}
-                className={`flex items-center gap-2 px-4 py-2 font-bold text-xs rounded-t-lg border-t border-x transition-all ${
-                  customerTab === "PBF"
-                    ? "bg-white text-emerald-700 border-slate-200 shadow-2xs -mb-px"
+                onClick={() => setFormInnerTab("PAJAK")}
+                className={`px-4 py-1.5 font-bold text-xs rounded-t border-t border-x transition-all ${
+                  formInnerTab === "PAJAK"
+                    ? "bg-white text-sky-700 border-slate-200 shadow-2xs -mb-px"
                     : "text-slate-600 hover:text-slate-900 border-transparent hover:bg-slate-200/50"
                 }`}
               >
-                <Building className="w-4 h-4 text-emerald-600" />
-                <span>Pelanggan PBF (Sarana Farmasi / Medis)</span>
+                Data Pendukung Pajak
               </button>
             </div>
 
@@ -768,491 +1081,629 @@ export default function CustomersPage() {
                 e.preventDefault();
                 saveMutation.mutate(formData);
               }}
-              className="p-5 overflow-y-auto space-y-4 text-xs flex-1"
+              className="overflow-y-auto text-xs flex-1 flex flex-col"
             >
-              {customerTab === "UMUM" ? (
-                /* TAB 1: FORM DATA PELANGGAN UMUM (IMAGE 1) */
-                <div className="space-y-3.5">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">
-                        Kode Pelanggan <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.code}
-                        onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                        placeholder="Contoh: PL-001"
-                        className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">
-                        Nama Pelanggan <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                        placeholder="Contoh: DR. ISMAWAN"
-                        className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                      />
-                    </div>
-                  </div>
+              <div className="flex-1 p-4 overflow-y-auto">
+                {formInnerTab === "DATA_UMUM" ? (
+                  /* TAB DATA UMUM */
+                  <div className="flex gap-4">
+                    {/* Left column */}
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">
+                            Kode <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={formData.code}
+                            onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                            placeholder="PL-001"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">
+                            Nama <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={formData.name}
+                            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                            placeholder="Nama pelanggan"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+                      </div>
 
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Alamat</label>
-                    <textarea
-                      rows={2}
-                      value={formData.address}
-                      onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                      placeholder="Jl. Raya..."
-                      className="w-full p-2.5 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 text-xs"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">Kota</label>
-                      <input
-                        type="text"
-                        value={formData.city}
-                        onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                        placeholder="Pontianak"
-                        className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">Provinsi</label>
-                      <input
-                        type="text"
-                        value={formData.province}
-                        onChange={(e) => setFormData({ ...formData, province: e.target.value })}
-                        placeholder="Kalimantan Barat"
-                        className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">Telepon</label>
-                      <input
-                        type="text"
-                        value={formData.phone}
-                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                        placeholder="08xxxxxxxxxx"
-                        className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">Kontak Person</label>
-                      <input
-                        type="text"
-                        value={formData.contact_person}
-                        onChange={(e) => setFormData({ ...formData, contact_person: e.target.value })}
-                        placeholder="Nama PIC"
-                        className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">Plafon Kredit (Limit)</label>
-                      <input
-                        type="number"
-                        value={formData.credit_limit}
-                        onChange={(e) => setFormData({ ...formData, credit_limit: Number(e.target.value) })}
-                        className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1">Jatuh Tempo (Hari)</label>
-                      <input
-                        type="number"
-                        value={formData.term_of_payment_days}
-                        onChange={(e) => setFormData({ ...formData, term_of_payment_days: Number(e.target.value) })}
-                        className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Keterangan Tambahan</label>
-                    <input
-                      type="text"
-                      value={formData.notes}
-                      onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                      placeholder="Catatan khusus..."
-                      className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                    />
-                  </div>
-
-                  {/* Switcher to Sarana Farmasi */}
-                  <div className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-lg">
-                    <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-800 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={formData.is_pharmacy_facility}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setFormData({ ...formData, is_pharmacy_facility: checked });
-                          if (checked) {
-                            setCustomerTab("PBF");
-                          }
-                        }}
-                        className="w-4 h-4 text-[#00c875] rounded focus:ring-emerald-500"
-                      />
-                      <span>Pelanggan ini adalah Sarana Farmasi / Medis Resmi (CDOB Clear)</span>
-                    </label>
-                  </div>
-                </div>
-              ) : (
-                /* TAB 2: FORM DATA PELANGGAN PBF (IMAGES 2, 3, 4) */
-                <div className="space-y-5">
-                  {/* 1. Form data pelanggan (Image 2) */}
-                  <div className="bg-slate-50/80 p-4 rounded-xl border border-slate-200 space-y-3">
-                    <div className="border-b border-slate-200 pb-2">
-                      <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold">
-                          1
-                        </span>
-                        <span>Form data pelanggan (Informasi pelanggan)</span>
-                      </h3>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Jenis fasilitas <span className="text-rose-500">*</span>
-                        </label>
+                        <label className="block text-slate-600 font-medium mb-0.5">Alamat</label>
+                        <textarea
+                          rows={2}
+                          value={formData.address}
+                          onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                          placeholder="Jl. Raya..."
+                          className="w-full p-1.5 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 resize-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">Kota</label>
+                          <input
+                            type="text"
+                            value={formData.city}
+                            onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                            placeholder="Pontianak"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">Provinsi</label>
+                          <input
+                            type="text"
+                            value={formData.province}
+                            onChange={(e) => setFormData({ ...formData, province: e.target.value })}
+                            placeholder="Kalimantan Barat"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">Negara</label>
+                          <input
+                            type="text"
+                            value={formData.country}
+                            onChange={(e) => setFormData({ ...formData, country: e.target.value })}
+                            placeholder="Indonesia"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">Kode Pos</label>
+                          <input
+                            type="text"
+                            value={formData.zip_code}
+                            onChange={(e) => setFormData({ ...formData, zip_code: e.target.value })}
+                            placeholder="78000"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">Telepon</label>
+                          <input
+                            type="text"
+                            value={formData.phone}
+                            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                            placeholder="08xxxxxxxxxx"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">Fax</label>
+                          <input
+                            type="text"
+                            value={formData.fax}
+                            onChange={(e) => setFormData({ ...formData, fax: e.target.value })}
+                            placeholder="Fax"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">Kontak</label>
+                          <input
+                            type="text"
+                            value={formData.contact_person}
+                            onChange={(e) => setFormData({ ...formData, contact_person: e.target.value })}
+                            placeholder="Nama kontak"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">E-mail</label>
+                          <input
+                            type="email"
+                            value={formData.email}
+                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                            placeholder="email@contoh.com"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">No. Rek.</label>
+                          <input
+                            type="text"
+                            value={formData.account_number}
+                            onChange={(e) => setFormData({ ...formData, account_number: e.target.value })}
+                            placeholder="Nomor rekening"
+                            className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-slate-600 font-medium mb-0.5">Keterangan</label>
+                          <textarea
+                            rows={2}
+                            value={formData.notes}
+                            onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                            placeholder="Catatan..."
+                            className="w-full p-1.5 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 resize-none"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Rek.A/N</label>
+                        <input
+                          type="text"
+                          value={formData.account_name}
+                          onChange={(e) => setFormData({ ...formData, account_name: e.target.value })}
+                          placeholder="Nama pemilik rekening"
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Bank</label>
+                        <input
+                          type="text"
+                          value={formData.bank_name}
+                          onChange={(e) => setFormData({ ...formData, bank_name: e.target.value })}
+                          placeholder="Nama bank"
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                      </div>
+
+                      {/* PBF Section - conditional */}
+                      {formData.is_pharmacy_facility && (
+                        <div className="mt-2 pt-3 border-t border-emerald-200 space-y-2">
+                          <p className="text-[11px] font-bold text-emerald-700 uppercase tracking-wide">Data Sarana Farmasi</p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">Jenis Fasilitas <span className="text-rose-500">*</span></label>
+                              <select
+                                value={formData.pharmacy_type}
+                                onChange={(e) => setFormData({ ...formData, pharmacy_type: e.target.value })}
+                                className="w-full h-7 px-2 rounded border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              >
+                                <option value="KLINIK">Klinik / RS</option>
+                                <option value="RUMAH_SAKIT">Rumah Sakit (RS)</option>
+                                <option value="APOTEK">Apotek</option>
+                                <option value="PBF">PBF</option>
+                                <option value="TOKO_OBAT">Toko Obat Berizin</option>
+                                <option value="PUSKESMAS">Puskesmas / Faskes Pemda</option>
+                                <option value="PRAKTEK_MANDIRI">Dokter Praktek Mandiri</option>
+                                <option value="LAINNYA">Lainnya</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">Status Pelanggan</label>
+                              <select
+                                value={formData.customer_status}
+                                onChange={(e) => setFormData({ ...formData, customer_status: e.target.value })}
+                                className="w-full h-7 px-2 rounded border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              >
+                                <option value="Terdaftar">Terdaftar</option>
+                                <option value="Aktif">Aktif</option>
+                                <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
+                                <option value="Nonaktif">Nonaktif</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">NIB <span className="text-rose-500">*</span></label>
+                              <input
+                                type="text"
+                                value={formData.nib}
+                                onChange={(e) => setFormData({ ...formData, nib: e.target.value })}
+                                placeholder="Nomor Induk Berusaha"
+                                className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">No. Izin Operasional</label>
+                              <input
+                                type="text"
+                                value={formData.operational_license_number}
+                                onChange={(e) => setFormData({ ...formData, operational_license_number: e.target.value, sia_number: e.target.value })}
+                                placeholder="Nomor izin"
+                                className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] font-bold text-emerald-700 uppercase tracking-wide">APJ (Apoteker Penanggung Jawab)</p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">Nama Apoteker <span className="text-rose-500">*</span></label>
+                              <input
+                                type="text"
+                                value={formData.apj_name}
+                                onChange={(e) => setFormData({ ...formData, apj_name: e.target.value })}
+                                placeholder="Nama lengkap"
+                                className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">STRA</label>
+                              <input
+                                type="text"
+                                value={formData.apj_stra_number}
+                                onChange={(e) => setFormData({ ...formData, apj_stra_number: e.target.value })}
+                                placeholder="No. STRA/STR"
+                                className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">SIPA <span className="text-rose-500">*</span></label>
+                              <input
+                                type="text"
+                                value={formData.apj_sipa_number}
+                                onChange={(e) => setFormData({ ...formData, apj_sipa_number: e.target.value })}
+                                placeholder="No. SIPA"
+                                className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">Masa Berlaku SIPA</label>
+                              <input
+                                type="date"
+                                value={formData.apj_sipa_expiry_date}
+                                onChange={(e) => setFormData({ ...formData, apj_sipa_expiry_date: e.target.value })}
+                                className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">Telepon APJ</label>
+                              <input
+                                type="text"
+                                value={formData.apj_phone}
+                                onChange={(e) => setFormData({ ...formData, apj_phone: e.target.value })}
+                                placeholder="08xxxxxxxxxx"
+                                className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">Email APJ</label>
+                              <input
+                                type="email"
+                                value={formData.apj_email}
+                                onChange={(e) => setFormData({ ...formData, apj_email: e.target.value })}
+                                placeholder="email@apj.com"
+                                className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </div>
+                          </div>
+                          <div className="bg-white rounded-lg border border-slate-200 p-2">
+                            <PbfDocumentUpload
+                              entityType="customer"
+                              entityId={formData.id}
+                              title="Upload Dokumen Legalitas Sarana & APJ"
+                              subtitle="Unggah dokumen legalitas satu per satu atau jadi satu file bundle (PDF / JPG)"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right column */}
+                    <div className="w-64 shrink-0 space-y-2">
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Limit Jumlah Piutang</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={formData.credit_limit}
+                          onChange={(e) => setFormData({ ...formData, credit_limit: Number(e.target.value) })}
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Limit Hari Piutang</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={formData.credit_days_limit}
+                          onChange={(e) => setFormData({ ...formData, credit_days_limit: Number(e.target.value) })}
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                        <p className="text-[10px] text-slate-400 mt-0.5">0 = Tanpa Limit</p>
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Jatuh Tempo</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={formData.term_of_payment_days}
+                          onChange={(e) => setFormData({ ...formData, term_of_payment_days: Number(e.target.value) })}
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                        <p className="text-[10px] text-slate-400 mt-0.5">0 = Mengacu Pada Pengaturan</p>
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Max Jumlah Kredit</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={formData.max_credit}
+                          onChange={(e) => setFormData({ ...formData, max_credit: Number(e.target.value) })}
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Grup Pelanggan</label>
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => { setGroupPickerOpen(true); setTempGroupId(formData.customer_group_id); setGroupSearch(""); setGroupPage(1); setAddGroupOpen(false); }}
+                            className="flex-1 h-7 px-2 text-left rounded border border-slate-300 bg-white hover:bg-slate-50 text-xs text-slate-700 truncate focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          >
+                            {selectedGroupName || <span className="text-slate-400">Pilih grup...</span>}
+                          </button>
+                          {formData.customer_group_id && (
+                            <button type="button" onClick={() => { setFormData(prev => ({ ...prev, customer_group_id: "" })); setSelectedGroupName(""); setTempGroupId(""); }} className="h-7 w-7 flex items-center justify-center rounded border border-slate-200 bg-slate-50 hover:bg-red-50 text-slate-400 hover:text-red-500"><X size={12} /></button>
+                          )}
+                          <button type="button" onClick={() => { setGroupPickerOpen(true); setTempGroupId(formData.customer_group_id); setGroupSearch(""); setGroupPage(1); setAddGroupOpen(true); setGroupForm({ code: "", name: "", discount_percent: 0, use_price_level: false, price_level: 1 }); }} className="h-7 w-7 flex items-center justify-center rounded border border-slate-300 bg-emerald-500 hover:bg-emerald-600 text-white"><Plus size={13} /></button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Tipe Potongan</label>
                         <select
-                          value={formData.pharmacy_type}
-                          onChange={(e) => setFormData({ ...formData, pharmacy_type: e.target.value })}
-                          className="w-full h-8 px-2.5 rounded border border-slate-300 bg-white font-medium text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.discount_type}
+                          onChange={(e) => setFormData({ ...formData, discount_type: e.target.value })}
+                          className="w-full h-7 px-2 rounded border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
                         >
-                          <option value="KLINIK">Klinik / RS</option>
-                          <option value="RUMAH_SAKIT">Rumah Sakit (RS)</option>
-                          <option value="APOTEK">Apotek</option>
-                          <option value="PBF">PBF (Pedagang Besar Farmasi)</option>
-                          <option value="TOKO_OBAT">Toko Obat Berizin</option>
-                          <option value="PUSKESMAS">Puskesmas / Faskes Pemda</option>
-                          <option value="PRAKTEK_MANDIRI">Dokter Praktek Mandiri</option>
-                          <option value="LAINNYA">Lainnya</option>
+                          <option value="Pot. Grup Per Item">Pot. Grup Per Item</option>
+                          <option value="Pot. Per Transaksi">Pot. Per Transaksi</option>
+                          <option value="Tanpa Potongan">Tanpa Potongan</option>
                         </select>
                       </div>
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Status pelanggan
-                        </label>
-                        <select
-                          value={formData.customer_status}
-                          onChange={(e) => setFormData({ ...formData, customer_status: e.target.value })}
-                          className="w-full h-8 px-2.5 rounded border border-slate-300 bg-white font-medium text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                        >
-                          <option value="Terdaftar">Terdaftar</option>
-                          <option value="Aktif">Aktif</option>
-                          <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-                          <option value="Nonaktif">Nonaktif</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Kode Pelanggan <span className="text-rose-500">*</span>
-                        </label>
+                        <label className="block text-slate-600 font-medium mb-0.5">Wilayah</label>
                         <input
                           type="text"
-                          required
-                          value={formData.code}
-                          onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                          placeholder="Contoh: PL-001"
-                          className="w-full h-8 px-3 rounded border border-slate-300 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.territory_id}
+                          onChange={(e) => setFormData({ ...formData, territory_id: e.target.value })}
+                          placeholder="Wilayah..."
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Nama Klinik / Rumah Sakit <span className="text-rose-500">*</span>
-                        </label>
+                        <label className="block text-slate-600 font-medium mb-0.5">Sub Wilayah</label>
                         <input
                           type="text"
-                          required
-                          value={formData.name}
-                          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                          placeholder="Nama fasilitas kesehatan"
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          NIB <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={formData.nib}
-                          onChange={(e) => setFormData({ ...formData, nib: e.target.value })}
-                          placeholder="Nomor Induk Berusaha"
-                          className="w-full h-8 px-3 rounded border border-slate-300 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.sub_territory_id}
+                          onChange={(e) => setFormData({ ...formData, sub_territory_id: e.target.value })}
+                          placeholder="Sub wilayah..."
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Nomor izin operasional <span className="text-rose-500">*</span>
-                        </label>
+                        <label className="block text-slate-600 font-medium mb-0.5">Sales</label>
                         <input
                           type="text"
-                          value={formData.operational_license_number}
-                          onChange={(e) =>
-                            setFormData({
-                              ...formData,
-                              operational_license_number: e.target.value,
-                              sia_number: e.target.value,
-                            })
-                          }
-                          placeholder="Nomor izin operasional"
-                          className="w-full h-8 px-3 rounded border border-slate-300 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.sales_rep_id}
+                          onChange={(e) => setFormData({ ...formData, sales_rep_id: e.target.value })}
+                          placeholder="Sales..."
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
+                      <div className="pt-2 border-t border-slate-200">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formData.is_pharmacy_facility}
+                            onChange={(e) => setFormData({ ...formData, is_pharmacy_facility: e.target.checked })}
+                            className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500"
+                          />
+                          <span className="font-medium text-slate-700">Sarana Farmasi (CDOB)</span>
+                        </label>
+                      </div>
                     </div>
-
-                    <div>
-                      <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                        Alamat lengkap <span className="text-rose-500">*</span>
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={formData.address}
-                        onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                        placeholder="Alamat fasilitas"
-                        className="w-full p-2.5 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  </div>
+                ) : (
+                  /* TAB DATA PENDUKUNG PAJAK */
+                  <div className="flex gap-4">
+                    {/* Left column */}
+                    <div className="flex-1 min-w-0 space-y-2">
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">NPWP</label>
+                        <label className="block text-slate-600 font-medium mb-1">Opsi Dokumen</label>
+                        <div className="flex flex-wrap gap-3">
+                          {[
+                            { value: "TIN_NPWP", label: "TIN/NPWP" },
+                            { value: "NIK", label: "NIK" },
+                            { value: "PASPOR", label: "Paspor" },
+                            { value: "LAINNYA", label: "Dokumen Lainnya" },
+                          ].map((opt) => (
+                            <label key={opt.value} className="flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="radio"
+                                name="tax_doc_type"
+                                value={opt.value}
+                                checked={formData.tax_doc_type === opt.value}
+                                onChange={(e) => setFormData({ ...formData, tax_doc_type: e.target.value })}
+                                className="w-3.5 h-3.5 text-sky-600"
+                              />
+                              <span className="font-medium">{opt.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">NPWP</label>
                         <input
                           type="text"
                           value={formData.npwp}
                           onChange={(e) => setFormData({ ...formData, npwp: e.target.value })}
                           placeholder="Nomor NPWP"
-                          className="w-full h-8 px-3 rounded border border-slate-300 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">Kota</label>
+                        <label className="block text-slate-600 font-medium mb-0.5">NIK</label>
                         <input
                           type="text"
-                          value={formData.city}
-                          onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                          placeholder="Pontianak"
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.nik}
+                          onChange={(e) => setFormData({ ...formData, nik: e.target.value })}
+                          placeholder="Nomor Induk Kependudukan"
+                          className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">Provinsi</label>
+                        <label className="block text-slate-600 font-medium mb-0.5">NITKU</label>
                         <input
                           type="text"
-                          value={formData.province}
-                          onChange={(e) => setFormData({ ...formData, province: e.target.value })}
-                          placeholder="Kalimantan Barat"
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.nitku}
+                          onChange={(e) => setFormData({ ...formData, nitku: e.target.value })}
+                          placeholder="NITKU"
+                          className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">Telepon Fasilitas</label>
+                        <label className="block text-slate-600 font-medium mb-0.5">Paspor</label>
                         <input
                           type="text"
-                          value={formData.phone}
-                          onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                          placeholder="08xxxxxxxxxx"
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.passport_no}
+                          onChange={(e) => setFormData({ ...formData, passport_no: e.target.value })}
+                          placeholder="Nomor paspor"
+                          className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">Kontak Person (PIC)</label>
+                        <label className="block text-slate-600 font-medium mb-0.5">ID Dokumen Lainnya</label>
                         <input
                           type="text"
-                          value={formData.contact_person}
-                          onChange={(e) => setFormData({ ...formData, contact_person: e.target.value })}
-                          placeholder="Nama PIC"
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.other_doc_id}
+                          onChange={(e) => setFormData({ ...formData, other_doc_id: e.target.value })}
+                          placeholder="ID dokumen lainnya"
+                          className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">Plafon Kredit (Limit)</label>
-                        <input
-                          type="number"
-                          value={formData.credit_limit}
-                          onChange={(e) => setFormData({ ...formData, credit_limit: Number(e.target.value) })}
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">Jatuh Tempo (Hari)</label>
-                        <input
-                          type="number"
-                          value={formData.term_of_payment_days}
-                          onChange={(e) => setFormData({ ...formData, term_of_payment_days: Number(e.target.value) })}
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 2. Form penanggung jawab kefarmasian (Image 3) */}
-                  <div className="bg-emerald-50/40 p-4 rounded-xl border border-emerald-200 space-y-3">
-                    <div className="border-b border-emerald-200 pb-2">
-                      <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold">
-                          2
-                        </span>
-                        <span>Form penanggung jawab kefarmasian (Data Apoteker Penanggung Jawab)</span>
-                      </h3>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Nama Apoteker <span className="text-rose-500">*</span>
-                        </label>
+                        <label className="block text-slate-600 font-medium mb-0.5">Nama NPWP</label>
                         <input
                           type="text"
-                          value={formData.apj_name}
-                          onChange={(e) => setFormData({ ...formData, apj_name: e.target.value })}
-                          placeholder="Nama lengkap"
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.tax_name}
+                          onChange={(e) => setFormData({ ...formData, tax_name: e.target.value })}
+                          placeholder="Nama sesuai NPWP"
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Nomor STRA / STR <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={formData.apj_stra_number}
-                          onChange={(e) => setFormData({ ...formData, apj_stra_number: e.target.value })}
-                          placeholder="Nomor registrasi"
-                          className="w-full h-8 px-3 rounded border border-slate-300 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Nomor SIPA <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={formData.apj_sipa_number}
-                          onChange={(e) => setFormData({ ...formData, apj_sipa_number: e.target.value })}
-                          placeholder="Nomor SIPA"
-                          className="w-full h-8 px-3 rounded border border-slate-300 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Masa Berlaku SIPA
-                        </label>
-                        <input
-                          type="date"
-                          value={formData.apj_sipa_expiry_date}
-                          onChange={(e) => setFormData({ ...formData, apj_sipa_expiry_date: e.target.value })}
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Nomor telepon
-                        </label>
-                        <input
-                          type="text"
-                          value={formData.apj_phone}
-                          onChange={(e) => setFormData({ ...formData, apj_phone: e.target.value })}
-                          placeholder="08xxxxxxxxxx"
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-700 font-semibold mb-1 text-[11px]">
-                          Email
-                        </label>
+                        <label className="block text-slate-600 font-medium mb-0.5">E-mail</label>
                         <input
                           type="email"
-                          value={formData.apj_email}
-                          onChange={(e) => setFormData({ ...formData, apj_email: e.target.value })}
-                          placeholder="email@klinik.com"
-                          className="w-full h-8 px-3 rounded border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          value={formData.tax_email}
+                          onChange={(e) => setFormData({ ...formData, tax_email: e.target.value })}
+                          placeholder="email@contoh.com"
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Alamat NPWP</label>
+                        <input
+                          type="text"
+                          value={formData.tax_address}
+                          onChange={(e) => setFormData({ ...formData, tax_address: e.target.value })}
+                          placeholder="Alamat sesuai NPWP"
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Country</label>
+                        <input
+                          type="text"
+                          value={formData.tax_country}
+                          onChange={(e) => setFormData({ ...formData, tax_country: e.target.value })}
+                          placeholder="IDN"
+                          className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                        <p className="text-[10px] text-amber-600 mt-0.5">Pastikan Kode yang dimasukan sesuai dengan referensi dari DJP. (Default IDN)</p>
+                      </div>
+                    </div>
+                    {/* Right column */}
+                    <div className="w-64 shrink-0 space-y-2">
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Menggunakan Pajak</label>
+                        <select
+                          value={formData.use_tax}
+                          onChange={(e) => setFormData({ ...formData, use_tax: e.target.value })}
+                          className="w-full h-7 px-2 rounded border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        >
+                          <option value="Default">Default</option>
+                          <option value="Ya">Ya</option>
+                          <option value="Tidak">Tidak</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Nilai Pajak diset Dari</label>
+                        <select
+                          value={formData.tax_value_from}
+                          onChange={(e) => setFormData({ ...formData, tax_value_from: e.target.value })}
+                          className="w-full h-7 px-2 rounded border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        >
+                          <option value="Default">Default</option>
+                          <option value="Item">Item</option>
+                          <option value="Pelanggan">Pelanggan</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Jenis Pajak</label>
+                        <select
+                          value={formData.tax_type}
+                          onChange={(e) => setFormData({ ...formData, tax_type: e.target.value })}
+                          className="w-full h-7 px-2 rounded border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        >
+                          <option value="">— Pilih Jenis Pajak —</option>
+                          <option value="PPN">PPN</option>
+                          <option value="PPh">PPh</option>
+                          <option value="PPN+PPh">PPN + PPh</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 font-medium mb-0.5">Nilai Pajak</label>
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.01}
+                          value={formData.tax_value}
+                          onChange={(e) => setFormData({ ...formData, tax_value: Number(e.target.value) })}
+                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </div>
                     </div>
                   </div>
-
-                  {/* 3. Form upload dokumen legalitas (Image 4) */}
-                  <div className="bg-sky-50/40 p-4 rounded-xl border border-sky-200 space-y-3">
-                    <div className="border-b border-sky-200 pb-2 flex items-center justify-between">
-                      <div>
-                        <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                          <span className="w-5 h-5 rounded-full bg-sky-600 text-white flex items-center justify-center text-xs font-bold">
-                            3
-                          </span>
-                          <span>Form upload dokumen legalitas</span>
-                        </h3>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          Dokumen bersifat opsional. Dokumen dapat diunggah satu per satu atau jadi satu file bundle.
-                        </p>
-                      </div>
-                      <span className="px-2.5 py-0.5 bg-sky-100 text-sky-800 rounded font-bold text-[10px] border border-sky-300">
-                        Opsional
-                      </span>
-                    </div>
-
-                    {/* Embedded PbfDocumentUpload */}
-                    <div className="bg-white rounded-lg border border-slate-200 p-2">
-                      <PbfDocumentUpload
-                        entityType="customer"
-                        entityId={formData.id}
-                        title="Upload Dokumen Legalitas Sarana & APJ"
-                        subtitle="Unggah dokumen legalitas satu per satu atau jadi satu file bundle (PDF / JPG)"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
+                )}
+              </div>
               {/* Form Actions Footer */}
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <div className="flex justify-end gap-2 pt-3 px-4 border-t border-slate-200 shrink-0">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 transition"
+                  className="px-4 py-1.5 border border-slate-300 rounded text-slate-700 hover:bg-slate-50 transition text-xs"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saveMutation.isPending}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50"
+                  className="px-5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded shadow-sm transition disabled:opacity-50 text-xs"
                 >
                   {saveMutation.isPending ? "Menyimpan..." : "Simpan Data"}
                 </button>
               </div>
             </form>
+
           </div>
         </div>
       )}

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import Link from "next/link";
@@ -36,8 +36,8 @@ export default function SalesReturnsPage() {
   // Filters matching Ketoko Spec (Image 4)
   const [keyword, setKeyword] = useState("");
   const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState("2026-11-01");
-  const [endDate, setEndDate] = useState("2026-11-30");
+  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
   const [sortOption, setSortOption] = useState<string>("created_at_desc");
   const [sortBy, setSortBy] = useState("created_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -48,7 +48,6 @@ export default function SalesReturnsPage() {
   const pageSize = 15;
 
   // Modals & Menu
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [isAlurModalOpen, setIsAlurModalOpen] = useState(false);
   const [selectedReturnForAlurId, setSelectedReturnForAlurId] = useState<string | null>(null);
@@ -136,35 +135,14 @@ export default function SalesReturnsPage() {
         <Search className="w-3.5 h-3.5 stroke-[2.5]" />
       </button>
 
-      {/* + Tambah dropdown button (Green) */}
-      <div className="relative">
-        <button
-          type="button"
-          onClick={() => setAddMenuOpen(!addMenuOpen)}
-          className="h-6 px-2.5 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95"
-        >
-          <Plus className="w-3.5 h-3.5 stroke-[3]" />
-          <span>Tambah</span>
-        </button>
-        {addMenuOpen && (
-          <div className="absolute left-0 mt-1 w-44 bg-white border border-slate-200 rounded shadow-lg py-1 z-30 text-[11px]">
-            <Link
-              href="/sales/returns/mode1"
-              className="block px-3 py-1.5 hover:bg-emerald-50 text-slate-800 font-semibold"
-              onClick={() => setAddMenuOpen(false)}
-            >
-              Retur Baru Mode 1
-            </Link>
-            <Link
-              href="/sales/returns/mode2"
-              className="block px-3 py-1.5 hover:bg-emerald-50 text-slate-800 font-semibold border-t border-slate-100"
-              onClick={() => setAddMenuOpen(false)}
-            >
-              Retur Baru Mode 2
-            </Link>
-          </div>
-        )}
-      </div>
+      {/* + Tambah Retur button (Green) */}
+      <Link
+        href="/sales/returns/new"
+        className="h-6 px-2.5 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95"
+      >
+        <Plus className="w-3.5 h-3.5 stroke-[3]" />
+        <span>Tambah</span>
+      </Link>
 
       {/* ✏️ Ubah button (Blue) */}
       <button
@@ -255,7 +233,7 @@ export default function SalesReturnsPage() {
               onChange={(e) => setSelectedWarehouse(e.target.value)}
               className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500"
             >
-              <option value="all">UTAMA - APOTEK BERKAT</option>
+              <option value="all">Semua Gudang</option>
               {warehouses.map((w: any) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
@@ -346,19 +324,14 @@ export default function SalesReturnsPage() {
                     }`}
                   >
                     <td className="py-0.5 px-2.5 border-r border-slate-100 font-semibold text-emerald-700">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedId(r.id);
-                          setSelectedReturnForAlurId(r.id);
-                          setIsAlurModalOpen(true);
-                        }}
+                      <Link
+                        href={`/sales/returns/${r.id}`}
+                        onClick={(e) => e.stopPropagation()}
                         className="hover:underline text-emerald-700 font-semibold text-left"
-                        title="Klik untuk membuka Alur Verifikasi Retur"
+                        title="Buka detail retur (Alur Verifikasi: pilih baris lalu tombol Alur Verifikasi)"
                       >
                         {r.return_no}
-                      </button>
+                      </Link>
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100">
                       {formatDate(r.date)}

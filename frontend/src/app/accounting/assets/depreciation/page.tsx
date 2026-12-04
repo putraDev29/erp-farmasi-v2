@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -16,7 +16,7 @@ export default function AssetDepreciationPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [tglProses, setTglProses] = useState("2026-11-18");
+  const [tglProses, setTglProses] = useState((d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date()));
 
   const { data: assets = [], isLoading } = useQuery({
     queryKey: ["fixed-assets"],

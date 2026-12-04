@@ -1,3 +1,5 @@
+import '../config/api_config.dart';
+
 class ProductModel {
   final String id;
   final String code;
@@ -14,6 +16,7 @@ class ProductModel {
   final String? rackLocation;
   final String? description;
   final bool isPrescriptionRequired;
+  final String? imageUrl;
 
   ProductModel({
     required this.id,
@@ -31,9 +34,19 @@ class ProductModel {
     this.rackLocation,
     this.description,
     this.isPrescriptionRequired = false,
+    this.imageUrl,
   });
 
   bool get isAvailable => physicalStock > 0;
+
+  String? get fullImageUrl {
+    if (imageUrl == null || imageUrl!.isEmpty) return null;
+    if (imageUrl!.startsWith('http://') || imageUrl!.startsWith('https://')) {
+      return imageUrl;
+    }
+    final origin = ApiConfig.baseUrl.replaceAll(RegExp(r'/api/v1/?$'), '');
+    return '$origin${imageUrl!.startsWith('/') ? '' : '/'}$imageUrl';
+  }
 
   factory ProductModel.fromJson(Map<String, dynamic> json) {
     // Resolve Unit Name
@@ -76,6 +89,15 @@ class ProductModel {
       stock = (num.tryParse(json['total_stock'].toString()) ?? 0).toDouble();
     }
 
+    // Resolve Image URL
+    String? imgUrl = json['image_url']?.toString();
+    if ((imgUrl == null || imgUrl.isEmpty) && json['images'] is List && (json['images'] as List).isNotEmpty) {
+      final firstImg = (json['images'] as List).first;
+      if (firstImg is Map && firstImg['image_url'] != null) {
+        imgUrl = firstImg['image_url'].toString();
+      }
+    }
+
     return ProductModel(
       id: json['id']?.toString() ?? '',
       code: json['code']?.toString() ?? '',
@@ -98,6 +120,7 @@ class ProductModel {
       rackLocation: json['rack_location']?.toString() ?? json['rack']?.toString(),
       description: json['description']?.toString(),
       isPrescriptionRequired: json['is_prescription_required'] == true,
+      imageUrl: imgUrl,
     );
   }
 

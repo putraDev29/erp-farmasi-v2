@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Search,
@@ -27,6 +27,7 @@ interface CariObatSalesModalProps {
   saleType?: "APOTEK" | "PBF" | "RETAIL_KASIR"; // APOTEK: retail sale, PBF: wholesale B2B distributor sale, RETAIL_KASIR: strict OTC only
   warehouseId?: string;
   retailOnly?: boolean; // When true, strictly hide prescription-only drugs (Obat Keras, Narkotika, Psikotropika, Prekursor, OOT, Khusus RS)
+  spType?: string;
 }
 
 export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
@@ -36,6 +37,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
   saleType = "APOTEK",
   warehouseId,
   retailOnly = false,
+  spType,
 }) => {
   // Filters matching Ketoko Spec (Image 2)
   const [keyword, setKeyword] = useState("");
@@ -106,8 +108,12 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
       if (rackFilter) {
         params.append("rack", rackFilter);
       }
-      if (selectedDrugClass && selectedDrugClass !== "Semua") {
-        params.append("drug_classification", selectedDrugClass);
+      const effectiveDrugClass =
+        spType && ["OOT", "PREKURSOR", "NARKOTIKA", "PSIKOTROPIKA"].includes(spType.toUpperCase())
+          ? spType.toUpperCase()
+          : selectedDrugClass;
+      if (effectiveDrugClass && effectiveDrugClass !== "Semua") {
+        params.append("drug_classification", effectiveDrugClass);
       }
 
       // Pharmacy vs PBF Filter
@@ -137,10 +143,8 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
     enabled: isOpen,
   });
 
-  if (!isOpen) return null;
-
-  const rawItems = resultData?.items || [];
-  const items =
+  const rawItems: any[] = resultData?.items || [];
+  const items: any[] =
     itemChoice === "Ada Stok"
       ? rawItems.filter((it: any) => (it.total_stock || 0) > 0)
       : itemChoice === "Stok Habis"
@@ -183,8 +187,51 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
       return;
     }
     onSelect(chosenBatch ? { ...item, _selectedBatch: chosenBatch } : item);
+    setSelectedProduct(null);
     onClose();
   };
+
+  // Keyboard: ↑/↓ pindah baris, Enter = pilih item yang disorot (FEFO), Esc = tutup
+  useEffect(() => {
+    if (!isOpen || infoModalOpen || isBatchModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (tag === "SELECT" || items.length === 0) return;
+        e.preventDefault();
+        const idx = items.findIndex((it) => it.id === selectedProduct?.id);
+        const next =
+          e.key === "ArrowDown"
+            ? Math.min(items.length - 1, idx + 1)
+            : Math.max(0, idx < 0 ? 0 : idx - 1);
+        setSelectedProduct(items[next]);
+        document
+          .querySelector(`[data-cari-obat-row="${items[next].id}"]`)
+          ?.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (e.key === "Enter") {
+        if (tag === "SELECT" || tag === "BUTTON" || tag === "TEXTAREA") return;
+        e.preventDefault();
+        if (selectedProduct) {
+          handleChoose(selectedProduct);
+        } else if (items.length > 0) {
+          setSelectedProduct(items[0]);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, infoModalOpen, isBatchModalOpen, items, selectedProduct]);
+
+  if (!isOpen) return null;
 
   const handleToggleSort = () => {
     setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -334,8 +381,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                 autoFocus
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && refetch()}
-                placeholder="Cari kode, barcode, nama..."
+                placeholder="Cari kode, barcode, nama... (Enter = pilih)"
                 className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
               />
             </div>
@@ -348,7 +394,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                 onChange={(e) => setSelectedWarehouse(e.target.value)}
                 className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] text-slate-800 focus:outline-none focus:border-sky-500 bg-white font-medium"
               >
-                <option value="all">UTAMA - APOTEK BERKAT</option>
+                <option value="all">Semua Gudang</option>
                 {warehouses.map((w: any) => (
                   <option key={w.id} value={w.id}>
                     {w.code} - {w.name}
@@ -542,6 +588,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                   return (
                     <tr
                       key={prod.id}
+                      data-cari-obat-row={prod.id}
                       onClick={() => setSelectedProduct(prod)}
                       onDoubleClick={() => handleChoose(prod)}
                       className={`border-b border-slate-100 cursor-pointer h-6 transition-colors ${
@@ -551,16 +598,24 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                       }`}
                     >
                       {/* Radio column */}
-                      <td className="py-0.5 px-2 border-r border-slate-100 text-center">
-                        <div
-                          className={`w-3.5 h-3.5 rounded-full border mx-auto flex items-center justify-center ${
+                      <td
+                        className="py-0.5 px-2 border-r border-slate-100 text-center"
+                        title="Klik untuk langsung memilih item ini (FEFO)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedProduct(prod);
+                          handleChoose(prod);
+                        }}
+                      >
+                        <span
+                          className={`w-4 h-4 mx-auto rounded border flex items-center justify-center transition ${
                             isSelected
-                              ? "border-sky-600 bg-sky-600"
-                              : "border-slate-300 bg-white"
+                              ? "bg-sky-600 border-sky-600 text-white"
+                              : "bg-white border-slate-400 text-transparent hover:border-sky-500 hover:text-sky-500"
                           }`}
                         >
-                          {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                        </div>
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </span>
                       </td>
 
                       {/* Kode Item */}

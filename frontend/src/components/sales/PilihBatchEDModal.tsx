@@ -1,9 +1,9 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { X, Calendar, Layers, CheckCircle2, Sparkles, AlertTriangle, Loader2 } from "lucide-react";
-import { api, formatDate } from "@/lib/api";
+import { api, formatDate , formatDateOnly } from "@/lib/api";
 
 export interface SelectedBatchOption {
   batch_mode: "FEFO" | "MANUAL";
@@ -205,7 +205,7 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                             {b.batch_number || "-"}
                           </td>
                           <td className="p-2 border-r border-slate-100 font-mono text-slate-700">
-                            {b.expired_date ? formatDate(b.expired_date) : "-"}
+                            {b.expired_date ? formatDateOnly(b.expired_date) : "-"}
                           </td>
                           <td className="p-2 border-r border-slate-100 text-center">
                             <span

@@ -110,6 +110,11 @@ export default function GeneralSettingsPage() {
   const [purchDiscountAccountId, setPurchDiscountAccountId] = useState("");
   const [salesPriceDiscountAccountId, setSalesPriceDiscountAccountId] = useState("");
   const [salesDiscountAccountId, setSalesDiscountAccountId] = useState("");
+  // Akun penyelesaian retur (Potong Hutang / Potong Piutang)
+  const [purchPayableAccountId, setPurchPayableAccountId] = useState("");
+  const [purchReturnClaimAccountId, setPurchReturnClaimAccountId] = useState("");
+  const [salesReceivableAccountId, setSalesReceivableAccountId] = useState("");
+  const [salesReturnCreditAccountId, setSalesReturnCreditAccountId] = useState("");
 
   // Fetch Accounts for COA selection
   const { data: accounts = [] } = useQuery({
@@ -247,6 +252,12 @@ export default function GeneralSettingsPage() {
       if (salesSetting?.account_id) {
         setSalesDiscountAccountId(salesSetting.account_id);
       }
+      // 5. Akun penyelesaian retur (tanpa auto-pilih: hanya tampilkan yang sudah tersimpan)
+      const byKey = (key: string) => serverAccountSettings.find((s: any) => s.key === key)?.account_id || "";
+      setPurchPayableAccountId(byKey("purch_credit_payable"));
+      setPurchReturnClaimAccountId(byKey("purch_credit_supplier"));
+      setSalesReceivableAccountId(byKey("sales_credit_receivable"));
+      setSalesReturnCreditAccountId(byKey("sales_credit_customer"));
     }
   }, [serverAccountSettings]);
 
@@ -421,9 +432,24 @@ export default function GeneralSettingsPage() {
       terminal_show_image: String(terminalShowImage),
     };
 
-    // Also save discount account settings
-    if (purchPriceDiscountAccountId || purchDiscountAccountId || salesPriceDiscountAccountId || salesDiscountAccountId) {
-      const batchSettings: { key: string; account_id: string; description: string }[] = [];
+    // Also save discount & return-settlement account settings
+    const returnAccountSettings = [
+      { key: "purch_credit_payable", account_id: purchPayableAccountId, description: "Akun Hutang Usaha (Potong Hutang)" },
+      { key: "purch_credit_supplier", account_id: purchReturnClaimAccountId, description: "Akun Klaim Retur Pembelian (Retur Supplier)" },
+      { key: "sales_credit_receivable", account_id: salesReceivableAccountId, description: "Akun Piutang Usaha (Potong Piutang)" },
+      { key: "sales_credit_customer", account_id: salesReturnCreditAccountId, description: "Akun Kewajiban Retur Penjualan (Retur Pelanggan)" },
+    ].filter((s) => s.account_id);
+
+    if (
+      purchPriceDiscountAccountId ||
+      purchDiscountAccountId ||
+      salesPriceDiscountAccountId ||
+      salesDiscountAccountId ||
+      returnAccountSettings.length > 0
+    ) {
+      const batchSettings: { key: string; account_id: string; description: string }[] = [
+        ...returnAccountSettings,
+      ];
       if (purchPriceDiscountAccountId) {
         batchSettings.push({
           key: "purch_price_discount",
@@ -872,6 +898,40 @@ export default function GeneralSettingsPage() {
                             placeholder="-- Pilih Akun Keringanan Hutang (5-2100) --"
                           />
                         </div>
+
+                        <div className="space-y-0.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-medium text-slate-700">
+                              Hutang Usaha (Potong Hutang dari Retur) :
+                            </label>
+                            <span className="text-[9px] px-1 py-0.2 bg-rose-50 text-rose-700 rounded font-mono">
+                              Debet
+                            </span>
+                          </div>
+                          <SearchableAccountSelect
+                            accounts={detailAccounts}
+                            value={purchPayableAccountId}
+                            onChange={(val) => setPurchPayableAccountId(val)}
+                            placeholder="-- Pilih Akun Hutang Usaha (2-1100) --"
+                          />
+                        </div>
+
+                        <div className="space-y-0.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-medium text-slate-700">
+                              Klaim Retur Pembelian (Retur ke Supplier) :
+                            </label>
+                            <span className="text-[9px] px-1 py-0.2 bg-amber-50 text-amber-700 rounded font-mono">
+                              Kredit
+                            </span>
+                          </div>
+                          <SearchableAccountSelect
+                            accounts={detailAccounts}
+                            value={purchReturnClaimAccountId}
+                            onChange={(val) => setPurchReturnClaimAccountId(val)}
+                            placeholder="-- Pilih Akun Klaim Retur Pembelian --"
+                          />
+                        </div>
                       </div>
 
                       {/* Kolom Penjualan */}
@@ -914,8 +974,49 @@ export default function GeneralSettingsPage() {
                             placeholder="-- Pilih Akun Keringanan Piutang (4-1400) --"
                           />
                         </div>
+
+                        <div className="space-y-0.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-medium text-slate-700">
+                              Kewajiban Retur Penjualan (Retur dari Pelanggan) :
+                            </label>
+                            <span className="text-[9px] px-1 py-0.2 bg-rose-50 text-rose-700 rounded font-mono">
+                              Debet
+                            </span>
+                          </div>
+                          <SearchableAccountSelect
+                            accounts={detailAccounts}
+                            value={salesReturnCreditAccountId}
+                            onChange={(val) => setSalesReturnCreditAccountId(val)}
+                            placeholder="-- Pilih Akun Kewajiban Retur Penjualan --"
+                          />
+                        </div>
+
+                        <div className="space-y-0.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-medium text-slate-700">
+                              Piutang Usaha (Potong Piutang dari Retur) :
+                            </label>
+                            <span className="text-[9px] px-1 py-0.2 bg-amber-50 text-amber-700 rounded font-mono">
+                              Kredit
+                            </span>
+                          </div>
+                          <SearchableAccountSelect
+                            accounts={detailAccounts}
+                            value={salesReceivableAccountId}
+                            onChange={(val) => setSalesReceivableAccountId(val)}
+                            placeholder="-- Pilih Akun Piutang Usaha (1-1210) --"
+                          />
+                        </div>
                       </div>
                     </div>
+
+                    <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                      Akun Klaim Retur Pembelian &amp; Kewajiban Retur Penjualan dipakai saat retur
+                      difinalisasi dan saat retur diselesaikan (potong hutang/piutang). Ubah hanya bila
+                      tidak ada retur yang masih &quot;Menunggu Penyelesaian&quot;, agar saldo akun lama
+                      tidak tertinggal.
+                    </p>
                   </div>
 
                   {/* Left Column */}

@@ -20,6 +20,7 @@ interface CariItemModalProps {
   onSelect: (item: any) => void;
   supplierCode?: string;
   defaultWarehouseId?: string;
+  spType?: string;
 }
 
 export const CariItemModal: React.FC<CariItemModalProps> = ({
@@ -28,6 +29,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
   onSelect,
   supplierCode = "",
   defaultWarehouseId,
+  spType,
 }) => {
   // Filters matching Screenshot 2
   const [keyword, setKeyword] = useState("");
@@ -112,6 +114,9 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
       if (itemChoice === "Dibawah Stok Minimum") params.append("low_stock", "true");
       params.append("sort_by", sortBy);
       params.append("sort_dir", sortDir);
+      if (spType && ["OOT", "PREKURSOR", "NARKOTIKA", "PSIKOTROPIKA"].includes(spType.toUpperCase())) {
+        params.append("drug_classification", spType.toUpperCase());
+      }
 
       const res = await api.get(`/products?${params.toString()}`);
       return res.data?.data || { items: [], total: 0 };
@@ -119,19 +124,61 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
     enabled: isOpen,
   });
 
-  if (!isOpen) return null;
-
-  const items = resultData?.items || [];
+  const items: any[] = resultData?.items || [];
   const total = resultData?.total || 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const handleChoose = (item: any) => {
+    if (!item) return;
     onSelect({
       ...item,
       stock: Number(item.stock ?? item.total_stock ?? 0),
     });
+    setSelectedProduct(null);
     onClose();
   };
+
+  // Keyboard: ↑/↓ pindah baris, Enter = pilih item yang disorot, Esc = tutup
+  useEffect(() => {
+    if (!isOpen || infoModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (tag === "SELECT" || items.length === 0) return;
+        e.preventDefault();
+        const idx = items.findIndex((it) => it.id === selectedProduct?.id);
+        const next =
+          e.key === "ArrowDown"
+            ? Math.min(items.length - 1, idx + 1)
+            : Math.max(0, idx < 0 ? 0 : idx - 1);
+        setSelectedProduct(items[next]);
+        document
+          .querySelector(`[data-cari-item-row="${items[next].id}"]`)
+          ?.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (e.key === "Enter") {
+        if (tag === "SELECT" || tag === "BUTTON" || tag === "TEXTAREA") return;
+        e.preventDefault();
+        if (selectedProduct) {
+          handleChoose(selectedProduct);
+        } else if (items.length > 0) {
+          setSelectedProduct(items[0]);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, infoModalOpen, items, selectedProduct]);
+
+  if (!isOpen) return null;
 
   const handleToggleSort = () => {
     setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -165,8 +212,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
                 autoFocus
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && refetch()}
-                placeholder="Cari kode, barcode, nama..."
+                placeholder="Cari kode, barcode, nama... (Enter = pilih)"
                 className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
               />
             </div>
@@ -232,7 +278,6 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
                 type="text"
                 value={rackFilter}
                 onChange={(e) => setRackFilter(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && refetch()}
                 placeholder="Lokasi Rak..."
                 className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
               />
@@ -408,6 +453,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
                   return (
                     <tr
                       key={it.id}
+                      data-cari-item-row={it.id}
                       onClick={() => setSelectedProduct(it)}
                       onDoubleClick={() => handleChoose(it)}
                       className={`cursor-pointer transition border-b border-slate-100 ${
@@ -416,14 +462,23 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
                           : "hover:bg-slate-50 text-slate-800"
                       }`}
                     >
-                      <td className="py-1.5 px-2 text-center border-r border-slate-200">
-                        <input
-                          type="radio"
-                          name="selected_item_radio"
-                          checked={isSelected}
-                          onChange={() => setSelectedProduct(it)}
-                          className="text-emerald-600 focus:ring-emerald-500 w-3.5 h-3.5"
-                        />
+                      <td
+                        className="py-1.5 px-2 text-center border-r border-slate-200"
+                        title="Klik untuk langsung memilih item ini"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleChoose(it);
+                        }}
+                      >
+                        <span
+                          className={`w-4 h-4 mx-auto rounded border flex items-center justify-center transition ${
+                            isSelected
+                              ? "bg-emerald-600 border-emerald-600 text-white"
+                              : "bg-white border-slate-400 text-transparent hover:border-emerald-500 hover:text-emerald-500"
+                          }`}
+                        >
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </span>
                       </td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 font-mono font-semibold text-slate-900">
                         {it.code}

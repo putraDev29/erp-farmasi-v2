@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -13,7 +15,7 @@ import {
   AlertCircle,
   Package,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { CariSupplierModal } from "@/components/purchasing/CariSupplierModal";
 import { CariItemModal } from "@/components/purchasing/CariItemModal";
 
@@ -583,7 +585,7 @@ export default function PurchaseReturnMode2Page() {
                             >
                               {it.available_batches.map((b: any) => (
                                 <option key={b.id || b.batch_number} value={b.batch_number}>
-                                  {b.batch_number} (ED: {formatDate(b.expired_date)} - S:{b.current_qty})
+                                  {b.batch_number} (ED: {formatDateOnly(b.expired_date)} - S:{b.current_qty})
                                 </option>
                               ))}
                             </select>
@@ -712,6 +714,7 @@ export default function PurchaseReturnMode2Page() {
             </h4>
             {selectedItemRow ? (
               <div className="space-y-1 text-slate-600 text-[10.5px]">
+                <SelectedItemImage productId={selectedItemRow.product_id} alt={selectedItemRow.name} />
                 <div>
                   <span className="text-slate-400 block text-[9.5px]">Nama Obat:</span>
                   <strong className="text-slate-800 text-[11px] block leading-tight">
@@ -731,7 +734,7 @@ export default function PurchaseReturnMode2Page() {
                 <div className="flex justify-between">
                   <span className="text-slate-500">Expired Date:</span>
                   <span className="font-mono text-slate-800">
-                    {formatDate(selectedItemRow.expired_date)}
+                    {formatDateOnly(selectedItemRow.expired_date)}
                   </span>
                 </div>
                 <div className="flex justify-between">

@@ -153,7 +153,22 @@ func GetAccountRealBalance(tx *gorm.DB, accountID uuid.UUID) float64 {
 	return res.Debit - res.Credit
 }
 
-// SyncAllAccountBalances recalculates and updates the cached balance of all accounts in the company
+// DeleteJournalByRef menghapus permanen jurnal (beserta entrinya) berdasarkan ref_type & ref_no.
+// Mengembalikan true bila ada jurnal yang dihapus; pemanggil sebaiknya menjalankan SyncAllAccountBalances.
+func DeleteJournalByRef(tx *gorm.DB, companyID uuid.UUID, refType, refNo string) bool {
+	var journals []models.Journal
+	if err := tx.Where("company_id = ? AND ref_type = ? AND ref_no = ?", companyID, refType, refNo).Find(&journals).Error; err != nil || len(journals) == 0 {
+		return false
+	}
+	for _, j := range journals {
+		tx.Unscoped().Where("journal_id = ?", j.ID).Delete(&models.JournalEntry{})
+		tx.Unscoped().Delete(&j)
+	}
+	return true
+}
+
+// SyncAllAccountBalances recalculates and updates the cached balance of all accounts in the company.
+// Includes both journal entries AND initial_balance_entries so the cached balance stays accurate.
 func SyncAllAccountBalances(tx *gorm.DB, companyID uuid.UUID) error {
 	var accounts []models.Account
 	if err := tx.Where("company_id = ?", companyID).Find(&accounts).Error; err != nil {
@@ -164,10 +179,25 @@ func SyncAllAccountBalances(tx *gorm.DB, companyID uuid.UUID) error {
 			Debit  float64
 			Credit float64
 		}
+		// Sum dari journal entries yang sudah di-post
 		tx.Model(&models.JournalEntry{}).
 			Select("COALESCE(SUM(debit), 0) as debit, COALESCE(SUM(credit), 0) as credit").
-			Where("account_id = ? AND deleted_at IS NULL", acc.ID).
+			Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+			Where("journal_entries.account_id = ? AND journal_entries.deleted_at IS NULL AND journals.status = 'POSTED' AND journals.deleted_at IS NULL", acc.ID).
 			Scan(&res)
+
+		// Tambahkan saldo awal (initial_balance_entries) yang disimpan terpisah
+		var initRes struct {
+			Debit  float64
+			Credit float64
+		}
+		tx.Table("initial_balance_entries").
+			Select("COALESCE(SUM(debit), 0) as debit, COALESCE(SUM(credit), 0) as credit").
+			Where("company_id = ? AND account_id = ? AND type = 'ACCOUNT' AND deleted_at IS NULL", companyID, acc.ID).
+			Scan(&initRes)
+
+		res.Debit += initRes.Debit
+		res.Credit += initRes.Credit
 
 		bal := res.Debit - res.Credit
 		if acc.NormalBalance == "CREDIT" {

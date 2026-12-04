@@ -24,6 +24,75 @@ func NewDocumentHandler() *DocumentHandler {
 	return &DocumentHandler{}
 }
 
+// hasDocumentPermission checks dynamic role_module_permissions for purchase/sales documents
+func hasDocumentPermission(c *gin.Context, entityType string, action string) bool {
+	var moduleName string
+	switch entityType {
+	case "purchase", "purchase_order", "purchase_return":
+		moduleName = "Dokumen Pembelian (PBF & CDOB)"
+	case "sale", "sales_order", "sales_return":
+		moduleName = "Dokumen Penjualan (PBF & CDOB)"
+	default:
+		return true
+	}
+
+	userIDVal, exists := c.Get("user_id")
+	if !exists || userIDVal == nil {
+		return false
+	}
+	userID, ok := userIDVal.(uuid.UUID)
+	if !ok {
+		return false
+	}
+
+	var user models.User
+	if err := database.DB.Preload("Roles").Where("id = ?", userID).First(&user).Error; err != nil {
+		return false
+	}
+	if len(user.Roles) == 0 {
+		return false
+	}
+
+	var roleIDs []uuid.UUID
+	for _, r := range user.Roles {
+		roleIDs = append(roleIDs, r.ID)
+	}
+
+	var perms []models.RoleModulePermission
+	if err := database.DB.Where("role_id IN ? AND module = ?", roleIDs, moduleName).Find(&perms).Error; err != nil {
+		return false
+	}
+	// If no permission row exists yet for this role, ensure defaults are seeded
+	if len(perms) == 0 {
+		for _, r := range user.Roles {
+			EnsureDefaultRolePermissions(r.ID, r.Name)
+		}
+		database.DB.Where("role_id IN ? AND module = ?", roleIDs, moduleName).Find(&perms)
+	}
+
+	for _, p := range perms {
+		switch action {
+		case "view":
+			if p.CanOpen {
+				return true
+			}
+		case "upload":
+			if p.CanCreate {
+				return true
+			}
+		case "edit":
+			if p.CanEdit {
+				return true
+			}
+		case "delete":
+			if p.CanDelete {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // UploadDocument handles single file or multiple file uploads (Bundle / Multi-file)
 func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
@@ -35,6 +104,10 @@ func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 	}
 
 	entityType := c.PostForm("entity_type")
+	if !hasDocumentPermission(c, entityType, "upload") {
+		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk mengunggah dokumen ini", "")
+		return
+	}
 	entityIDStr := c.PostForm("entity_id")
 	docType := c.PostForm("document_type")
 	uploadMode := c.DefaultPostForm("upload_mode", "SINGLE")
@@ -270,6 +343,14 @@ func (h *DocumentHandler) DeleteDocument(c *gin.Context) {
 		utils.SendError(c, http.StatusNotFound, "Dokumen tidak ditemukan", err.Error())
 		return
 	}
+	if !hasDocumentPermission(c, doc.EntityType, "edit") {
+		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk mengubah dokumen ini", "")
+		return
+	}
+	if !hasDocumentPermission(c, doc.EntityType, "delete") {
+		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk menghapus dokumen ini", "")
+		return
+	}
 
 	// Remove physical file
 	physicalPath := filepath.Join(".", filepath.Clean(doc.FilePath))
@@ -310,6 +391,14 @@ func (h *DocumentHandler) UpdateDocument(c *gin.Context) {
 	var doc models.DocumentAttachment
 	if err := database.DB.Where("id = ? AND company_id = ?", docID, companyID).First(&doc).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Dokumen tidak ditemukan", err.Error())
+		return
+	}
+	if !hasDocumentPermission(c, doc.EntityType, "edit") {
+		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk mengubah dokumen ini", "")
+		return
+	}
+	if !hasDocumentPermission(c, doc.EntityType, "delete") {
+		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk menghapus dokumen ini", "")
 		return
 	}
 
@@ -460,6 +549,14 @@ func (h *DocumentHandler) ApproveDocument(c *gin.Context) {
 	var doc models.DocumentAttachment
 	if err := database.DB.Where("id = ? AND company_id = ?", docID, companyID).First(&doc).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Dokumen tidak ditemukan", err.Error())
+		return
+	}
+	if !hasDocumentPermission(c, doc.EntityType, "edit") {
+		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk mengubah dokumen ini", "")
+		return
+	}
+	if !hasDocumentPermission(c, doc.EntityType, "delete") {
+		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk menghapus dokumen ini", "")
 		return
 	}
 

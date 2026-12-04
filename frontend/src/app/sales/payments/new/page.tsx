@@ -17,8 +17,23 @@ import {
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { CariPelangganModal } from "@/components/sales/CariPelangganModal";
-import { SettleSalesReturnModal } from "@/components/sales/SettleSalesReturnModal";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
+import {
+  HoverTextTooltip,
+  useHoverTooltip,
+  EMPTY_RETURN_CHOICE,
+  RETURN_EPS as EPS,
+  sumAllocs,
+  addAlloc,
+  type ReturnAlloc,
+  type ReturnSettleChoice,
+} from "@/components/common/ReturnSettlementTooltip";
+import { ReturnItemsModal } from "@/components/common/ReturnItemsModal";
+import {
+  PaymentSettlementConfirmModal,
+  type ConfirmDebtLine,
+  type ConfirmReturnLine,
+} from "@/components/common/PaymentSettlementConfirmModal";
 
 interface DebtRow {
   id: string;
@@ -49,6 +64,7 @@ const parseRupiahNumber = (str: string): number => {
 
 const EMPTY_ACCOUNTS: any[] = [];
 const EMPTY_BANKS: any[] = [];
+const EMPTY_RETURNS: any[] = [];
 
 export default function NewCustomerPaymentPage() {
   const router = useRouter();
@@ -56,7 +72,11 @@ export default function NewCustomerPaymentPage() {
 
   // Modals
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
-  const [selectedReturnForSettle, setSelectedReturnForSettle] = useState<any>(null);
+
+  // Penyelesaian retur via checklist (retur + piutang), key = return id
+  const [returnSettle, setReturnSettle] = useState<Record<string, ReturnSettleChoice>>({});
+  const hoverTip = useHoverTooltip();
+  const [itemsReturnId, setItemsReturnId] = useState<string | null>(null);
 
   // Header State matching Bayar Hutang Baru Layout
   const [paymentNo, setPaymentNo] = useState("Auto");
@@ -101,18 +121,6 @@ export default function NewCustomerPaymentPage() {
     },
   });
 
-  useEffect(() => {
-    if (cashAccounts.length > 0 && !selectedAccountId) {
-      // Default to BCA account if present, else first cash/bank account
-      const bca = cashAccounts.find(
-        (a: any) =>
-          a.code === "1-1131" ||
-          a.code === "1-1120" ||
-          a.name?.toUpperCase().includes("BCA")
-      );
-      setSelectedAccountId(bca ? bca.id : cashAccounts[0].id);
-    }
-  }, [cashAccounts, selectedAccountId]);
 
   // Fetch Unpaid Invoices when customer changes (Hanya Faktur Penjualan, SO tidak masuk piutang)
   const { data: unpaidItems, isLoading: isLoadingInvoices } = useQuery({
@@ -149,7 +157,7 @@ export default function NewCustomerPaymentPage() {
   });
 
   // Fetch Pending Sales Returns for this customer (status=SELESAI, settlement_status=PENDING)
-  const { data: pendingReturns = [] } = useQuery({
+  const { data: pendingReturns = EMPTY_RETURNS } = useQuery({
     queryKey: ["pending-sales-returns-settlement", selectedCustomer?.id],
     enabled: !!selectedCustomer?.id,
     queryFn: async () => {
@@ -177,6 +185,145 @@ export default function NewCustomerPaymentPage() {
     }
   }, [selectedCustomer?.id, unpaidItems]);
 
+  // ===== Penyelesaian Retur (Potong Piutang / Kas Keluar) via checklist =====
+  const hideTooltip = hoverTip.hide;
+
+  // Reset pilihan retur saat pelanggan berganti
+  useEffect(() => {
+    setReturnSettle({});
+    hideTooltip();
+  }, [selectedCustomer?.id, hideTooltip]);
+
+  /** Sisa nilai retur yang masih bisa dipakai (retur boleh dipakai bertahap di beberapa pembayaran). */
+  const retAmount = (ret: any) =>
+    ret.settle_remaining !== undefined && ret.settle_remaining !== null
+      ? Number(ret.settle_remaining) || 0
+      : Number(ret.total_amount) || 0;
+  /** Nilai retur yang dipakai di pembayaran ini: dipotongkan ke piutang, atau seluruh sisa bila lewat kas. */
+  const retUsed = (ret: any) => {
+    const s = returnSettle[ret.id];
+    if (!s?.checked) return 0;
+    return s.allocs.length > 0 ? sumAllocs(s) : retAmount(ret);
+  };
+
+  // Total potongan retur per faktur (hanya retur yang dicentang & dipasangkan)
+  const returnCutMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    pendingReturns.forEach((ret: any) => {
+      const s = returnSettle[ret.id];
+      if (!s?.checked) return;
+      s.allocs.forEach((a) => {
+        map[a.target_id] = (map[a.target_id] || 0) + a.amount;
+      });
+    });
+    return map;
+  }, [pendingReturns, returnSettle]);
+
+  const getCut = (r: DebtRow) => (r.sale_id ? returnCutMap[String(r.sale_id)] || 0 : 0);
+  const getMaxPay = (r: DebtRow, disc: number = Number(r.discount) || 0) =>
+    Math.max(0, r.remaining_amount - disc - getCut(r));
+  /** Sisa piutang yang masih bisa dipotong retur lain. */
+  const getAvailable = (r: DebtRow) => getMaxPay(r);
+
+  // Saat retur memotong faktur, batasi Pot & Jml Bayar agar tidak melebihi sisa piutang setelah retur
+  useEffect(() => {
+    setRows((prev) => {
+      let changed = false;
+      const next = prev.map((r) => {
+        const cut = r.sale_id ? returnCutMap[String(r.sale_id)] || 0 : 0;
+        const disc = Math.min(Number(r.discount) || 0, Math.max(0, r.remaining_amount - cut));
+        const maxPay = Math.max(0, r.remaining_amount - disc - cut);
+        const pay = Math.min(r.pay_amount, maxPay);
+        if (disc === r.discount && pay === r.pay_amount) return r;
+        changed = true;
+        return {
+          ...r,
+          discount: disc,
+          total: Math.max(0, r.remaining_amount - disc),
+          pay_amount: pay,
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, [returnCutMap]);
+
+  const checkedReturns = pendingReturns.filter((ret: any) => returnSettle[ret.id]?.checked);
+  /** Sisa nilai retur yang belum dipasangkan ke piutang. */
+  const retRemaining = (ret: any) => Math.max(0, retAmount(ret) - sumAllocs(returnSettle[ret.id]));
+  /** Retur dicentang yang nilainya belum terpenuhi seluruhnya oleh piutang. */
+  const unpairedReturns = checkedReturns.filter((ret: any) => retRemaining(ret) > EPS);
+  const checkedDebts = rows.filter((r) => r.is_pay && r.sale_id);
+
+  /** Piutang bisa dicentang bila tidak ada retur yang menunggu, atau masih punya sisa untuk dipotong retur. */
+  const canCheckDebt = (r: DebtRow) =>
+    r.is_pay || unpairedReturns.length === 0 || getAvailable(r) > EPS;
+
+  /** Faktur yang ikut tercentang hanya karena retur (tanpa bayar/pot) dilepas bila returnya dilepas. */
+  const releaseDebtIfEmpty = (debtId: string) => {
+    setRows((prev) =>
+      prev.map((r) =>
+        String(r.sale_id) === debtId && r.is_pay && !(r.pay_amount > 0) && !(Number(r.discount) > 0)
+          ? { ...r, is_pay: false }
+          : r
+      )
+    );
+  };
+
+  /**
+   * Checklist retur: nilai retur dibagi ke piutang yang sudah dicentang (boleh lebih dari satu faktur,
+   * faktur asal retur didahulukan). Bila belum cukup, centang piutang lain untuk melengkapi.
+   * Bila tidak ada piutang dicentang → kas.
+   */
+  const handleToggleReturn = (ret: any) => {
+    const current = returnSettle[ret.id] || EMPTY_RETURN_CHOICE;
+    if (current.checked) {
+      setReturnSettle((prev) => ({ ...prev, [ret.id]: EMPTY_RETURN_CHOICE }));
+      current.allocs.forEach((a) => {
+        const otherCut = (returnCutMap[a.target_id] || 0) - a.amount;
+        if (otherCut <= EPS) releaseDebtIfEmpty(a.target_id);
+      });
+      return;
+    }
+    let need = retAmount(ret);
+    const ordered = [
+      ...checkedDebts.filter((r) => String(r.sale_id) === String(ret.sale_id || "")),
+      ...checkedDebts.filter((r) => String(r.sale_id) !== String(ret.sale_id || "")),
+    ];
+    let allocs: ReturnAlloc[] = [];
+    for (const r of ordered) {
+      if (need <= EPS) break;
+      const take = Math.min(getAvailable(r), need);
+      if (take <= EPS) continue;
+      allocs = addAlloc(allocs, String(r.sale_id), take);
+      need -= take;
+    }
+    setReturnSettle((prev) => ({ ...prev, [ret.id]: { checked: true, allocs } }));
+    // Piutang dibayar dengan retur → bayar kas di faktur itu menjadi 0 (Total Bayar = nilai retur)
+    const targetIds = new Set(allocs.map((a) => a.target_id));
+    if (targetIds.size > 0) {
+      setRows((prev) => prev.map((r) => (targetIds.has(String(r.sale_id)) ? { ...r, pay_amount: 0 } : r)));
+    }
+  };
+
+  const returnSummary = useMemo(() => {
+    let cut = 0;
+    let cash = 0;
+    let count = 0;
+    let pending = 0;
+    pendingReturns.forEach((ret: any) => {
+      const s = returnSettle[ret.id];
+      if (!s?.checked) return;
+      count += 1;
+      const amount = retAmount(ret);
+      if (s.allocs.length > 0) {
+        const allocated = sumAllocs(s);
+        cut += allocated;
+        pending += Math.max(0, amount - allocated);
+      } else cash += amount;
+    });
+    return { cut, cash, count, pending };
+  }, [pendingReturns, returnSettle]);
+
   // Handle Pay All or Pay Row (Fill Full Payment)
   const handleAutoPaySelectedRow = () => {
     setRows((prev) => {
@@ -184,21 +331,23 @@ export default function NewCustomerPaymentPage() {
       const copy = [...prev];
       if (selectedRowIndex !== null && copy[selectedRowIndex]) {
         const target = copy[selectedRowIndex];
-        const maxPay = Math.max(0, target.remaining_amount - target.discount);
+        if (!canCheckDebt(target)) return prev;
+        const maxPay = getMaxPay(target);
         copy[selectedRowIndex] = {
           ...target,
-          is_pay: true,
+          is_pay: maxPay > 0 || getCut(target) > 0,
           pay_amount: maxPay,
-          total: maxPay,
+          total: Math.max(0, target.remaining_amount - target.discount),
         };
       } else {
         return copy.map((r) => {
-          const maxPay = Math.max(0, r.remaining_amount - r.discount);
+          if (!canCheckDebt(r)) return r;
+          const maxPay = getMaxPay(r);
           return {
             ...r,
-            is_pay: true,
+            is_pay: maxPay > 0 || getCut(r) > 0,
             pay_amount: maxPay,
-            total: maxPay,
+            total: Math.max(0, r.remaining_amount - r.discount),
           };
         });
       }
@@ -210,13 +359,14 @@ export default function NewCustomerPaymentPage() {
     setRows((prev) => {
       const copy = [...prev];
       const r = copy[index];
-      const newDisc = Math.max(0, disc);
-      const afterDisc = Math.max(0, r.remaining_amount - newDisc);
-      const newPay = r.is_pay ? afterDisc : Math.min(r.pay_amount, afterDisc);
+      const newDisc = Math.min(Math.max(0, disc), Math.max(0, r.remaining_amount - getCut(r)));
+      const maxPay = getMaxPay(r, newDisc);
+      // Faktur yang dibayar retur tidak diisi otomatis bayar kas
+      const newPay = r.is_pay && getCut(r) === 0 ? maxPay : Math.min(r.pay_amount, maxPay);
       copy[index] = {
         ...r,
         discount: newDisc,
-        total: afterDisc,
+        total: Math.max(0, r.remaining_amount - newDisc),
         pay_amount: newPay,
       };
       return copy;
@@ -224,39 +374,92 @@ export default function NewCustomerPaymentPage() {
   };
 
   const handleRowPayAmountChange = (index: number, amount: number) => {
+    const r = rows[index];
+    if (!r || !canCheckDebt(r)) return;
     setRows((prev) => {
       const copy = [...prev];
-      const r = copy[index];
-      const maxPay = Math.max(0, r.remaining_amount - r.discount);
-      const safeAmount = Math.min(amount, maxPay);
+      const row = copy[index];
+      const safeAmount = Math.min(amount, getMaxPay(row));
       copy[index] = {
-        ...r,
+        ...row,
         pay_amount: safeAmount,
-        is_pay: safeAmount > 0,
+        // Faktur yang dipotong retur tetap tercentang walau Jml Bayar diisi 0
+        is_pay: safeAmount > 0 || getCut(row) > 0,
       };
       return copy;
     });
   };
 
-  const handleToggleRowPay = (index: number) => {
-    setRows((prev) => {
-      const copy = [...prev];
-      const r = copy[index];
-      const maxPay = Math.max(0, r.remaining_amount - r.discount);
-      const willPay = !r.is_pay;
-      copy[index] = {
-        ...r,
-        is_pay: willPay,
-        pay_amount: willPay ? maxPay : 0,
-      };
-      return copy;
+  /**
+   * Lepas potongan retur dari faktur — retur tetap dicentang. Bila tidak tersisa potongan ke piutang
+   * lain, retur beralih ke kas; bila masih ada, retur menunggu piutang lain untuk melengkapi.
+   */
+  const unpairReturnsFromDebt = (debtId: string) => {
+    setReturnSettle((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      Object.keys(next).forEach((k) => {
+        if (next[k].allocs.some((a) => a.target_id === debtId)) {
+          next[k] = { ...next[k], allocs: next[k].allocs.filter((a) => a.target_id !== debtId) };
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
     });
+  };
+
+  /**
+   * Checklist faktur piutang.
+   * - Ada retur dicentang yang belum dipasangkan → retur dipasangkan ke faktur ini (bayar kas 0).
+   * - Tidak ada → bayar penuh sisa piutang seperti biasa.
+   */
+  const handleToggleRowPay = (index: number) => {
+    const r = rows[index];
+    if (!r) return;
+    const debtId = r.sale_id ? String(r.sale_id) : "";
+
+    if (r.is_pay) {
+      setRows((prev) => prev.map((x, i) => (i === index ? { ...x, is_pay: false, pay_amount: 0 } : x)));
+      if (debtId) unpairReturnsFromDebt(debtId);
+      return;
+    }
+    if (!canCheckDebt(r)) return;
+
+    // Sisa nilai retur yang menunggu dipotongkan ke faktur ini (boleh sebagian)
+    const takes: { id: string; amount: number }[] = [];
+    if (debtId) {
+      let available = getAvailable(r);
+      unpairedReturns.forEach((ret: any) => {
+        const take = Math.min(available, retRemaining(ret));
+        if (take > EPS) {
+          available -= take;
+          takes.push({ id: ret.id, amount: take });
+        }
+      });
+    }
+    const pairedIds = takes.map((t) => t.id);
+    if (takes.length > 0) {
+      setReturnSettle((prev) => {
+        const next = { ...prev };
+        takes.forEach((t) => {
+          const cur = next[t.id] || EMPTY_RETURN_CHOICE;
+          next[t.id] = { checked: true, allocs: addAlloc(cur.allocs, debtId, t.amount) };
+        });
+        return next;
+      });
+    }
+    const payAmount = pairedIds.length > 0 ? 0 : getMaxPay(r);
+    setRows((prev) => prev.map((x, i) => (i === index ? { ...x, is_pay: true, pay_amount: payAmount } : x)));
   };
 
   const handleDeleteSelectedRow = () => {
     if (selectedRowIndex === null || !rows[selectedRowIndex]) return;
+    const removedId = rows[selectedRowIndex].sale_id
+      ? String(rows[selectedRowIndex].sale_id)
+      : "";
     setRows((prev) => prev.filter((_, i) => i !== selectedRowIndex));
     setSelectedRowIndex(null);
+    if (removedId) unpairReturnsFromDebt(removedId);
   };
 
   // Totals
@@ -264,9 +467,13 @@ export default function NewCustomerPaymentPage() {
     return rows.reduce((sum, r) => sum + (r.is_pay ? Number(r.discount) || 0 : 0), 0);
   }, [rows]);
 
-  const totalPayment = useMemo(() => {
+  /** Bayar kas ke faktur piutang (dikirim ke endpoint pembayaran). */
+  const totalCashPayment = useMemo(() => {
     return rows.reduce((sum, r) => sum + (r.is_pay ? Number(r.pay_amount) || 0 : 0), 0);
   }, [rows]);
+
+  /** Total Bayar = bayar kas + nilai retur yang dicentang. Retur + piutang dicentang → bayar kas 0, jadi = nilai retur. */
+  const totalPayment = totalCashPayment + returnSummary.cut + returnSummary.cash;
 
   // Reset form (+ Tambah)
   const handleResetForm = () => {
@@ -279,18 +486,112 @@ export default function NewCustomerPaymentPage() {
     setNotes("");
     setRows([]);
     setSelectedRowIndex(null);
+    setReturnSettle({});
+    hoverTip.hide();
   };
+
+  // ===== Konfirmasi sebelum simpan =====
+  const [showConfirm, setShowConfirm] = useState(false);
+
+  const getActiveRows = () =>
+    rows.filter((r) => r.is_pay && (r.pay_amount > 0 || Number(r.discount) > 0));
+  const getReturnsToSettle = () =>
+    pendingReturns.filter((ret: any) => returnSettle[ret.id]?.checked);
+  const accountLabel = (id: string) => {
+    const a = cashAccounts.find((x: any) => String(x.id) === String(id));
+    return a ? `${a.code} - ${a.name}` : "";
+  };
+
+  /** Kembalikan pesan error bila data belum valid, atau null bila siap dikonfirmasi. */
+  const validateBeforeSave = (): string | null => {
+    if (!selectedCustomer?.id) return "Pilih pelanggan terlebih dahulu.";
+    const activeRows = getActiveRows();
+    const returnsToSettle = getReturnsToSettle();
+    if (activeRows.length === 0 && returnsToSettle.length === 0) {
+      return "Centang setidaknya satu faktur piutang atau retur yang akan diproses.";
+    }
+    if (activeRows.length > 0 && !selectedAccountId) {
+      return "Pilih Kode Akun (Kas / Bank) pembayaran terlebih dahulu.";
+    }
+    for (const ret of returnsToSettle) {
+      const s = returnSettle[ret.id];
+      if (s.allocs.length > 0) {
+        for (const a of s.allocs) {
+          const debt = rows.find((r) => String(r.sale_id) === a.target_id);
+          if (!debt) return `Faktur piutang untuk retur ${ret.return_no} tidak ada di daftar.`;
+          if (!debt.is_pay) return `Faktur ${debt.invoice_no} untuk retur ${ret.return_no} belum dicentang.`;
+        }
+        // Retur lebih besar dari piutang yang dipilih → sisanya tetap tersimpan & muncul lagi di pembayaran berikutnya
+      } else if (!selectedAccountId) {
+        return `Retur ${ret.return_no} tidak dipasangkan ke piutang, dananya dikembalikan dari akun kas: pilih Kode Akun (Kas / Bank) di header terlebih dahulu.`;
+      }
+    }
+    for (const r of rows) {
+      const cut = getCut(r);
+      const used = cut + (r.is_pay ? (Number(r.pay_amount) || 0) + (Number(r.discount) || 0) : 0);
+      if (cut > 0 && used > r.remaining_amount + 0.01) {
+        return `Total potongan retur + pembayaran faktur ${r.invoice_no} melebihi sisa piutang (${formatCurrency(r.remaining_amount)}).`;
+      }
+    }
+    return null;
+  };
+
+  const handleRequestSave = () => {
+    const err = validateBeforeSave();
+    if (err) {
+      alert(err);
+      return;
+    }
+    setShowConfirm(true);
+  };
+
+  const confirmDebtLines: ConfirmDebtLine[] = showConfirm
+    ? rows
+        .filter((r) => r.is_pay && (getCut(r) > 0 || r.pay_amount > 0 || Number(r.discount) > 0))
+        .map((r) => ({
+          invoice_no: r.invoice_no,
+          remaining: r.remaining_amount,
+          return_cut: getCut(r),
+          return_nos: pendingReturns
+            .filter((ret: any) => {
+              const s = returnSettle[ret.id];
+              return s?.checked && s.allocs.some((a) => a.target_id === String(r.sale_id));
+            })
+            .map((ret: any) => ret.return_no),
+          discount: Number(r.discount) || 0,
+          pay: Number(r.pay_amount) || 0,
+        }))
+    : [];
+
+  const confirmReturnLines: ConfirmReturnLine[] = showConfirm
+    ? getReturnsToSettle().map((ret: any) => {
+        const s = returnSettle[ret.id];
+        const parts = s.allocs.map((a) => {
+          const debt = rows.find((r) => String(r.sale_id) === a.target_id);
+          const inv = debt?.invoice_no || "-";
+          return s.allocs.length > 1 ? `${inv} (${formatCurrency(a.amount)})` : inv;
+        });
+        return {
+          return_no: ret.return_no,
+          amount: retUsed(ret),
+          remaining_after: Math.max(0, retAmount(ret) - retUsed(ret)),
+          target_invoice_no: parts.length > 0 ? parts.join(", ") : undefined,
+          cash_account_label: parts.length > 0 ? undefined : accountLabel(selectedAccountId),
+        };
+      })
+    : [];
 
   // Mutation to save payment
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (!selectedCustomer?.id) {
-        throw new Error("Pilih pelanggan terlebih dahulu.");
-      }
-      const activeRows = rows.filter((r) => r.is_pay && (r.pay_amount > 0 || Number(r.discount) > 0));
-      if (activeRows.length === 0) {
-        throw new Error("Pilih setidaknya satu faktur piutang yang akan dibayar.");
-      }
+      const validationError = validateBeforeSave();
+      if (validationError) throw new Error(validationError);
+      const activeRows = getActiveRows();
+      const returnsToSettle = getReturnsToSettle();
+      const settled: string[] = returnsToSettle.map((ret: any) => {
+        const sisa = retAmount(ret) - retUsed(ret);
+        return sisa > 0.01 ? `${ret.return_no} (dipakai ${formatCurrency(retUsed(ret))}, sisa ${formatCurrency(sisa)} tetap di list retur)` : ret.return_no;
+      });
 
       const linkedBank = banks.find((b: any) => b.account_id === selectedAccountId);
 
@@ -308,26 +609,50 @@ export default function NewCustomerPaymentPage() {
           amount_paid: r.pay_amount,
           discount: Number(r.discount) || 0,
         })),
+        // Retur diselesaikan dalam transaksi yang sama → tercatat di daftar pembayaran piutang
+        returns: returnsToSettle.map((ret: any) => {
+          const s = returnSettle[ret.id];
+          return s.allocs.length > 0
+            ? {
+                return_id: ret.id,
+                settlement_type: "POTONG_PIUTANG",
+                sale_id: s.allocs[0].target_id,
+                cuts: s.allocs.map((a) => ({ sale_id: a.target_id, amount: a.amount })),
+              }
+            : { return_id: ret.id, settlement_type: "KEMBALI_DANA_KAS" };
+        }),
       };
 
-      return await api.post("/sales/payments", payload);
+      const res = await api.post("/sales/payments", payload);
+      return { ...res, settled };
     },
     onSuccess: (res: any) => {
-      queryClient.invalidateQueries({ queryKey: ["customer-payments"] });
-      queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
-      queryClient.invalidateQueries({ queryKey: ["sales-invoices"] });
-      queryClient.invalidateQueries({ queryKey: ["sales"] });
-      alert(
-        `Pembayaran Piutang berhasil disimpan dengan No: ${
-          res.data?.data?.payment_no || "PI-OK"
-        }`
-      );
+      setShowConfirm(false);
+      invalidatePaymentQueries();
+      const paymentNo = res.data?.data?.payment_no;
+      const parts: string[] = [];
+      if (paymentNo) parts.push(`Pembayaran Piutang berhasil disimpan dengan No: ${paymentNo}`);
+      if (res.settled?.length) parts.push(`Retur diselesaikan: ${res.settled.join(", ")}`);
+      alert(parts.join("\n") || "Berhasil disimpan.");
       router.push("/sales/payments");
     },
     onError: (err: any) => {
+      // Pembayaran & retur disimpan dalam satu transaksi — muat ulang data agar tampilan sinkron
+      setShowConfirm(false);
+      invalidatePaymentQueries();
       alert("Gagal mencatat penerimaan pembayaran: " + (err.response?.data?.message || err.message));
     },
   });
+
+  function invalidatePaymentQueries() {
+    queryClient.invalidateQueries({ queryKey: ["customer-payments"] });
+    queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
+    queryClient.invalidateQueries({ queryKey: ["sales-invoices"] });
+    queryClient.invalidateQueries({ queryKey: ["sales"] });
+    queryClient.invalidateQueries({ queryKey: ["unpaid-sales-items"] });
+    queryClient.invalidateQueries({ queryKey: ["pending-sales-returns-settlement"] });
+    queryClient.invalidateQueries({ queryKey: ["sales-returns"] });
+  }
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs select-none gap-1 overflow-y-auto md:overflow-hidden">
@@ -446,7 +771,7 @@ export default function NewCustomerPaymentPage() {
             accounts={cashAccounts}
             value={selectedAccountId}
             onChange={(val) => setSelectedAccountId(val)}
-            placeholder="-- Pilih / Cari Akun Kas / Bank --"
+            placeholder="-- Pilih / Cari Akun Pembayaran (Kas / Bank) --"
           />
         </div>
       </div>
@@ -488,13 +813,18 @@ export default function NewCustomerPaymentPage() {
                 <>
                 {rows.map((r, idx) => {
                   const isSelected = selectedRowIndex === idx;
+                  const cut = getCut(r);
+                  const effTotal = Math.max(0, r.total - cut);
+                  const blocked = !canCheckDebt(r);
                   return (
                     <tr
                       key={r.id}
                       onClick={() => setSelectedRowIndex(idx)}
+                      onMouseEnter={(e) => (blocked ? hoverTip.show(`debt-${r.id}`, e.currentTarget) : hoverTip.hide())}
+                      onMouseLeave={hoverTip.hide}
                       className={`cursor-pointer transition hover:bg-sky-50/60 ${
                         isSelected ? "bg-sky-100/70 font-semibold text-sky-900" : ""
-                      }`}
+                      } ${blocked ? "opacity-50" : ""}`}
                     >
                       <td className="py-1 px-1.5 text-center text-slate-500 border-r border-slate-200">
                         {idx + 1}
@@ -513,6 +843,14 @@ export default function NewCustomerPaymentPage() {
                       </td>
                       <td className="py-1 px-2 text-right font-mono font-semibold text-rose-700 border-r border-slate-200">
                         {formatCurrency(r.remaining_amount)}
+                        {cut > 0 && (
+                          <div
+                            className="text-[9.5px] font-semibold text-amber-700"
+                            title="Dipotong oleh retur yang dicentang"
+                          >
+                            − Retur {formatCurrency(cut)}
+                          </div>
+                        )}
                       </td>
                       <td className="py-0.5 px-1 text-right border-r border-slate-200">
                         <input
@@ -528,15 +866,16 @@ export default function NewCustomerPaymentPage() {
                         />
                       </td>
                       <td className="py-1 px-2 text-right font-mono font-medium border-r border-slate-200">
-                        {formatCurrency(r.total)}
+                        {formatCurrency(effTotal)}
                       </td>
                       <td className="py-1 px-1.5 text-center border-r border-slate-200">
                         <input
                           type="checkbox"
                           checked={r.is_pay}
+                          disabled={blocked}
                           onChange={() => handleToggleRowPay(idx)}
                           onClick={(e) => e.stopPropagation()}
-                          className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300 cursor-pointer"
+                          className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300 cursor-pointer disabled:cursor-not-allowed"
                         />
                       </td>
                       <td className="py-0.5 px-1 text-right">
@@ -545,23 +884,32 @@ export default function NewCustomerPaymentPage() {
                             type="text"
                             value={r.pay_amount ? formatRupiahNumber(r.pay_amount) : ""}
                             placeholder="0"
+                            disabled={blocked}
                             onChange={(e) =>
                               handleRowPayAmountChange(idx, parseRupiahNumber(e.target.value))
                             }
                             onFocus={(e) => e.target.select()}
                             onClick={(e) => e.stopPropagation()}
-                            className="w-24 h-5 px-1 py-0 border border-slate-300 rounded text-right text-[11px] font-mono font-bold text-emerald-700 bg-white focus:outline-none focus:border-sky-500"
+                            className="w-24 h-5 px-1 py-0 border border-slate-300 rounded text-right text-[11px] font-mono font-bold text-emerald-700 bg-white focus:outline-none focus:border-sky-500 disabled:bg-slate-100"
                           />
-                          {r.pay_amount >= r.total && r.total > 0 ? (
+                          {cut > 0 && effTotal <= 0.01 ? (
+                            <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              Lunas via Retur
+                            </span>
+                          ) : r.pay_amount >= effTotal && effTotal > 0 ? (
                             <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
                               Langsung Lunas
                             </span>
                           ) : r.pay_amount > 0 ? (
                             <span
                               className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-300"
-                              title={`Sisa: ${formatCurrency(r.total - r.pay_amount)}`}
+                              title={`Sisa: ${formatCurrency(effTotal - r.pay_amount)}`}
                             >
-                              Belum Lunas (Sisa: {formatCurrency(r.total - r.pay_amount)})
+                              Belum Lunas (Sisa: {formatCurrency(effTotal - r.pay_amount)})
+                            </span>
+                          ) : cut > 0 ? (
+                            <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                              Dipotong Retur (Sisa: {formatCurrency(effTotal)})
                             </span>
                           ) : (
                             <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] text-slate-400">
@@ -573,12 +921,22 @@ export default function NewCustomerPaymentPage() {
                     </tr>
                   );
                 })}
-                {pendingReturns.map((ret: any, rIdx: number) => (
+                {pendingReturns.map((ret: any, rIdx: number) => {
+                  const s = returnSettle[ret.id] || EMPTY_RETURN_CHOICE;
+                  const targetNos = s.allocs.map(
+                    (a) => rows.find((r) => String(r.sale_id) === a.target_id)?.invoice_no || "-"
+                  );
+                  const shortBy = s.allocs.length > 0 ? retRemaining(ret) : 0;
+                  const cashAcc = cashAccounts.find((a: any) => String(a.id) === String(selectedAccountId));
+                  const blocked = false;
+                  return (
                   <tr
                     key={`ret-${ret.id}`}
-                    onClick={() => setSelectedReturnForSettle(ret)}
-                    className="cursor-pointer transition bg-amber-50/60 hover:bg-amber-100/70"
-                    title="Klik untuk menyelesaikan retur (Potong Piutang atau Pengembalian Dana)"
+                    onClick={() => setItemsReturnId(ret.id)}
+                    title="Klik baris untuk melihat item retur"
+                    className={`cursor-pointer transition ${
+                      s.checked ? "bg-emerald-50/70 hover:bg-emerald-100/60" : "bg-amber-50/60 hover:bg-amber-100/70"
+                    } ${blocked ? "opacity-50" : ""}`}
                   >
                     <td className="py-1 px-1.5 text-center text-slate-500 border-r border-slate-200">
                       {rows.length + rIdx + 1}
@@ -598,20 +956,82 @@ export default function NewCustomerPaymentPage() {
                     <td className="py-1 px-2 text-right font-mono font-semibold text-amber-800 border-r border-slate-200">
                       {formatCurrency(ret.total_amount)}
                     </td>
-                    <td className="py-1 px-2 text-right text-slate-400 border-r border-slate-200">
-                      -
+                    <td
+                      className="py-1 px-2 text-right font-mono text-slate-500 border-r border-slate-200"
+                      title="Nilai retur yang sudah terpakai di pembayaran sebelumnya"
+                    >
+                      {Number(ret.total_amount) - retAmount(ret) > EPS
+                        ? `(${formatCurrency(Number(ret.total_amount) - retAmount(ret))})`
+                        : "-"}
                     </td>
-                    <td className="py-1 px-2 text-right font-mono font-medium text-amber-900 border-r border-slate-200">
-                      {formatCurrency(ret.total_amount)}
+                    <td
+                      className="py-1 px-2 text-right font-mono font-medium text-amber-900 border-r border-slate-200"
+                      title="Sisa nilai retur yang masih dapat dipakai"
+                    >
+                      {formatCurrency(retAmount(ret))}
+                      {ret.settlement_status === "PARTIAL" && (
+                        <div className="text-[9px] font-sans font-semibold text-amber-700">sisa retur</div>
+                      )}
                     </td>
-                    <td className="py-1 px-1.5 text-center border-r border-slate-200" />
+                    <td className="py-1 px-1.5 text-center border-r border-slate-200" onClick={(e) => e.stopPropagation()}>
+                      <label
+                        className={`inline-flex items-center justify-center gap-1 ${
+                          blocked ? "cursor-not-allowed" : "cursor-pointer"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={s.checked}
+                          disabled={blocked}
+                          onChange={() => handleToggleReturn(ret)}
+                          className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                          Retur
+                        </span>
+                      </label>
+                    </td>
                     <td className="py-0.5 px-1 text-right">
-                      <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                        Menunggu Penyelesaian
-                      </span>
+                      <div className="flex items-center justify-end gap-1.5">
+                        {s.checked && (
+                          <span className="w-24 text-right font-mono font-bold text-amber-800">
+                            {formatCurrency(retUsed(ret))}
+                          </span>
+                        )}
+                        {s.checked && targetNos.length > 0 ? (
+                          <>
+                            <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              Potong Piutang <span className="font-mono">{targetNos.join(", ")}</span>
+                            </span>
+                            {shortBy > EPS && (
+                              <div
+                                className="mt-0.5 inline-block px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-50 text-amber-800 border border-amber-300"
+                                title="Sisa nilai retur tetap muncul di list retur untuk pembayaran piutang berikutnya"
+                              >
+                                Sisa retur {formatCurrency(shortBy)} tetap di list
+                              </div>
+                            )}
+                          </>
+                        ) : s.checked ? (
+                          <span
+                            className={`inline-block px-1.5 py-0.2 rounded text-[9.5px] font-bold border ${
+                              cashAcc
+                                ? "bg-sky-50 text-sky-800 border-sky-300"
+                                : "bg-rose-50 text-rose-700 border-rose-300"
+                            }`}
+                          >
+                            {cashAcc ? `Kas Keluar: ${cashAcc.code} - ${cashAcc.name}` : "Kas Keluar: pilih Kode Akun"}
+                          </span>
+                        ) : (
+                          <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                            Menunggu Penyelesaian
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 </>
               )}
             </tbody>
@@ -663,8 +1083,28 @@ export default function NewCustomerPaymentPage() {
             </div>
             <div className="flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
               <AlertCircle className="w-3 h-3 shrink-0" />
-              <span>Maksimal pembayaran 100 baris.</span>
+              <span>
+                Maksimal 100 baris. Bayar piutang dengan retur: centang Retur &amp; faktur piutangnya
+                (sisa piutang ≥ nilai retur). Retur tanpa piutang dikembalikan dari Kode Akun kas di atas.
+              </span>
             </div>
+            {returnSummary.count > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                <span className="font-bold">{returnSummary.count} retur diproses</span>
+                <span>
+                  Potong Piutang: <strong className="font-mono">{formatCurrency(returnSummary.cut)}</strong>
+                </span>
+                <span>
+                  Kas Keluar: <strong className="font-mono">{formatCurrency(returnSummary.cash)}</strong>
+                </span>
+                {returnSummary.pending > 0.01 && (
+                  <span className="text-amber-700" title="Sisa nilai retur tidak hilang: tetap muncul di list retur untuk pembayaran piutang berikutnya">
+                    Sisa Retur (dipakai berikutnya):{" "}
+                    <strong className="font-mono">{formatCurrency(returnSummary.pending)}</strong>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Right: Total Potongan | Total Bayar (pink box) | Lunas checkbox */}
@@ -726,7 +1166,7 @@ export default function NewCustomerPaymentPage() {
           <button
             type="button"
             onClick={() => {
-              if (totalPayment <= 0) {
+              if (totalPayment <= 0 && returnSummary.count === 0) {
                 if (rows.length > 0) {
                   handleAutoPaySelectedRow();
                 } else {
@@ -734,7 +1174,7 @@ export default function NewCustomerPaymentPage() {
                 }
                 return;
               }
-              saveMutation.mutate();
+              handleRequestSave();
             }}
             disabled={saveMutation.isPending}
             className="h-6 px-3 bg-[#009b62] hover:bg-[#008754] text-white font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50"
@@ -774,18 +1214,107 @@ export default function NewCustomerPaymentPage() {
         selectedId={selectedCustomer?.id}
       />
 
-      <SettleSalesReturnModal
-        isOpen={!!selectedReturnForSettle}
-        onClose={() => setSelectedReturnForSettle(null)}
-        salesReturn={selectedReturnForSettle}
-        unpaidInvoices={rows.map((r) => ({
-          id: r.sale_id || r.id,
-          invoice_no: r.invoice_no,
-          date: r.date,
-          due_date: r.due_date,
-          remaining_amount: r.remaining_amount,
-        }))}
-        cashAccounts={cashAccounts}
+      {/* Hover baris retur → modal detail item retur; hover piutang yang tidak bisa dicentang → tooltip */}
+      {(hoverTip.state || itemsReturnId) && (() => {
+        const key = itemsReturnId ? `ret-${itemsReturnId}` : hoverTip.state!.key;
+        const cashLabel = accountLabel(selectedAccountId);
+        let content: React.ReactNode = null;
+
+        if (key.startsWith("ret-")) {
+          const ret = pendingReturns.find((r: any) => `ret-${r.id}` === key);
+          if (!ret) return null;
+          const s = returnSettle[ret.id] || EMPTY_RETURN_CHOICE;
+          const eligible = rows.filter((r) => r.sale_id && !r.is_pay && getAvailable(r) > EPS);
+          const short = s.allocs.length > 0 ? retRemaining(ret) : 0;
+          const footer = (
+            <>
+              {s.checked && s.allocs.length > 0 ? (
+                <>
+                  {s.allocs.map((a) => {
+                    const target = rows.find((r) => String(r.sale_id) === a.target_id);
+                    if (!target) return null;
+                    return (
+                      <div key={a.target_id}>
+                        Memotong piutang <b>{target.invoice_no}</b> sebesar {formatCurrency(a.amount)}: sisa{" "}
+                        {formatCurrency(target.remaining_amount)} →{" "}
+                        <b>{formatCurrency(Math.max(0, target.remaining_amount - getCut(target)))}</b>.
+                      </div>
+                    );
+                  })}
+                  {short > EPS && (
+                    <div className="text-amber-300">
+                      Sisa nilai retur {formatCurrency(short)} tidak hilang: tetap muncul di list retur untuk pembayaran berikutnya (atau centang piutang lain sekarang).
+                    </div>
+                  )}
+                </>
+              ) : s.checked ? (
+                <>
+                  <div>
+                    Tidak dipasangkan ke piutang — dana retur dikembalikan dari akun kas{" "}
+                    <b>{cashLabel || "(pilih Kode Akun di header)"}</b>.
+                  </div>
+                  {eligible.length > 0 && (
+                    <div className="text-slate-300">
+                      Centang satu atau beberapa piutang untuk memotong piutang dengan retur ini.
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div>Centang Retur, lalu centang piutang yang akan dibayar dengan retur ini.</div>
+                  {eligible.length > 0 ? (
+                    <div className="text-slate-300">
+                      Piutang yang bisa dipotong:{" "}
+                      {eligible
+                        .slice(0, 5)
+                        .map((r) => `${r.invoice_no} (sisa ${formatCurrency(getAvailable(r))})`)
+                        .join(", ")}
+                      {eligible.length > 5 ? `, +${eligible.length - 5} lainnya` : ""}
+                    </div>
+                  ) : (
+                    <div className="text-slate-300">Tidak ada piutang yang bisa dipotong.</div>
+                  )}
+                  <div className="text-slate-300">
+                    Bila piutang yang dipilih lebih kecil dari nilai retur, sisa retur tetap muncul di list retur untuk pembayaran berikutnya.
+                  </div>
+                  <div className="text-slate-300">
+                    Jika tidak memilih piutang, dana retur dikembalikan dari akun kas{" "}
+                    {cashLabel ? <b className="text-white">{cashLabel}</b> : "(Kode Akun di header)"}.
+                  </div>
+                </>
+              )}
+            </>
+          );
+          return (
+            <ReturnItemsModal isOpen mode="sales" onClose={() => setItemsReturnId(null)}
+              ret={ret}
+              partyLabel={ret.customer?.name || selectedCustomer?.name}
+              sourceInvoiceNo={ret.sale?.invoice_no}
+              footer={footer}
+            />
+          );
+        } else if (key.startsWith("debt-")) {
+          const r = rows.find((x) => `debt-${x.id}` === key);
+          if (!r) return null;
+          content = (
+            <div>
+              Piutang <b>{r.invoice_no}</b> tidak bisa dicentang: sisa piutangnya sudah habis untuk dipotong retur.
+            </div>
+          );
+        }
+        return content ? <HoverTextTooltip anchor={hoverTip.state!.anchor}>{content}</HoverTextTooltip> : null;
+      })()}
+
+      <PaymentSettlementConfirmModal
+        isOpen={showConfirm}
+        mode="PIUTANG"
+        partyName={selectedCustomer ? `Pelanggan: ${selectedCustomer.code} - ${selectedCustomer.name}` : undefined}
+        debtLines={confirmDebtLines}
+        returnLines={confirmReturnLines}
+        payAccountLabel={accountLabel(selectedAccountId)}
+        isPending={saveMutation.isPending}
+        onCancel={() => setShowConfirm(false)}
+        onConfirm={() => saveMutation.mutate()}
       />
     </div>
   );

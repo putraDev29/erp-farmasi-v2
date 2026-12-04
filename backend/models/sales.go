@@ -240,6 +240,13 @@ type SalesReturn struct {
 	DebtDeductionAmount float64    `gorm:"type:numeric(15,2);default:0" json:"debt_deduction_amount"` // Potong Piutang
 	CreditBalanceAmount float64    `gorm:"type:numeric(15,2);default:0" json:"credit_balance_amount"` // Kredit / Deposit Pelanggan
 	RefundAmount        float64    `gorm:"type:numeric(15,2);default:0" json:"refund_amount"`         // Kas Refund
+	CustomerPaymentID   *uuid.UUID `gorm:"type:uuid;index" json:"customer_payment_id"`                // Transaksi Bayar Piutang yang menyelesaikan retur ini
+	// Sisa nilai retur yang belum dipakai potong piutang / kas (dihitung, tidak disimpan)
+	SettleRemaining float64 `gorm:"-" json:"settle_remaining"`
+	// Nilai retur yang dipakai pada satu transaksi Bayar Piutang (hanya di detail pembayaran)
+	AmountInPayment float64 `gorm:"-" json:"amount_in_payment,omitempty"`
+	// Nilai yang diselesaikan pada pemanggilan settle terakhir (internal)
+	SettledNow float64 `gorm:"-" json:"-"`
 	IsJournalCreated    bool       `gorm:"default:false" json:"is_journal_created"`
 	FinalizedAt         *time.Time `json:"finalized_at"`
 	FinalizedBy         *uuid.UUID `gorm:"type:uuid" json:"finalized_by"`
@@ -254,6 +261,12 @@ type SalesReturn struct {
 	AdminApprover     *User                  `gorm:"foreignKey:AdminApprovedBy" json:"admin_approver,omitempty"`
 	Finalizer         *User                  `gorm:"foreignKey:FinalizedBy" json:"finalizer,omitempty"`
 	StatusLogs        []SalesReturnStatusLog `gorm:"foreignKey:SalesReturnID" json:"status_logs,omitempty"`
+
+	// Rincian faktur piutang yang dipotong retur ini & transaksi Bayar Piutang-nya (hanya untuk tampilan detail)
+	DebtCuts        []SalesReturnDebtCut `gorm:"foreignKey:SalesReturnID" json:"debt_cuts,omitempty"`
+	CustomerPayment *CustomerPayment     `gorm:"foreignKey:CustomerPaymentID" json:"customer_payment,omitempty"`
+	CashAccount     *Account             `gorm:"foreignKey:CashAccountID" json:"cash_account,omitempty"`
+	SettledSale     *Sale                `gorm:"-" json:"settled_sale,omitempty"` // diisi manual di detail retur
 }
 
 type SalesReturnItem struct {
@@ -278,6 +291,22 @@ type SalesReturnItem struct {
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
+
+	SourceInvoice *ReturnSourceInvoice `gorm:"-" json:"source_invoice,omitempty"`
+}
+
+// SalesReturnDebtCut mencatat bagian nilai retur penjualan yang memotong satu faktur piutang.
+// Satu retur (POTONG_PIUTANG) bisa dibagi ke beberapa faktur.
+type SalesReturnDebtCut struct {
+	BaseModel
+	CompanyID         uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
+	SalesReturnID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"sales_return_id"`
+	SaleID            uuid.UUID  `gorm:"type:uuid;not null;index" json:"sale_id"`
+	Amount            float64    `gorm:"type:numeric(15,2);default:0" json:"amount"`
+	CustomerPaymentID *uuid.UUID `gorm:"type:uuid;index" json:"customer_payment_id"`
+
+	Sale *Sale `gorm:"foreignKey:SaleID" json:"sale,omitempty"`
+	PaymentNo string `gorm:"-" json:"payment_no,omitempty"` // diisi di detail retur
 }
 
 type SalesReturnStatusLog struct {
@@ -307,10 +336,12 @@ type CustomerPayment struct {
 	ClearedDate    *time.Time              `json:"cleared_date"`
 	TotalAmount    float64                 `gorm:"type:numeric(15,2);not null" json:"total_amount"`
 	TotalDiscount  float64                 `gorm:"type:numeric(15,2);default:0" json:"total_discount"`
+	TotalReturn    float64                 `gorm:"type:numeric(15,2);default:0" json:"total_return"` // Nilai retur yang ikut diselesaikan (potong piutang / kas keluar)
 	Notes          string                  `gorm:"type:text" json:"notes"`
 	CreatedBy      uuid.UUID               `gorm:"type:uuid;not null" json:"created_by"`
 	UpdatedBy      *uuid.UUID              `gorm:"type:uuid" json:"updated_by"`
 	Details        []CustomerPaymentDetail `gorm:"foreignKey:CustomerPaymentID" json:"details,omitempty"`
+	Returns        []SalesReturn           `gorm:"foreignKey:CustomerPaymentID" json:"returns,omitempty"`
 
 	Customer *Customer `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
 	Bank     *Bank     `gorm:"foreignKey:BankID" json:"bank,omitempty"`
@@ -325,6 +356,7 @@ type CustomerPaymentDetail struct {
 	SalesOrderID      *uuid.UUID  `gorm:"type:uuid;index" json:"sales_order_id"`
 	AmountPaid        float64     `gorm:"type:numeric(15,2);not null" json:"amount_paid"`
 	Discount          float64     `gorm:"type:numeric(15,2);default:0" json:"discount"`
+	ReturnAmount      float64     `gorm:"type:numeric(15,2);default:0" json:"return_amount"` // Potongan retur pada faktur ini
 
 	Sale       *Sale       `gorm:"foreignKey:SaleID" json:"sale,omitempty"`
 	SalesOrder *SalesOrder `gorm:"foreignKey:SalesOrderID" json:"sales_order,omitempty"`

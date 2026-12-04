@@ -282,6 +282,15 @@ func SeedKetokoAccountingMaster(db *gorm.DB, companyID, branchID, userID uuid.UU
 		{"1152/KASTR/UTAMA/1126", "SETORAN CASH SHIFT PAGI-SORE MAYA", tBase.Add(-137 * time.Hour), "1-1110", "1-1121", 5941200.00},
 	}
 
+	// Akun pendapatan penjualan (4-1000) tidak ada di coaList, jadi pastikan akunnya ada
+	// sebelum dipakai sebagai lawan kredit jurnal penerimaan kas/QRIS di bawah.
+	salesIncomeCode := services.ResolveSettingAccountCode(db, companyID, "sales_income", "4-1000", "Pendapatan Penjualan Obat", "REVENUE", "SALES", "CREDIT")
+	var salesIncomeAcc models.Account
+	if err := db.Where("company_id = ? AND code = ?", companyID, salesIncomeCode).First(&salesIncomeAcc).Error; err == nil {
+		accMap["4-1000"] = salesIncomeAcc.ID
+	}
+	repairOneSidedCashSalesJournals(db, companyID, accMap["4-1000"])
+
 	for _, tr := range transferData {
 		srcID := accMap[tr.FromCode]
 		tgtID := accMap[tr.ToCode]
@@ -610,4 +619,48 @@ func SeedKetokoAccountingMaster(db *gorm.DB, companyID, branchID, userID uuid.UU
 	_ = services.SyncAllAccountBalances(db, companyID)
 
 	log.Println("[Seed] Ketoko Chart of Accounts and real linked transactions successfully synced!")
+}
+
+// repairOneSidedCashSalesJournals melengkapi jurnal penerimaan kas/QRIS kasir (CASH_SALES)
+// yang hanya punya baris debit karena akun pendapatan belum ada saat seed pertama dijalankan.
+// Jurnal yang tidak seimbang membuat Neraca (Aktiva vs Pasiva) selisih.
+func repairOneSidedCashSalesJournals(db *gorm.DB, companyID, revenueAccID uuid.UUID) {
+	if revenueAccID == uuid.Nil {
+		return
+	}
+	type broken struct {
+		ID          uuid.UUID
+		TotalDebit  float64
+		TotalCredit float64
+	}
+	var rows []broken
+	db.Raw(`SELECT j.id, COALESCE(SUM(je.debit),0) AS total_debit, COALESCE(SUM(je.credit),0) AS total_credit
+		FROM journals j
+		JOIN journal_entries je ON je.journal_id = j.id AND je.deleted_at IS NULL
+		WHERE j.company_id = ? AND j.ref_type = 'CASH_SALES' AND j.deleted_at IS NULL
+		GROUP BY j.id
+		HAVING ABS(COALESCE(SUM(je.debit),0) - COALESCE(SUM(je.credit),0)) > 0.005`, companyID).Scan(&rows)
+
+	for _, r := range rows {
+		diff := r.TotalDebit - r.TotalCredit
+		entry := models.JournalEntry{
+			JournalID:   r.ID,
+			AccountID:   revenueAccID,
+			Description: "Pendapatan Penjualan Kasir",
+		}
+		if diff > 0 {
+			entry.Credit = diff
+		} else {
+			entry.Debit = -diff
+		}
+		if err := db.Create(&entry).Error; err == nil {
+			db.Model(&models.Journal{}).Where("id = ?", r.ID).Updates(map[string]interface{}{
+				"total_debit":  r.TotalDebit + entry.Debit,
+				"total_credit": r.TotalCredit + entry.Credit,
+			})
+		}
+	}
+	if len(rows) > 0 {
+		log.Printf("[Seed] %d jurnal CASH_SALES satu sisi diperbaiki (ditambah lawan akun pendapatan)", len(rows))
+	}
 }

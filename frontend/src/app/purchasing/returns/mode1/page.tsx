@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -16,7 +18,7 @@ import {
   AlertTriangle,
   RotateCcw,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { CariSupplierModal } from "@/components/purchasing/CariSupplierModal";
 import { CariItemModalMode1 } from "@/components/purchasing/CariItemModalMode1";
 
@@ -548,7 +550,7 @@ export default function PurchaseReturnMode1Page() {
                         </td>
                         <td className="py-1 px-2 font-mono text-[10.5px] border-r border-slate-100">
                           <div>Batch: <strong className="text-slate-700">{it.batch_number || "-"}</strong></div>
-                          <div className="text-slate-500">ED: {formatDate(it.expired_date)}</div>
+                          <div className="text-slate-500">ED: {formatDateOnly(it.expired_date)}</div>
                         </td>
                         <td className="py-0.5 px-1 text-center border-r border-slate-100">
                           <select
@@ -644,6 +646,7 @@ export default function PurchaseReturnMode1Page() {
             </h4>
             {selectedItemRow ? (
               <div className="space-y-1 text-slate-600 text-[10.5px]">
+                <SelectedItemImage productId={selectedItemRow.product_id} alt={selectedItemRow.name} />
                 <div>
                   <span className="text-slate-400 block text-[9.5px]">Nama Obat:</span>
                   <strong className="text-slate-800 text-[11px] block leading-tight">
@@ -660,7 +663,7 @@ export default function PurchaseReturnMode1Page() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Expired Date:</span>
-                  <span className="font-mono text-slate-800">{formatDate(selectedItemRow.expired_date)}</span>
+                  <span className="font-mono text-slate-800">{formatDateOnly(selectedItemRow.expired_date)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Sisa Bisa Retur:</span>

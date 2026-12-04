@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
@@ -23,7 +23,7 @@ import {
   Clock,
   ShieldAlert,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { sortTableData } from "@/components/common/TableSortSelect";
 import { AlurVerifikasiReturModal } from "@/components/purchasing/AlurVerifikasiReturModal";
 
@@ -46,7 +46,6 @@ export default function PurchaseReturnsPage() {
   // Modals state
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [printModalOpen, setPrintModalOpen] = useState(false);
-  const [modeSelectOpen, setModeSelectOpen] = useState(false);
   const [workflowModalOpen, setWorkflowModalOpen] = useState(false);
   const [activeWorkflowReturnId, setActiveWorkflowReturnId] = useState<string | null>(null);
 
@@ -192,18 +191,11 @@ export default function PurchaseReturnsPage() {
 
         <div className="flex items-center gap-1.5">
           <Link
-            href="/purchasing/returns/mode1"
+            href="/purchasing/returns/new"
             className="h-6 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded text-xs font-semibold shadow-2xs flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Retur Baru Mode 1</span>
-          </Link>
-          <Link
-            href="/purchasing/returns/mode2"
-            className="h-6 px-3 bg-slate-700 hover:bg-slate-800 text-white rounded text-xs font-semibold shadow-2xs flex items-center gap-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Retur Baru Mode 2</span>
+            <span>Retur Baru</span>
           </Link>
         </div>
       </div>
@@ -328,37 +320,14 @@ export default function PurchaseReturnsPage() {
             </button>
           </div>
 
-          {/* New Return Dropdown Trigger */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setModeSelectOpen(!modeSelectOpen)}
-              className="h-6 px-3 bg-[#009b62] hover:bg-[#008754] text-white font-semibold rounded text-xs inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
-              <span>Tambah Retur</span>
-            </button>
-            {modeSelectOpen && (
-              <div className="absolute left-0 mt-1 w-48 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-30 text-xs animate-in fade-in">
-                <Link
-                  href="/purchasing/returns/mode1"
-                  className="block px-3 py-1.5 hover:bg-rose-50 text-slate-800 font-medium"
-                  onClick={() => setModeSelectOpen(false)}
-                >
-                  <strong className="block text-rose-700 text-xs">Retur Baru Mode 1</strong>
-                  <span className="text-[10px] text-slate-500">Berdasarkan Faktur Asal</span>
-                </Link>
-                <Link
-                  href="/purchasing/returns/mode2"
-                  className="block px-3 py-1.5 hover:bg-rose-50 text-slate-800 font-medium border-t border-slate-100"
-                  onClick={() => setModeSelectOpen(false)}
-                >
-                  <strong className="block text-slate-800 text-xs">Retur Baru Mode 2</strong>
-                  <span className="text-[10px] text-slate-500">Input Item Langsung</span>
-                </Link>
-              </div>
-            )}
-          </div>
+          {/* New Return Button */}
+          <Link
+            href="/purchasing/returns/new"
+            className="h-6 px-3 bg-[#009b62] hover:bg-[#008754] text-white font-semibold rounded text-xs inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+            <span>Tambah Retur</span>
+          </Link>
 
           {/* Action Button: Alur Verifikasi Retur */}
           <button
@@ -483,7 +452,15 @@ export default function PurchaseReturnsPage() {
                       </div>
                     </td>
                     <td className="py-0.5 px-2 font-mono font-medium text-slate-800 border-r border-slate-100">
-                      {r.return_no}
+                      <Link
+                        href={`/purchasing/returns/${r.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        className="text-emerald-700 hover:text-emerald-900 hover:underline font-semibold"
+                        title="Buka detail retur"
+                      >
+                        {r.return_no}
+                      </Link>
                     </td>
                     <td className="py-0.5 px-2 text-slate-600 border-r border-slate-100">
                       {formatDate(r.date)}
@@ -685,7 +662,7 @@ export default function PurchaseReturnsPage() {
                       </td>
                       <td className="border border-slate-300 p-1.5 text-center font-mono">
                         <div>{it.batch_number || "-"}</div>
-                        <div className="text-slate-500">{formatDate(it.expired_date)}</div>
+                        <div className="text-slate-500">{formatDateOnly(it.expired_date)}</div>
                       </td>
                       <td className="border border-slate-300 p-1.5 text-center">
                         <span className="px-1 py-0.2 bg-slate-100 rounded text-[9.5px]">

@@ -19,8 +19,15 @@ export default function SalesTaxExportPage() {
   // Filters matching Ketoko Spec (Image 3)
   const [xmlFormat, setXmlFormat] = useState("FAKTUR_PAJAK_KELUARAN");
   const [taxOnly, setTaxOnly] = useState(false);
-  const [startDate, setStartDate] = useState("01/11/2026 00:00:00");
-  const [endDate, setEndDate] = useState("30/11/2026 23:59:59");
+  const [startDate, setStartDate] = useState(() => {
+    const n = new Date();
+    return `01/${String(n.getMonth()+1).padStart(2,'0')}/${n.getFullYear()} 00:00:00`;
+  });
+  const [endDate, setEndDate] = useState(() => {
+    const n = new Date();
+    const last = new Date(n.getFullYear(), n.getMonth()+1, 0).getDate();
+    return `${last}/${String(n.getMonth()+1).padStart(2,'0')}/${n.getFullYear()} 23:59:59`;
+  });
   const [selectedWarehouse, setSelectedWarehouse] = useState("all");
   const [selectedUser, setSelectedUser] = useState("");
   const [txFrom, setTxFrom] = useState("");
@@ -42,8 +49,8 @@ export default function SalesTaxExportPage() {
     ],
     queryFn: async () => {
       const params = new URLSearchParams();
-      if (startDate) params.append("start_date", "2026-11-01");
-      if (endDate) params.append("end_date", "2026-11-30");
+      if (startDate) params.append("start_date", startDate.split(" ")[0].split("/").reverse().join("-"));
+      if (endDate) params.append("end_date", endDate.split(" ")[0].split("/").reverse().join("-"));
 
       const res = await api.get(`/sales?${params.toString()}`);
       return res.data?.data || [];
@@ -252,7 +259,7 @@ export default function SalesTaxExportPage() {
               onChange={(e) => setSelectedWarehouse(e.target.value)}
               className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white"
             >
-              <option value="all">UTAMA - APOTEK BERKAT</option>
+              <option value="all">Semua Gudang</option>
               {warehouses.map((w: any) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
