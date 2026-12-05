@@ -48,7 +48,8 @@ export default function SalesTaxExportPage() {
       taxOnly,
     ],
     queryFn: async () => {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ exclude_cancelled: "true" });
+      if (selectedWarehouse && selectedWarehouse !== "all") params.append("warehouse_id", selectedWarehouse);
       if (startDate) params.append("start_date", startDate.split(" ")[0].split("/").reverse().join("-"));
       if (endDate) params.append("end_date", endDate.split(" ")[0].split("/").reverse().join("-"));
 

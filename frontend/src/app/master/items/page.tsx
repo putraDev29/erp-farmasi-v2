@@ -1,5 +1,6 @@
 "use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState, useEffect } from "react";
 import { BarcodeImage } from "@/components/common/BarcodeImage";
 import Link from "next/link";
@@ -21,7 +22,6 @@ import {
   Layers,
   HelpCircle,
   ExternalLink,
-  ShoppingBag,
   RotateCcw,
   TrendingUp,
   Zap,
@@ -35,20 +35,20 @@ export default function ItemListPage() {
   const queryClient = useQueryClient();
 
   // --- FILTERS STATE (Matching Screenshot Row 1 & Row 2) ---
-  const [keyword, setKeyword] = useState("");
-  const [warehouseID, setWarehouseID] = useState("");
-  const [itemType, setItemType] = useState("Semua");
-  const [categoryID, setCategoryID] = useState("Semua");
-  const [brandID, setBrandID] = useState("Semua");
-  const [rack, setRack] = useState("");
-  const [stockOption, setStockOption] = useState("Semua Data");
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [discontinued, setDiscontinued] = useState(false);
+  const [keyword, setKeyword] = usePersistedState("master/items:keyword", "");
+  const [warehouseID, setWarehouseID] = usePersistedState("master/items:warehouseID", "");
+  const [itemType, setItemType] = usePersistedState("master/items:itemType", "Semua");
+  const [categoryID, setCategoryID] = usePersistedState("master/items:categoryID", "Semua");
+  const [brandID, setBrandID] = usePersistedState("master/items:brandID", "Semua");
+  const [rack, setRack] = usePersistedState("master/items:rack", "");
+  const [stockOption, setStockOption] = usePersistedState("master/items:stockOption", "Semua Data");
+  const [sortOption, setSortOption] = usePersistedState<string>("master/items:sortOption", "created_at_desc");
+  const [sortBy, setSortBy] = usePersistedState("master/items:sortBy", "created_at");
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("master/items:sortDir", "desc");
+  const [discontinued, setDiscontinued] = usePersistedState("master/items:discontinued", false);
 
   // Active query parameters applied on "Cari" click
-  const [appliedFilters, setAppliedFilters] = useState({
+  const [appliedFilters, setAppliedFilters] = usePersistedState("master/items:appliedFilters", {
     keyword: "",
     warehouseID: "",
     itemType: "Semua",
@@ -77,16 +77,15 @@ export default function ItemListPage() {
   };
 
   // Pagination state
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [jumpPageInput, setJumpPageInput] = useState("1");
+  const [page, setPage] = usePersistedState("master/items:page", 1);
+  const [pageSize, setPageSize] = usePersistedState("master/items:pageSize", 25);
+  const [jumpPageInput, setJumpPageInput] = usePersistedState("master/items:jumpPageInput", "1");
 
   // Selection state
   const [selectedItemID, setSelectedItemID] = useState<string | null>(null);
 
   // Modal states for extra toolbar buttons
   const [showUnitCheckModal, setShowUnitCheckModal] = useState(false);
-  const [showMarketplaceModal, setShowMarketplaceModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showApplyMarginModal, setShowApplyMarginModal] = useState(false);
   const [marginProfitInput, setMarginProfitInput] = useState("");
@@ -267,6 +266,10 @@ export default function ItemListPage() {
       queryClient.invalidateQueries({ queryKey: ["settings-general"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["products-list"] });
+    },
+    onError: (err: any) => {
+      setShowDeleteConfirm(false);
+      alert("Gagal menghapus item: " + (err.response?.data?.message || err.message));
     },
   });
 
@@ -593,14 +596,6 @@ export default function ItemListPage() {
                 >
                   <TrendingUp className="w-3.5 h-3.5" />
                   <span>Update Margin Obat</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowMarketplaceModal(true)}
-                  className="h-6 px-3 bg-white hover:bg-slate-50 border border-slate-300 rounded text-slate-700 text-xs font-semibold transition shadow-2xs flex items-center gap-1"
-                >
-                  <span>Tambah Data Marketplace</span>
                 </button>
               </>
             }
@@ -978,67 +973,6 @@ export default function ItemListPage() {
               >
                 <Zap className="w-3.5 h-3.5" />
                 <span>{isApplyingMargin ? "Memproses..." : "Terapkan Sekarang"}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================================
-          MODAL: TAMBAH DATA MARKETPLACE
-         ========================================================================= */}
-      {showMarketplaceModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-lg w-full p-4 space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <div className="flex items-center gap-2 text-slate-800 font-semibold text-sm">
-                <ShoppingBag className="w-4 h-4 text-sky-600" />
-                <span>Integrasi & Tambah Data Marketplace</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowMarketplaceModal(false)}
-                className="text-slate-400 hover:text-slate-700 font-bold"
-              >
-                ×
-              </button>
-            </div>
-            <div className="space-y-2 text-xs text-slate-700">
-              <p>
-                Hubungkan item {selectedItem ? `"${selectedItem.name}"` : "terpilih"} ke channel penjualan marketplace online:
-              </p>
-              <div className="border border-slate-200 rounded p-2.5 space-y-2 bg-slate-50">
-                <label className="flex items-center justify-between">
-                  <span className="font-medium">Tokopedia Seller API</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800">Aktif</span>
-                </label>
-                <label className="flex items-center justify-between">
-                  <span className="font-medium">Shopee Open Platform</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800">Aktif</span>
-                </label>
-                <label className="flex items-center justify-between">
-                  <span className="font-medium">TikTok Shop Seller</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800">Aktif</span>
-                </label>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowMarketplaceModal(false)}
-                className="px-3 py-1.5 border border-slate-300 rounded text-slate-700 hover:bg-slate-50 transition text-xs font-medium"
-              >
-                Tutup
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  alert("Pengaturan sinkronisasi marketplace tersimpan.");
-                  setShowMarketplaceModal(false);
-                }}
-                className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded text-xs font-medium transition"
-              >
-                Sinkronkan Sekarang
               </button>
             </div>
           </div>

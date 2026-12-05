@@ -1,5 +1,6 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
 import React, { useState, useEffect } from "react";
 import { BarcodeImage } from "@/components/common/BarcodeImage";
 import { useRouter } from "next/navigation";
@@ -11,23 +12,12 @@ import {
   Copy,
   Plus,
   Trash2,
-  Bold,
-  Italic,
-  Underline,
-  Strikethrough,
-  AlignLeft,
-  AlignCenter,
-  AlignRight,
-  AlignJustify,
-  List,
-  ListOrdered,
-  Link as LinkIcon,
-  RotateCcw,
-  RotateCw,
   Upload,
   Check,
   AlertCircle,
+  ChevronLeft,
 } from "lucide-react";
+import { PlainTextToolbar } from "./PlainTextToolbar";
 import { api } from "@/lib/api";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { CurrencyInput } from "@/components/common/CurrencyInput";
@@ -112,6 +102,7 @@ interface ItemFormProps {
 
 export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false }) => {
   const router = useRouter();
+  const goBack = useGoBack("/master/items");
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<string>("data-umum");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -188,6 +179,8 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
   const [shareWarehouseID, setShareWarehouseID] = useState<string>("");
   const [subDescription, setSubDescription] = useState<string>("");
   const [longDescription, setLongDescription] = useState<string>("");
+  const subDescriptionRef = React.useRef<HTMLTextAreaElement>(null);
+  const longDescriptionRef = React.useRef<HTMLTextAreaElement>(null);
 
   // TAB 8: SYNCHRONIZE MARKETPLACE
   const [syncMarketplace, setSyncMarketplace] = useState<boolean>(false);
@@ -897,6 +890,15 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
 
       {/* Tabs Header */}
       <div className="shrink-0 flex items-center border-b border-slate-200 overflow-x-auto scrollbar-none bg-slate-50/50">
+        <button
+          type="button"
+          onClick={goBack}
+          className="shrink-0 flex items-center gap-1 px-2.5 py-2.5 border-r border-slate-200 text-slate-600 hover:bg-slate-100 transition font-semibold whitespace-nowrap"
+          title="Kembali ke Daftar Item"
+        >
+          <ChevronLeft className="w-4 h-4" />
+          <span>{isEdit ? "Ubah Item" : "Item Baru"}</span>
+        </button>
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -2186,25 +2188,9 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
             <div>
               <label className="block text-slate-700 font-medium mb-1">Sub Keterangan :</label>
               <div className="border border-slate-300 rounded overflow-hidden max-w-3xl bg-white">
-                <div className="flex items-center flex-wrap gap-1 p-1 bg-slate-100 border-b border-slate-300 text-slate-600">
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Undo"><RotateCcw className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Redo"><RotateCw className="w-3.5 h-3.5" /></button>
-                  <span className="w-[1px] h-4 bg-slate-300 mx-0.5"></span>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded font-bold" title="Bold"><Bold className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded italic" title="Italic"><Italic className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Strikethrough"><Strikethrough className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Underline"><Underline className="w-3.5 h-3.5" /></button>
-                  <span className="w-[1px] h-4 bg-slate-300 mx-0.5"></span>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Align Left"><AlignLeft className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Align Center"><AlignCenter className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Align Right"><AlignRight className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Justify"><AlignJustify className="w-3.5 h-3.5" /></button>
-                  <span className="w-[1px] h-4 bg-slate-300 mx-0.5"></span>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Numbered List"><ListOrdered className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Bulleted List"><List className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Link"><LinkIcon className="w-3.5 h-3.5" /></button>
-                </div>
+                <PlainTextToolbar textareaRef={subDescriptionRef} value={subDescription} onChange={setSubDescription} />
                 <textarea
+                  ref={subDescriptionRef}
                   value={subDescription}
                   onChange={(e) => setSubDescription(e.target.value)}
                   rows={4}
@@ -2218,25 +2204,9 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
             <div>
               <label className="block text-slate-700 font-medium mb-1">Keterangan :</label>
               <div className="border border-slate-300 rounded overflow-hidden max-w-3xl bg-white">
-                <div className="flex items-center flex-wrap gap-1 p-1 bg-slate-100 border-b border-slate-300 text-slate-600">
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Undo"><RotateCcw className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Redo"><RotateCw className="w-3.5 h-3.5" /></button>
-                  <span className="w-[1px] h-4 bg-slate-300 mx-0.5"></span>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded font-bold" title="Bold"><Bold className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded italic" title="Italic"><Italic className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Strikethrough"><Strikethrough className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Underline"><Underline className="w-3.5 h-3.5" /></button>
-                  <span className="w-[1px] h-4 bg-slate-300 mx-0.5"></span>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Align Left"><AlignLeft className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Align Center"><AlignCenter className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Align Right"><AlignRight className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Justify"><AlignJustify className="w-3.5 h-3.5" /></button>
-                  <span className="w-[1px] h-4 bg-slate-300 mx-0.5"></span>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Numbered List"><ListOrdered className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Bulleted List"><List className="w-3.5 h-3.5" /></button>
-                  <button type="button" className="p-1 hover:bg-slate-200 rounded" title="Link"><LinkIcon className="w-3.5 h-3.5" /></button>
-                </div>
+                <PlainTextToolbar textareaRef={longDescriptionRef} value={longDescription} onChange={setLongDescription} />
                 <textarea
+                  ref={longDescriptionRef}
                   value={longDescription}
                   onChange={(e) => setLongDescription(e.target.value)}
                   rows={5}

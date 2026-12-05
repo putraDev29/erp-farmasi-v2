@@ -1,5 +1,6 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ import { CariItemModal } from "@/components/purchasing/CariItemModal";
 
 export default function PurchasePriceHistoryPage() {
   const router = useRouter();
+  const goBack = useGoBack("/purchasing/invoices");
 
   // Filters matching Screenshot 5
   const [itemFrom, setItemFrom] = useState("");
@@ -123,7 +125,7 @@ export default function PurchasePriceHistoryPage() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => router.push("/purchasing/invoices")}
+            onClick={goBack}
             className="p-1 hover:bg-slate-100 rounded text-slate-600 transition"
             title="Kembali ke Pembelian"
           >

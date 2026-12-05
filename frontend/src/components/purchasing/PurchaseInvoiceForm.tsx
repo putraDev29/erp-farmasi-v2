@@ -1,5 +1,7 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
+import ItemDiscountBreakdown from "@/components/common/ItemDiscountBreakdown";
 import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 
 import React, { useState, useEffect, useMemo } from "react";
@@ -41,6 +43,10 @@ import { BuktiPembayaranModal } from "./BuktiPembayaranModal";
 import { InvoiceDocumentsModal, InvoiceDeductionsPanel } from "@/components/common/InvoiceDocumentsModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
+import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
+import { NotaDiscountModeToggle, NotaDiscountMode, inferNotaDiscountMode } from "@/components/common/NotaDiscountModeToggle";
+import RequiredSupplierInvoiceModal from "@/components/common/RequiredSupplierInvoiceModal";
+import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
 
 export interface InvoiceItemRow {
   product_id: string;
@@ -70,6 +76,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   invoiceId,
 }) => {
   const router = useRouter();
+  const goBack = useGoBack("/purchasing/invoices");
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const urlPoId = searchParams ? (searchParams.get("po_id") || searchParams.get("order_id")) : null;
@@ -177,6 +184,8 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
 
   // Table items state
   const [items, setItems] = useState<InvoiceItemRow[]>([]);
+  // Urutan tampilan item terpilih (klik kolom Kode / Nama)
+  const { order: itemOrder, sort: itemSort, toggle: toggleItemSort } = useItemSortOrder(items);
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
   const [editingRow, setEditingRow] = useState<InvoiceItemRow | null>(null);
 
@@ -184,6 +193,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   const [notes, setNotes] = useState("");
   const [deliveryMethod, setDeliveryMethod] = useState<"DIKIRIM" | "DIAMBIL">("DIKIRIM");
   const [spType, setSpType] = useState("REGULER");
+  const { data: spTypeList } = useSPTypes();
   const [dueDate, setDueDate] = useState(() => {
     return new Date().toISOString().split("T")[0];
   });
@@ -425,6 +435,10 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       const poDisc = Number(poObj?.discount) || 0;
       const effectiveDisc = invDisc > 0 ? invDisc : poDisc;
       setNominalDiscount(effectiveDisc);
+      // Pot % & Pot Nota % tersimpan: tampilkan lagi (dari faktur, atau dari PO bila faktur belum ada potongan)
+      const discSrc = invDisc > 0 ? existingInvoice : poObj;
+      setDiscountPercent(Number(discSrc?.discount_percent) || 0);
+      setNotaDiscountPercent(Number(discSrc?.nota_discount_percent) || 0);
 
       // Biaya / Ongkir: Jika di invoice 0 tapi di PO ada, gunakan dari PO
       const invFee = Number(existingInvoice.shipping_fee) || 0;
@@ -495,12 +509,30 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
     return ((subtotal - pot1Amount) * (Number(notaDiscountPercent) || 0)) / 100;
   }, [subtotal, pot1Amount, notaDiscountPercent]);
 
+  // Potongan nota: checklist Persen (Pot % + Pot Nota %) atau Nominal (Nom Potongan)
+  const [notaModeChoice, setNotaModeChoice] = useState<NotaDiscountMode | null>(null);
+  const notaMode: NotaDiscountMode =
+    notaModeChoice ?? inferNotaDiscountMode(discountPercent, notaDiscountPercent, nominalDiscount);
+
   const calculatedNominalDiscount = useMemo(() => {
-    if (discountPercent > 0 || notaDiscountPercent > 0) {
+    if (notaMode === "PERSEN") {
       return Math.round(pot1Amount + potNotaAmount);
     }
     return nominalDiscount;
-  }, [discountPercent, notaDiscountPercent, pot1Amount, potNotaAmount, nominalDiscount]);
+  }, [notaMode, pot1Amount, potNotaAmount, nominalDiscount]);
+
+  const changeNotaMode = (next: NotaDiscountMode) => {
+    if (next === notaMode) return;
+    if (next === "NOMINAL") {
+      // bawa nilai potongan yang sedang tampil, lalu kosongkan persen
+      setNominalDiscount(Math.round(pot1Amount + potNotaAmount) || nominalDiscount);
+      setDiscountPercent(0);
+      setNotaDiscountPercent(0);
+    } else {
+      setNominalDiscount(0);
+    }
+    setNotaModeChoice(next);
+  };
 
   const afterDiscount = useMemo(() => {
     return Math.max(0, subtotal - calculatedNominalDiscount);
@@ -815,6 +847,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
     setNominalDiscount(0);
     setDiscountPercent(0);
     setNotaDiscountPercent(0);
+    setNotaModeChoice(null);
     setExtraFee(0);
     setExtraFeeCheckbox(false);
     setPaidAmount(0);
@@ -857,6 +890,8 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         notes: notes,
         tax_percent: taxPercent,
         discount: calculatedNominalDiscount,
+        discount_percent: Number(discountPercent) || 0,
+        nota_discount_percent: Number(notaDiscountPercent) || 0,
         shipping_fee: Number(extraFee) || 0,
         dp_amount: Number(dpAmount) || 0,
         paid_amount: (Number(bayarTunai) || 0) + (Number(dpAmount) || 0) + (Number(bayarDeposit) || 0),
@@ -919,10 +954,22 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   });
 
   // Verify Draft Invoice Mutation
+  // No. Faktur Supplier wajib sebelum verifikasi: bila kosong, minta lewat modal
+  const [askPbfInvoice, setAskPbfInvoice] = useState(false);
+  const startVerify = () => {
+    if (!pbfInvoiceNo.trim()) {
+      setAskPbfInvoice(true);
+      return;
+    }
+    verifyMutation.mutate(undefined);
+  };
+
   const verifyMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (pbfOverride?: string) => {
       if (!invoiceId) throw new Error("ID Faktur tidak ditemukan");
-      return await api.put(`/purchases/${invoiceId}/verify`);
+      const pbfNo = (pbfOverride ?? pbfInvoiceNo).trim();
+      if (!pbfNo) throw new Error("No. Faktur PBF / Supplier wajib diisi sebelum verifikasi.");
+      return await api.put(`/purchases/${invoiceId}/verify`, { pbf_invoice_no: pbfNo });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["purchases"] });
@@ -969,7 +1016,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => router.push("/purchasing/invoices")}
+            onClick={goBack}
             className="p-1 hover:bg-slate-100 rounded text-slate-600 transition"
             title="Kembali ke Daftar Pembelian"
           >
@@ -1020,7 +1067,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             (existingInvoice.verification_status === "VERIFIKASI_GUDANG" ? (
               <button
                 type="button"
-                onClick={() => verifyMutation.mutate()}
+                onClick={startVerify}
                 disabled={verifyMutation.isPending}
                 className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-xs flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50"
               >
@@ -1193,9 +1240,11 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                 : "bg-emerald-50/40 text-emerald-800 focus:outline-none focus:border-emerald-500 cursor-pointer"
             }`}
           >
-            <option value="REGULER">SP REGULER</option>
-            <option value="OOT">SP OOT</option>
-            <option value="PREKURSOR">SP PREKURSOR</option>
+            {spTypeOptions(spTypeList, "purchase", spType).map((t) => (
+                <option key={t.code} value={t.code}>
+                  {t.name}
+                </option>
+              ))}
           </select>
         </div>
 
@@ -1274,8 +1323,8 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
               <thead className="bg-slate-100 border-b border-slate-300 text-slate-700 font-bold sticky top-0 h-6">
                 <tr>
                   <th className="py-0.5 px-1.5 w-7 text-center border-r border-slate-200">No</th>
-                  <th className="py-0.5 px-2 border-r border-slate-200">Kode</th>
-                  <th className="py-0.5 px-2 border-r border-slate-200">Nama</th>
+                  <ItemSortHeader label="Kode" sortKey="code" sort={itemSort} onToggle={toggleItemSort} className="py-0.5 px-2 border-r border-slate-200" />
+                  <ItemSortHeader label="Nama" sortKey="name" sort={itemSort} onToggle={toggleItemSort} className="py-0.5 px-2 border-r border-slate-200" />
                   <th className="py-0.5 px-2 border-r border-slate-200">Merek</th>
                   <th className="py-0.5 px-2 border-r border-slate-200 text-right">Jml Pes...</th>
                   <th className="py-0.5 px-2 border-r border-slate-200 text-right">Jumlah</th>
@@ -1293,7 +1342,8 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  items.map((it, idx) => {
+                  itemOrder.map((idx) => {
+                    const it = items[idx];
                     const isSelected = selectedRowIndex === idx;
                     return (
                       <tr
@@ -1414,6 +1464,17 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                     {formatCurrency(selectedItemRow.selling_price || 0)}
                   </span>
                 </div>
+                <ItemDiscountBreakdown
+                  qty={Number(selectedItemRow.qty) || 0}
+                  unitPrice={Number(selectedItemRow.unit_price) || 0}
+                  discountPercent={Number(selectedItemRow.discount_percent) || 0}
+                  lineTotal={Number(selectedItemRow.line_total) || 0}
+                  subtotal={subtotal}
+                  notaDiscount={calculatedNominalDiscount}
+                  notaPotPercent={Number(discountPercent) || 0}
+                  notaDiscountPercent={Number(notaDiscountPercent) || 0}
+                  unitName={selectedItemRow.unit_name}
+                />
               </div>
             ) : (
               <div className="py-6 text-center text-slate-400 italic text-[10.5px]">
@@ -1627,7 +1688,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         {/* ROW 2: Keterangan | Pot % | Pot Nota % | Nom Potongan | Biaya | Total Akhir */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-1.5 items-end">
           {/* Keterangan */}
-          <div className="md:col-span-4">
+          <div className="md:col-span-3">
             <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
               Keterangan :
             </label>
@@ -1645,6 +1706,14 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             />
           </div>
 
+          {/* Potongan Nota: Persen / Nominal */}
+          <div className="md:col-span-1 min-w-[110px]">
+            <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
+              Pot Nota :
+            </label>
+            <NotaDiscountModeToggle mode={notaMode} onChange={changeNotaMode} disabled={isVerifiedByAdmin} />
+          </div>
+
           {/* Pot % */}
           <div className="md:col-span-1">
             <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
@@ -1653,7 +1722,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             <input
               type="number"
               step="0.01"
-              disabled={isVerifiedByAdmin}
+              disabled={isVerifiedByAdmin || notaMode === "NOMINAL"}
               value={discountPercent || ""}
               placeholder="0"
               onChange={(e) => {
@@ -1675,7 +1744,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             <input
               type="number"
               step="0.01"
-              disabled={isVerifiedByAdmin}
+              disabled={isVerifiedByAdmin || notaMode === "NOMINAL"}
               value={notaDiscountPercent || ""}
               placeholder="0"
               onChange={(e) => {
@@ -1696,6 +1765,8 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             </label>
             <input
               type="text"
+              readOnly={notaMode === "PERSEN"}
+              title={notaMode === "PERSEN" ? "Dihitung dari Pot % dan Pot Nota %. Centang Nominal untuk mengisi manual." : undefined}
               disabled={isVerifiedByAdmin}
               value={
                 calculatedNominalDiscount > 0
@@ -1706,10 +1777,8 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                 const raw = e.target.value.replace(/[^0-9]/g, "");
                 const val = Number(raw) || 0;
                 setNominalDiscount(val);
-                setDiscountPercent(0);
-                setNotaDiscountPercent(0);
               }}
-              className={`w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-right font-mono ${
+              className={`w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-right font-mono read-only:bg-slate-50 read-only:text-slate-600 ${
                 isVerifiedByAdmin
                   ? "bg-slate-100 text-slate-500 cursor-not-allowed"
                   : "bg-white text-slate-800 focus:outline-none focus:border-sky-500"
@@ -2038,6 +2107,17 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         onClose={() => setIsSupplierModalOpen(false)}
         onSelect={(supp) => setSelectedSupplier(supp)}
         selectedId={selectedSupplier?.id}
+      />
+
+      <RequiredSupplierInvoiceModal
+        isOpen={askPbfInvoice}
+        invoiceNo={existingInvoice?.invoice_no}
+        onClose={() => setAskPbfInvoice(false)}
+        onSubmit={(no) => {
+          setPbfInvoiceNo(no);
+          setAskPbfInvoice(false);
+          verifyMutation.mutate(no);
+        }}
       />
 
       {/* MODAL 2: CARI ITEM (Screenshot 2) */}

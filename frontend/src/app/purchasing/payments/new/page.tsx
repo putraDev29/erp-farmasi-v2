@@ -1,5 +1,6 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -71,6 +72,7 @@ const EMPTY_RETURNS: any[] = [];
 
 export default function NewSupplierPaymentPage() {
   const router = useRouter();
+  const goBack = useGoBack("/purchasing/payments");
   const queryClient = useQueryClient();
 
   // Modals
@@ -83,13 +85,13 @@ export default function NewSupplierPaymentPage() {
 
   // Header State matching Screenshot 7
   const [paymentNo, setPaymentNo] = useState("Auto");
-  const [paymentDate, setPaymentDate] = useState(() => {
+  // Tanggal bayar (YYYY-MM-DD): default hari ini, boleh dimundurkan untuk pembayaran yang telat dicatat
+  const todayIso = (() => {
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
-    return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(
-      now.getHours()
-    )}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-  });
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  })();
+  const [paymentDate, setPaymentDate] = useState(todayIso);
 
   const [selectedSupplier, setSelectedSupplier] = useState<any>(null);
   const [checkNo, setCheckNo] = useState("");
@@ -609,6 +611,7 @@ export default function NewSupplierPaymentPage() {
         account_id: selectedAccountId || undefined,
         bank_id: linkedBank?.id || undefined,
         payment_method: paymentMethod,
+        date: paymentDate,
         check_no: checkNo,
         notes: notes || "Pembayaran Utang Usaha",
         allocations: activeRows.map((r) => ({
@@ -678,7 +681,7 @@ export default function NewSupplierPaymentPage() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => router.push("/purchasing/payments")}
+            onClick={goBack}
             className="p-1 hover:bg-slate-100 rounded text-slate-600 transition flex items-center gap-1"
             title="Kembali ke Daftar Pembayaran"
           >
@@ -722,9 +725,13 @@ export default function NewSupplierPaymentPage() {
 
         <div className="md:col-span-3">
           <label className="block text-slate-600 text-[10px] mb-0.5 font-medium">Tanggal :</label>
-          <div className="w-full h-6 px-2 flex items-center border border-dashed border-slate-300 rounded bg-white text-slate-800 font-mono text-[11px]">
-            {paymentDate}
-          </div>
+          <input
+            type="date"
+            value={paymentDate}
+            max={todayIso}
+            onChange={(e) => setPaymentDate(e.target.value || todayIso)}
+            className="w-full h-6 px-2 border border-slate-300 rounded bg-white text-slate-800 font-mono text-[11px] focus:outline-none focus:border-sky-500"
+          />
         </div>
 
         <div className="md:col-span-4">

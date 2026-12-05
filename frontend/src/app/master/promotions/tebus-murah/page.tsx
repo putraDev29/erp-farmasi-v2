@@ -27,6 +27,24 @@ export default function TebusMurahPromotionsPage() {
     is_active: true,
     priority: 1,
     min_total_spent: 50000,
+    start_date: "",
+    end_date: "",
+    product_id: "",
+    unit_id: "",
+    redeem_price: 0,
+    max_qty: 1,
+  });
+
+  const [productSearch, setProductSearch] = useState("");
+  const [productLabel, setProductLabel] = useState("");
+
+  const { data: productResults = [] } = useQuery({
+    queryKey: ["tebus-murah-product-search", productSearch],
+    queryFn: async () => {
+      const res = await api.get(`/products?search=${encodeURIComponent(productSearch)}&page_size=20`);
+      return res.data?.data?.items || [];
+    },
+    enabled: modalOpen && productSearch.trim().length >= 2,
   });
 
   const { data: promotions = [], isLoading } = useQuery({
@@ -77,7 +95,15 @@ export default function TebusMurahPromotionsPage() {
       is_active: true,
       priority: 1,
       min_total_spent: 50000,
+      start_date: "",
+      end_date: "",
+      product_id: "",
+      unit_id: "",
+      redeem_price: 0,
+      max_qty: 1,
     });
+    setProductLabel("");
+    setProductSearch("");
     setIsEditing(false);
   };
 
@@ -99,7 +125,15 @@ export default function TebusMurahPromotionsPage() {
       is_active: selectedItem.is_active ?? true,
       priority: selectedItem.priority || 1,
       min_total_spent: selectedItem.min_total_spent || 0,
+      start_date: selectedItem.start_date || "",
+      end_date: selectedItem.end_date || "",
+      product_id: selectedItem.product_id || "",
+      unit_id: selectedItem.unit_id || "",
+      redeem_price: Number(selectedItem.redeem_price) || 0,
+      max_qty: Number(selectedItem.max_qty) || 1,
     });
+    setProductLabel(selectedItem.product ? `${selectedItem.product.code} - ${selectedItem.product.name}` : "");
+    setProductSearch("");
     setIsEditing(true);
     setModalOpen(true);
   };
@@ -151,19 +185,22 @@ export default function TebusMurahPromotionsPage() {
                 <th className="py-2.5 px-4 border-r border-slate-200 w-1/5">Tipe Periode</th>
                 <th className="py-2.5 px-4 border-r border-slate-200 w-1/6">Aktif</th>
                 <th className="py-2.5 px-4 border-r border-slate-200 text-right w-1/6">Prioritas</th>
-                <th className="py-2.5 px-4 text-right">Minimal Total Belanja</th>
+                <th className="py-2.5 px-4 border-r border-slate-200 text-right">Minimal Total Belanja</th>
+                <th className="py-2.5 px-4 border-r border-slate-200">Item Tebus</th>
+                <th className="py-2.5 px-4 border-r border-slate-200 text-right">Harga Tebus</th>
+                <th className="py-2.5 px-4">Periode</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     Memuat data periode tebus murah...
                   </td>
                 </tr>
               ) : promotions.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-16 text-center text-slate-400">
+                  <td colSpan={8} className="py-16 text-center text-slate-400">
                     No data
                   </td>
                 </tr>
@@ -198,8 +235,17 @@ export default function TebusMurahPromotionsPage() {
                       <td className="py-2 px-4 border-r border-slate-100 text-right font-mono font-semibold text-slate-700">
                         {p.priority}
                       </td>
-                      <td className="py-2 px-4 text-right font-mono font-semibold text-emerald-600">
+                      <td className="py-2 px-4 border-r border-slate-100 text-right font-mono font-semibold text-emerald-600">
                         Rp {formatNumber(p.min_total_spent)}
+                      </td>
+                      <td className="py-2 px-4 border-r border-slate-100">
+                        {p.product ? `${p.product.code} - ${p.product.name}` : <span className="text-rose-500">Belum diatur</span>}
+                      </td>
+                      <td className="py-2 px-4 border-r border-slate-100 text-right font-mono">
+                        Rp {formatNumber(p.redeem_price)} <span className="text-slate-400">(maks {p.max_qty || 1})</span>
+                      </td>
+                      <td className="py-2 px-4 text-slate-600 whitespace-nowrap">
+                        {p.start_date || p.end_date ? `${p.start_date || "…"} s/d ${p.end_date || "…"}` : "Tanpa batas"}
                       </td>
                     </tr>
                   );
@@ -224,7 +270,7 @@ export default function TebusMurahPromotionsPage() {
       {/* Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <Gift className="w-5 h-5 text-sky-600" />
@@ -243,7 +289,15 @@ export default function TebusMurahPromotionsPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                saveMutation.mutate(formData);
+                if (!formData.product_id) {
+                  alert("Pilih item yang akan ditebus.");
+                  return;
+                }
+                if (formData.start_date && formData.end_date && formData.end_date < formData.start_date) {
+                  alert("Tanggal selesai tidak boleh sebelum tanggal mulai.");
+                  return;
+                }
+                saveMutation.mutate({ ...formData, unit_id: formData.unit_id || (undefined as any) });
               }}
               className="p-5 space-y-3.5 text-xs"
             >
@@ -292,6 +346,111 @@ export default function TebusMurahPromotionsPage() {
                     type="number"
                     value={formData.min_total_spent}
                     onChange={(e) => setFormData({ ...formData, min_total_spent: Number(e.target.value) })}
+                    className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Tanggal Mulai</label>
+                  <input
+                    type="date"
+                    value={formData.start_date}
+                    onChange={(e) => setFormData({ ...formData, start_date: e.target.value })}
+                    className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Tanggal Selesai</label>
+                  <input
+                    type="date"
+                    value={formData.end_date}
+                    onChange={(e) => setFormData({ ...formData, end_date: e.target.value })}
+                    className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                </div>
+              </div>
+              <p className="text-[10px] text-slate-500 -mt-2">Kosongkan tanggal bila promo berlaku tanpa batas waktu.</p>
+
+              <div className="relative">
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Item yang Ditebus <span className="text-rose-500">*</span>
+                </label>
+                {formData.product_id && productLabel ? (
+                  <div className="flex items-center justify-between h-8 px-3 rounded border border-emerald-300 bg-emerald-50 text-emerald-900">
+                    <span className="truncate font-medium">{productLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormData({ ...formData, product_id: "", unit_id: "" });
+                        setProductLabel("");
+                      }}
+                      className="text-emerald-700 hover:text-rose-600"
+                      title="Ganti item"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <input
+                      type="text"
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      placeholder="Ketik minimal 2 huruf kode / nama item..."
+                      className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                    {productSearch.trim().length >= 2 && (
+                      <div className="absolute z-10 left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-white border border-slate-200 rounded shadow-lg">
+                        {productResults.length === 0 ? (
+                          <div className="px-3 py-2 text-slate-400">Item tidak ditemukan</div>
+                        ) : (
+                          productResults.map((p: any) => (
+                            <button
+                              type="button"
+                              key={p.id}
+                              onClick={() => {
+                                setFormData({
+                                  ...formData,
+                                  product_id: p.id,
+                                  unit_id: p.base_unit_id || "",
+                                  redeem_price: formData.redeem_price || Number(p.selling_price) || 0,
+                                });
+                                setProductLabel(`${p.code} - ${p.name}`);
+                                setProductSearch("");
+                              }}
+                              className="w-full text-left px-3 py-1.5 hover:bg-sky-50 flex justify-between gap-2"
+                            >
+                              <span className="truncate">{p.code} - {p.name}</span>
+                              <span className="text-slate-500 font-mono shrink-0">Rp {formatNumber(p.selling_price)}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Harga Tebus (Rp)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.redeem_price}
+                    onChange={(e) => setFormData({ ...formData, redeem_price: Number(e.target.value) })}
+                    className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Maks. Qty per Transaksi</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={formData.max_qty}
+                    onChange={(e) => setFormData({ ...formData, max_qty: Number(e.target.value) })}
                     className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
                   />
                 </div>

@@ -57,6 +57,30 @@ export default function BGCheckStatusPage() {
     },
   });
 
+  // BG pelanggan ditolak bank: pembayaran dibalik (piutang dibuka kembali, jurnal & kas masuk dibatalkan)
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const handleReject = async (it: any) => {
+    if (
+      !confirm(
+        `Tandai BG/Cek ${it.bg_check_no || "-"} (${it.payment_no}, ${formatCurrency(it.total_amount)}) DITOLAK bank?` +
+          "\n\nPiutang pada faktur terkait dibuka kembali dan jurnal penerimaan dibatalkan. Tindakan ini tidak bisa dibatalkan."
+      )
+    )
+      return;
+    setRejectingId(it.id);
+    try {
+      const res = await api.put(`/sales/bg-checks/${it.id}`, { check_status: "BATAL", is_cleared: false });
+      queryClient.invalidateQueries({ queryKey: ["sales-bg-checks"] });
+      queryClient.invalidateQueries({ queryKey: ["customer-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["sales"] });
+      alert(res.data?.message || "BG/Cek ditandai ditolak");
+    } catch (err: any) {
+      alert("Gagal: " + (err?.response?.data?.message || err?.message));
+    } finally {
+      setRejectingId(null);
+    }
+  };
+
   const handleToggleCleared = (id: string, currentVal: boolean) => {
     const today = new Date().toISOString().split("T")[0];
     setEditStates({
@@ -199,19 +223,20 @@ export default function BGCheckStatusPage() {
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-right">Jml Bayar</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">No Cek Bg</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center w-24">Status Lunas</th>
-              <th className="py-0.5 px-2.5 w-32">Tanggal Lunas</th>
+              <th className="py-0.5 px-2.5 w-32 border-r border-slate-200">Tanggal Lunas</th>
+              <th className="py-0.5 px-2.5 w-24 text-center">Ditolak Bank</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={6} className="text-center py-12 text-slate-400">
+                <td colSpan={7} className="text-center py-12 text-slate-400">
                   Memuat data status lunas piutang...
                 </td>
               </tr>
             ) : bgChecks.length === 0 ? (
               <tr>
-                <td colSpan={6} className="text-center py-20 text-slate-400">
+                <td colSpan={7} className="text-center py-20 text-slate-400">
                   No data
                 </td>
               </tr>
@@ -240,18 +265,35 @@ export default function BGCheckStatusPage() {
                       <input
                         type="checkbox"
                         checked={isCleared}
+                        disabled={it.check_status === "BATAL"}
                         onChange={() => handleToggleCleared(it.id, isCleared)}
                         className="w-3.5 h-3.5 border rounded cursor-pointer"
                       />
                     </td>
-                    <td className="py-0.5 px-2.5">
+                    <td className="py-0.5 px-2.5 border-r border-slate-100">
                       <input
                         type="date"
                         value={clearedDate}
                         onChange={(e) => handleDateChange(it.id, e.target.value)}
-                        disabled={!isCleared}
+                        disabled={!isCleared || it.check_status === "BATAL"}
                         className="h-5 px-1.5 border border-slate-300 rounded text-[11px] disabled:bg-slate-50"
                       />
+                    </td>
+                    <td className="py-0.5 px-2.5 text-center">
+                      {it.check_status === "BATAL" ? (
+                        <span className="px-1.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">DITOLAK</span>
+                      ) : !it.is_cleared ? (
+                        <button
+                          type="button"
+                          onClick={() => handleReject(it)}
+                          disabled={rejectingId === it.id}
+                          className="h-5 px-2 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded text-[10px] font-semibold disabled:opacity-50"
+                        >
+                          {rejectingId === it.id ? "..." : "Tolak"}
+                        </button>
+                      ) : (
+                        <span className="text-slate-300">-</span>
+                      )}
                     </td>
                   </tr>
                 );

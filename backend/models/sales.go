@@ -8,33 +8,35 @@ import (
 
 type SalesOrder struct {
 	BaseModel
-	CompanyID          uuid.UUID        `gorm:"type:uuid;not null;index" json:"company_id"`
-	BranchID           uuid.UUID        `gorm:"type:uuid;not null;index" json:"branch_id"`
-	WarehouseID        *uuid.UUID       `gorm:"type:uuid;index" json:"warehouse_id"`
-	CustomerID         uuid.UUID        `gorm:"type:uuid;not null;index" json:"customer_id"`
-	SalesRepID         *uuid.UUID       `gorm:"type:uuid;index" json:"sales_rep_id"`
-	OrderNo            string           `gorm:"size:50;uniqueIndex;not null" json:"order_no"`
-	Date               time.Time        `gorm:"not null" json:"date"`
-	ExpectedDate       *time.Time       `json:"expected_date"`
-	Status             string           `gorm:"size:50;default:'PENDING';not null" json:"status"` // PENDING, DIPROSES, DIKIRIM, DITERIMA, SELESAI, BATAL
-	ProcessStatus      string           `gorm:"size:100;default:'Belum Proses';not null" json:"process_status"`
-	PaymentStatus      string           `gorm:"size:20;default:'UNPAID';not null" json:"payment_status"` // UNPAID, DP, PARTIAL, PAID, TEMPO
-	DPAmount           float64          `gorm:"type:numeric(15,2);default:0" json:"dp_amount"`
-	CashAccountID      *uuid.UUID       `gorm:"type:uuid;index" json:"cash_account_id"`
-	Subtotal           float64          `gorm:"type:numeric(15,2);default:0" json:"subtotal"`
-	TaxPercent         float64          `gorm:"type:numeric(5,2);default:0" json:"tax_percent"`
-	TaxAmount          float64          `gorm:"type:numeric(15,2);default:0" json:"tax_amount"`
-	Discount           float64          `gorm:"type:numeric(15,2);default:0" json:"discount"`
-	ShippingFee        float64          `gorm:"type:numeric(15,2);default:0" json:"shipping_fee"`
-	TotalAmount        float64          `gorm:"type:numeric(15,2);default:0" json:"total_amount"`
-	PaidAmount         float64          `gorm:"type:numeric(15,2);default:0" json:"paid_amount"` // DP / Uang Muka
-	RemainingAmount    float64          `gorm:"type:numeric(15,2);default:0" json:"remaining_amount"`
-	Notes              string           `gorm:"type:text" json:"notes"`
+	CompanyID           uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
+	BranchID            uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
+	WarehouseID         *uuid.UUID `gorm:"type:uuid;index" json:"warehouse_id"`
+	CustomerID          uuid.UUID  `gorm:"type:uuid;not null;index" json:"customer_id"`
+	SalesRepID          *uuid.UUID `gorm:"type:uuid;index" json:"sales_rep_id"`
+	OrderNo             string     `gorm:"size:50;uniqueIndex;not null" json:"order_no"`
+	Date                time.Time  `gorm:"not null" json:"date"`
+	ExpectedDate        *time.Time `json:"expected_date"`
+	Status              string     `gorm:"size:50;default:'PENDING';not null" json:"status"` // PENDING, DIPROSES, DIKIRIM, DITERIMA, SELESAI, BATAL
+	ProcessStatus       string     `gorm:"size:100;default:'Belum Proses';not null" json:"process_status"`
+	PaymentStatus       string     `gorm:"size:20;default:'UNPAID';not null" json:"payment_status"` // UNPAID, DP, PARTIAL, PAID, TEMPO
+	DPAmount            float64    `gorm:"type:numeric(15,2);default:0" json:"dp_amount"`
+	CashAccountID       *uuid.UUID `gorm:"type:uuid;index" json:"cash_account_id"`
+	Subtotal            float64    `gorm:"type:numeric(15,2);default:0" json:"subtotal"`
+	TaxPercent          float64    `gorm:"type:numeric(5,2);default:0" json:"tax_percent"`
+	TaxAmount           float64    `gorm:"type:numeric(15,2);default:0" json:"tax_amount"`
+	Discount            float64    `gorm:"type:numeric(15,2);default:0" json:"discount"`
+	DiscountPercent     float64    `gorm:"type:numeric(5,2);default:0" json:"discount_percent"`      // Pot % (potongan 1, dari subtotal)
+	NotaDiscountPercent float64    `gorm:"type:numeric(5,2);default:0" json:"nota_discount_percent"` // Pot Nota % (dari subtotal setelah Pot %)
+	ShippingFee         float64    `gorm:"type:numeric(15,2);default:0" json:"shipping_fee"`
+	TotalAmount         float64    `gorm:"type:numeric(15,2);default:0" json:"total_amount"`
+	PaidAmount          float64    `gorm:"type:numeric(15,2);default:0" json:"paid_amount"` // DP / Uang Muka
+	RemainingAmount     float64    `gorm:"type:numeric(15,2);default:0" json:"remaining_amount"`
+	Notes               string     `gorm:"type:text" json:"notes"`
 	// Multichannel & Marketplace Integration
-	Type               string           `gorm:"size:20;default:'BACKOFFICE';not null" json:"type"` // POS, BACKOFFICE, MARKETPLACE
-	Source             string           `gorm:"size:50;default:'BACKOFFICE'" json:"source"`       // MARKETPLACE, MOBILE, SHOPEE, TOKOPEDIA, BACKOFFICE
-	MarketplaceStore   string           `gorm:"size:100" json:"marketplace_store"`                // Nama Toko / Mobile App
-	MarketplaceOrderNo string           `gorm:"size:100" json:"marketplace_order_no"`            // No Nota Marketplace / SP Mobile
+	Type               string `gorm:"size:20;default:'BACKOFFICE';not null" json:"type"` // POS, BACKOFFICE, MARKETPLACE
+	Source             string `gorm:"size:50;default:'BACKOFFICE'" json:"source"`        // MARKETPLACE, MOBILE, SHOPEE, TOKOPEDIA, BACKOFFICE
+	MarketplaceStore   string `gorm:"size:100" json:"marketplace_store"`                 // Nama Toko / Mobile App
+	MarketplaceOrderNo string `gorm:"size:100" json:"marketplace_order_no"`              // No Nota Marketplace / SP Mobile
 	// PBF / SP Pemesan Requirements
 	CustomerSPNumber   string     `gorm:"size:100" json:"customer_sp_number"`
 	CustomerSPDate     *time.Time `json:"customer_sp_date"`
@@ -49,19 +51,19 @@ type SalesOrder struct {
 	ReceivedDate       *time.Time `json:"received_date"`
 	ReceivedBy         string     `gorm:"size:100" json:"received_by"`
 	// Cetak Faktur (Continuous Form Dot Matrix)
-	IsPrinted          bool       `gorm:"default:false;not null" json:"is_printed"`
-	PrintCount         int        `gorm:"default:0;not null" json:"print_count"`
-	PrintedAt          *time.Time `json:"printed_at"`
-	PrintedBy          *uuid.UUID `gorm:"type:uuid" json:"printed_by"`
+	IsPrinted  bool       `gorm:"default:false;not null" json:"is_printed"`
+	PrintCount int        `gorm:"default:0;not null" json:"print_count"`
+	PrintedAt  *time.Time `json:"printed_at"`
+	PrintedBy  *uuid.UUID `gorm:"type:uuid" json:"printed_by"`
 	// Faktur Penjualan (Converted Invoice Link)
-	SaleInvoiceID      *uuid.UUID `gorm:"type:uuid;index" json:"sale_invoice_id"`
+	SaleInvoiceID *uuid.UUID `gorm:"type:uuid;index" json:"sale_invoice_id"`
 	// Persetujuan & Pengiriman Log
-	AdminApprovedAt    *time.Time `json:"admin_approved_at"`
-	AdminApprovedBy    *uuid.UUID `gorm:"type:uuid" json:"admin_approved_by"`
-	WarehouseShippedAt *time.Time `json:"warehouse_shipped_at"`
-	WarehouseShippedBy *uuid.UUID `gorm:"type:uuid" json:"warehouse_shipped_by"`
-	ReceivedProofURL   string     `gorm:"size:255" json:"received_proof_url"`
-	ComputerName       string     `gorm:"size:100;default:'ISB-SEWA11-S-NB'" json:"computer_name"`
+	AdminApprovedAt    *time.Time       `json:"admin_approved_at"`
+	AdminApprovedBy    *uuid.UUID       `gorm:"type:uuid" json:"admin_approved_by"`
+	WarehouseShippedAt *time.Time       `json:"warehouse_shipped_at"`
+	WarehouseShippedBy *uuid.UUID       `gorm:"type:uuid" json:"warehouse_shipped_by"`
+	ReceivedProofURL   string           `gorm:"size:255" json:"received_proof_url"`
+	ComputerName       string           `gorm:"size:100;default:'ISB-SEWA11-S-NB'" json:"computer_name"`
 	CreatedBy          uuid.UUID        `gorm:"type:uuid;not null" json:"created_by"`
 	UpdatedBy          *uuid.UUID       `gorm:"type:uuid" json:"updated_by"`
 	Items              []SalesOrderItem `gorm:"foreignKey:SalesOrderID" json:"items,omitempty"`
@@ -95,28 +97,38 @@ type SalesOrderItem struct {
 
 type Sale struct {
 	BaseModel
-	CompanyID       uuid.UUID     `gorm:"type:uuid;not null;index" json:"company_id"`
-	BranchID        uuid.UUID     `gorm:"type:uuid;not null;index" json:"branch_id"`
-	WarehouseID     uuid.UUID     `gorm:"type:uuid;not null;index" json:"warehouse_id"`
-	CustomerID      uuid.UUID     `gorm:"type:uuid;not null;index" json:"customer_id"`
-	SalesOrderID    *uuid.UUID    `gorm:"type:uuid;index" json:"sales_order_id"`
-	SalesRepID      *uuid.UUID    `gorm:"type:uuid;index" json:"sales_rep_id"`
-	InvoiceNo       string        `gorm:"size:50;uniqueIndex;not null" json:"invoice_no"`
-	Date            time.Time     `gorm:"not null" json:"date"`
-	DueDate         time.Time     `gorm:"not null" json:"due_date"`
-	Type            string        `gorm:"size:20;default:'POS';not null" json:"type"` // POS, BACKOFFICE, MARKETPLACE
-	Status          string        `gorm:"size:50;default:'POSTED';not null" json:"status"` // DRAFT, POSTED, CANCELLED, MENUNGGU_PENGIRIMAN, DIKIRIM, SELESAI
-	PaymentStatus   string        `gorm:"size:20;default:'PAID';not null" json:"payment_status"` // UNPAID, PARTIAL, PAID
-	Subtotal        float64       `gorm:"type:numeric(15,2);default:0" json:"subtotal"`
-	TaxPercent      float64       `gorm:"type:numeric(5,2);default:0" json:"tax_percent"`
-	TaxAmount       float64       `gorm:"type:numeric(15,2);default:0" json:"tax_amount"`
-	Discount        float64       `gorm:"type:numeric(15,2);default:0" json:"discount"`
-	ShippingFee     float64       `gorm:"type:numeric(15,2);default:0" json:"shipping_fee"`
-	TotalAmount     float64       `gorm:"type:numeric(15,2);default:0" json:"total_amount"`
-	PaidAmount      float64       `gorm:"type:numeric(15,2);default:0" json:"paid_amount"`
-	ChangeAmount    float64       `gorm:"type:numeric(15,2);default:0" json:"change_amount"`
-	RemainingAmount float64       `gorm:"type:numeric(15,2);default:0" json:"remaining_amount"`
-	Notes           string        `gorm:"type:text" json:"notes"`
+	CompanyID           uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
+	BranchID            uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
+	WarehouseID         uuid.UUID  `gorm:"type:uuid;not null;index" json:"warehouse_id"`
+	CustomerID          uuid.UUID  `gorm:"type:uuid;not null;index" json:"customer_id"`
+	SalesOrderID        *uuid.UUID `gorm:"type:uuid;index" json:"sales_order_id"`
+	SalesRepID          *uuid.UUID `gorm:"type:uuid;index" json:"sales_rep_id"`
+	InvoiceNo           string     `gorm:"size:50;uniqueIndex;not null" json:"invoice_no"`
+	Date                time.Time  `gorm:"not null" json:"date"`
+	DueDate             time.Time  `gorm:"not null" json:"due_date"`
+	Type                string     `gorm:"size:20;default:'POS';not null" json:"type"`            // POS, BACKOFFICE, MARKETPLACE
+	Channel             string     `gorm:"size:20;index" json:"channel"`                          // KASIR = dibuat dari menu Kasir; kosong = Faktur Penjualan
+	Status              string     `gorm:"size:50;default:'POSTED';not null" json:"status"`       // DRAFT, POSTED, CANCELLED, MENUNGGU_PENGIRIMAN, DIKIRIM, SELESAI
+	PaymentStatus       string     `gorm:"size:20;default:'PAID';not null" json:"payment_status"` // UNPAID, PARTIAL, PAID
+	Subtotal            float64    `gorm:"type:numeric(15,2);default:0" json:"subtotal"`
+	TaxPercent          float64    `gorm:"type:numeric(5,2);default:0" json:"tax_percent"`
+	TaxAmount           float64    `gorm:"type:numeric(15,2);default:0" json:"tax_amount"`
+	Discount            float64    `gorm:"type:numeric(15,2);default:0" json:"discount"`
+	DiscountPercent     float64    `gorm:"type:numeric(5,2);default:0" json:"discount_percent"`      // Pot % (potongan 1, dari subtotal)
+	NotaDiscountPercent float64    `gorm:"type:numeric(5,2);default:0" json:"nota_discount_percent"` // Pot Nota % (dari subtotal setelah Pot %)
+	ShippingFee         float64    `gorm:"type:numeric(15,2);default:0" json:"shipping_fee"`
+	TotalAmount         float64    `gorm:"type:numeric(15,2);default:0" json:"total_amount"`
+	PaidAmount          float64    `gorm:"type:numeric(15,2);default:0" json:"paid_amount"`
+	ChangeAmount        float64    `gorm:"type:numeric(15,2);default:0" json:"change_amount"`
+	RemainingAmount     float64    `gorm:"type:numeric(15,2);default:0" json:"remaining_amount"`
+	Notes               string     `gorm:"type:text" json:"notes"`
+	// Promosi & Point Pelanggan (sudah termasuk di dalam Discount)
+	PromoCode      string  `gorm:"size:50" json:"promo_code"`                           // kode Diskon Periode yang dipakai
+	PromoPercent   float64 `gorm:"type:numeric(5,2);default:0" json:"promo_percent"`    // persen Diskon Periode
+	PromoDiscount  float64 `gorm:"type:numeric(15,2);default:0" json:"promo_discount"`  // nilai Diskon Periode
+	PointsEarned   float64 `gorm:"type:numeric(15,2);default:0" json:"points_earned"`   // point didapat dari transaksi ini
+	PointsRedeemed float64 `gorm:"type:numeric(15,2);default:0" json:"points_redeemed"` // point yang ditukar
+	PointDiscount  float64 `gorm:"type:numeric(15,2);default:0" json:"point_discount"`  // nilai potongan dari tukar point
 	// PBF / Penjualan Farmasi Requirements
 	CustomerSPNumber   string     `gorm:"size:100" json:"customer_sp_number"`
 	CustomerSPDate     *time.Time `json:"customer_sp_date"`
@@ -138,15 +150,15 @@ type Sale struct {
 	WarehouseShippedAt *time.Time `json:"warehouse_shipped_at"`
 	WarehouseShippedBy *uuid.UUID `gorm:"type:uuid" json:"warehouse_shipped_by"`
 	// Cetak Faktur (Hanya Boleh 1 Kali)
-	IsPrinted          bool       `gorm:"default:false;not null" json:"is_printed"`
-	PrintCount         int        `gorm:"default:0;not null" json:"print_count"`
-	PrintedAt          *time.Time `json:"printed_at"`
-	PrintedBy          *uuid.UUID `gorm:"type:uuid" json:"printed_by"`
-	ComputerName       string     `gorm:"size:100;default:'ISB-SEWA11-S-NB'" json:"computer_name"`
-	CreatedBy          uuid.UUID  `gorm:"type:uuid;not null" json:"created_by"`
-	UpdatedBy          *uuid.UUID `gorm:"type:uuid" json:"updated_by"`
-	Items              []SaleItem    `gorm:"foreignKey:SaleID" json:"items,omitempty"`
-	Payments           []SalePayment `gorm:"foreignKey:SaleID" json:"payments,omitempty"`
+	IsPrinted    bool          `gorm:"default:false;not null" json:"is_printed"`
+	PrintCount   int           `gorm:"default:0;not null" json:"print_count"`
+	PrintedAt    *time.Time    `json:"printed_at"`
+	PrintedBy    *uuid.UUID    `gorm:"type:uuid" json:"printed_by"`
+	ComputerName string        `gorm:"size:100;default:'ISB-SEWA11-S-NB'" json:"computer_name"`
+	CreatedBy    uuid.UUID     `gorm:"type:uuid;not null" json:"created_by"`
+	UpdatedBy    *uuid.UUID    `gorm:"type:uuid" json:"updated_by"`
+	Items        []SaleItem    `gorm:"foreignKey:SaleID" json:"items,omitempty"`
+	Payments     []SalePayment `gorm:"foreignKey:SaleID" json:"payments,omitempty"`
 
 	Warehouse        *Warehouse           `gorm:"foreignKey:WarehouseID" json:"warehouse,omitempty"`
 	Customer         *Customer            `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
@@ -171,6 +183,8 @@ type SaleItem struct {
 	TotalAmount float64    `gorm:"type:numeric(15,2);not null" json:"total_amount"`
 	BatchNumber string     `gorm:"size:100" json:"batch_number"`
 	ExpiredDate *time.Time `json:"expired_date"`
+	// Item hasil promo Tebus Murah (harga mengikuti harga tebus)
+	TebusMurahID *uuid.UUID `gorm:"type:uuid;index" json:"tebus_murah_id"`
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
@@ -178,41 +192,43 @@ type SaleItem struct {
 
 type SalePayment struct {
 	BaseModel
-	SaleID        uuid.UUID  `gorm:"type:uuid;not null;index" json:"sale_id"`
-	Method        string     `gorm:"size:50;not null" json:"method"` // CASH, CARD, QRIS, BANK_TRANSFER
-	BankID        *uuid.UUID `gorm:"type:uuid;index" json:"bank_id"`
-	Amount        float64    `gorm:"type:numeric(15,2);not null" json:"amount"`
-	ReferenceNo   string     `gorm:"size:100" json:"reference_no"`
+	SaleID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"sale_id"`
+	Method      string     `gorm:"size:50;not null" json:"method"` // CASH, CARD, EMONEY, QRIS, BANK_TRANSFER
+	BankID      *uuid.UUID `gorm:"type:uuid;index" json:"bank_id"`
+	EMoneyID    *uuid.UUID `gorm:"column:e_money_id;type:uuid;index" json:"e_money_id"` // e-money / QRIS (master E-Money)
+	Amount      float64    `gorm:"type:numeric(15,2);not null" json:"amount"`
+	ReferenceNo string     `gorm:"size:100" json:"reference_no"`
 
-	Bank *Bank `gorm:"foreignKey:BankID" json:"bank,omitempty"`
+	Bank   *Bank   `gorm:"foreignKey:BankID" json:"bank,omitempty"`
+	EMoney *EMoney `gorm:"foreignKey:EMoneyID" json:"e_money,omitempty"`
 }
 
 type SalesReturn struct {
 	BaseModel
-	CompanyID    uuid.UUID         `gorm:"type:uuid;not null;index" json:"company_id"`
-	BranchID     uuid.UUID         `gorm:"type:uuid;not null;index" json:"branch_id"`
-	WarehouseID  uuid.UUID         `gorm:"type:uuid;not null;index" json:"warehouse_id"`
-	CustomerID   uuid.UUID         `gorm:"type:uuid;not null;index" json:"customer_id"`
-	SalesRepID   *uuid.UUID        `gorm:"type:uuid;index" json:"sales_rep_id"`
-	SaleID       *uuid.UUID        `gorm:"type:uuid;index" json:"sale_id"`
-	ReturnNo     string            `gorm:"size:50;uniqueIndex;not null" json:"return_no"`
-	Date           time.Time         `gorm:"not null" json:"date"`
-	ReturnMode     string            `gorm:"size:20;default:'MODE_1'" json:"return_mode"` // MODE_1 or MODE_2
-	DeliveryMethod string            `gorm:"size:20;default:'DIAMBIL';not null" json:"delivery_method"` // DIAMBIL, DIKIRIM
-	ShippingCourier    string        `gorm:"size:100" json:"shipping_courier"`
-	ShippingTrackingNo string        `gorm:"size:100" json:"shipping_tracking_no"`
-	ShippingNotes      string        `gorm:"type:text" json:"shipping_notes"`
-	TaxType      string            `gorm:"size:20;default:'NON'" json:"tax_type"`
-	TaxPercent   float64           `gorm:"type:numeric(5,2);default:0" json:"tax_percent"`
-	OtherCost    float64           `gorm:"type:numeric(15,2);default:0" json:"other_cost"`
-	Discount     float64           `gorm:"type:numeric(15,2);default:0" json:"discount"`
-	ComputerName string            `gorm:"size:100;default:'KOMPUTER-01'" json:"computer_name"`
-	Status       string            `gorm:"size:30;default:'DRAFT';not null;index" json:"status"` // DRAFT, VERIFIKASI_GUDANG, DISETUJUI_ADMIN, BARANG_DITERIMA, SELESAI, DITOLAK
-	TotalAmount  float64           `gorm:"type:numeric(15,2);default:0" json:"total_amount"`
-	Reason       string            `gorm:"type:text" json:"reason"`
-	CreatedBy    uuid.UUID         `gorm:"type:uuid;not null" json:"created_by"`
-	UpdatedBy    *uuid.UUID        `gorm:"type:uuid" json:"updated_by"`
-	Items        []SalesReturnItem `gorm:"foreignKey:SalesReturnID" json:"items,omitempty"`
+	CompanyID          uuid.UUID         `gorm:"type:uuid;not null;index" json:"company_id"`
+	BranchID           uuid.UUID         `gorm:"type:uuid;not null;index" json:"branch_id"`
+	WarehouseID        uuid.UUID         `gorm:"type:uuid;not null;index" json:"warehouse_id"`
+	CustomerID         uuid.UUID         `gorm:"type:uuid;not null;index" json:"customer_id"`
+	SalesRepID         *uuid.UUID        `gorm:"type:uuid;index" json:"sales_rep_id"`
+	SaleID             *uuid.UUID        `gorm:"type:uuid;index" json:"sale_id"`
+	ReturnNo           string            `gorm:"size:50;uniqueIndex;not null" json:"return_no"`
+	Date               time.Time         `gorm:"not null" json:"date"`
+	ReturnMode         string            `gorm:"size:20;default:'MODE_1'" json:"return_mode"`               // MODE_1 or MODE_2
+	DeliveryMethod     string            `gorm:"size:20;default:'DIAMBIL';not null" json:"delivery_method"` // DIAMBIL, DIKIRIM
+	ShippingCourier    string            `gorm:"size:100" json:"shipping_courier"`
+	ShippingTrackingNo string            `gorm:"size:100" json:"shipping_tracking_no"`
+	ShippingNotes      string            `gorm:"type:text" json:"shipping_notes"`
+	TaxType            string            `gorm:"size:20;default:'NON'" json:"tax_type"`
+	TaxPercent         float64           `gorm:"type:numeric(5,2);default:0" json:"tax_percent"`
+	OtherCost          float64           `gorm:"type:numeric(15,2);default:0" json:"other_cost"`
+	Discount           float64           `gorm:"type:numeric(15,2);default:0" json:"discount"`
+	ComputerName       string            `gorm:"size:100;default:'KOMPUTER-01'" json:"computer_name"`
+	Status             string            `gorm:"size:30;default:'DRAFT';not null;index" json:"status"` // DRAFT, VERIFIKASI_GUDANG, DISETUJUI_ADMIN, BARANG_DITERIMA, SELESAI, DITOLAK
+	TotalAmount        float64           `gorm:"type:numeric(15,2);default:0" json:"total_amount"`
+	Reason             string            `gorm:"type:text" json:"reason"`
+	CreatedBy          uuid.UUID         `gorm:"type:uuid;not null" json:"created_by"`
+	UpdatedBy          *uuid.UUID        `gorm:"type:uuid" json:"updated_by"`
+	Items              []SalesReturnItem `gorm:"foreignKey:SalesReturnID" json:"items,omitempty"`
 
 	// Verifikasi Fisik Gudang
 	WarehouseVerifiedAt *time.Time `json:"warehouse_verified_at"`
@@ -232,7 +248,7 @@ type SalesReturn struct {
 
 	// Finalisasi & Penyelesaian Keuangan
 	SettlementStatus    string     `gorm:"size:20;default:'PENDING';index" json:"settlement_status"` // PENDING, SETTLED
-	SettlementType      string     `gorm:"size:50" json:"settlement_type"` // POTONG_PIUTANG, KREDIT_PELANGGAN, KAS_PENGEMBALIAN, KEMBALI_DANA_KAS
+	SettlementType      string     `gorm:"size:50" json:"settlement_type"`                           // POTONG_PIUTANG, KREDIT_PELANGGAN, KAS_PENGEMBALIAN, KEMBALI_DANA_KAS
 	SettledSaleID       *uuid.UUID `gorm:"type:uuid;index" json:"settled_sale_id"`
 	SettledAt           *time.Time `json:"settled_at"`
 	SettledBy           *uuid.UUID `gorm:"type:uuid" json:"settled_by"`
@@ -246,10 +262,10 @@ type SalesReturn struct {
 	// Nilai retur yang dipakai pada satu transaksi Bayar Piutang (hanya di detail pembayaran)
 	AmountInPayment float64 `gorm:"-" json:"amount_in_payment,omitempty"`
 	// Nilai yang diselesaikan pada pemanggilan settle terakhir (internal)
-	SettledNow float64 `gorm:"-" json:"-"`
-	IsJournalCreated    bool       `gorm:"default:false" json:"is_journal_created"`
-	FinalizedAt         *time.Time `json:"finalized_at"`
-	FinalizedBy         *uuid.UUID `gorm:"type:uuid" json:"finalized_by"`
+	SettledNow       float64    `gorm:"-" json:"-"`
+	IsJournalCreated bool       `gorm:"default:false" json:"is_journal_created"`
+	FinalizedAt      *time.Time `json:"finalized_at"`
+	FinalizedBy      *uuid.UUID `gorm:"type:uuid" json:"finalized_by"`
 
 	Sale              *Sale                  `gorm:"foreignKey:SaleID" json:"sale,omitempty"`
 	Customer          *Customer              `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
@@ -305,7 +321,7 @@ type SalesReturnDebtCut struct {
 	Amount            float64    `gorm:"type:numeric(15,2);default:0" json:"amount"`
 	CustomerPaymentID *uuid.UUID `gorm:"type:uuid;index" json:"customer_payment_id"`
 
-	Sale *Sale `gorm:"foreignKey:SaleID" json:"sale,omitempty"`
+	Sale      *Sale  `gorm:"foreignKey:SaleID" json:"sale,omitempty"`
 	PaymentNo string `gorm:"-" json:"payment_no,omitempty"` // diisi di detail retur
 }
 
@@ -334,6 +350,7 @@ type CustomerPayment struct {
 	BGCheckDueDate *time.Time              `json:"bg_check_due_date"`
 	IsCleared      bool                    `gorm:"default:false" json:"is_cleared"`
 	ClearedDate    *time.Time              `json:"cleared_date"`
+	CheckStatus    string                  `gorm:"size:20;default:''" json:"check_status"` // '' / BATAL (BG ditolak, pembayaran sudah dibalik)
 	TotalAmount    float64                 `gorm:"type:numeric(15,2);not null" json:"total_amount"`
 	TotalDiscount  float64                 `gorm:"type:numeric(15,2);default:0" json:"total_discount"`
 	TotalReturn    float64                 `gorm:"type:numeric(15,2);default:0" json:"total_return"` // Nilai retur yang ikut diselesaikan (potong piutang / kas keluar)
@@ -351,12 +368,12 @@ type CustomerPayment struct {
 
 type CustomerPaymentDetail struct {
 	BaseModel
-	CustomerPaymentID uuid.UUID   `gorm:"type:uuid;not null;index" json:"customer_payment_id"`
-	SaleID            *uuid.UUID  `gorm:"type:uuid;index" json:"sale_id"`
-	SalesOrderID      *uuid.UUID  `gorm:"type:uuid;index" json:"sales_order_id"`
-	AmountPaid        float64     `gorm:"type:numeric(15,2);not null" json:"amount_paid"`
-	Discount          float64     `gorm:"type:numeric(15,2);default:0" json:"discount"`
-	ReturnAmount      float64     `gorm:"type:numeric(15,2);default:0" json:"return_amount"` // Potongan retur pada faktur ini
+	CustomerPaymentID uuid.UUID  `gorm:"type:uuid;not null;index" json:"customer_payment_id"`
+	SaleID            *uuid.UUID `gorm:"type:uuid;index" json:"sale_id"`
+	SalesOrderID      *uuid.UUID `gorm:"type:uuid;index" json:"sales_order_id"`
+	AmountPaid        float64    `gorm:"type:numeric(15,2);not null" json:"amount_paid"`
+	Discount          float64    `gorm:"type:numeric(15,2);default:0" json:"discount"`
+	ReturnAmount      float64    `gorm:"type:numeric(15,2);default:0" json:"return_amount"` // Potongan retur pada faktur ini
 
 	Sale       *Sale       `gorm:"foreignKey:SaleID" json:"sale,omitempty"`
 	SalesOrder *SalesOrder `gorm:"foreignKey:SalesOrderID" json:"sales_order,omitempty"`
@@ -364,20 +381,20 @@ type CustomerPaymentDetail struct {
 
 type SalesCommissionPayment struct {
 	BaseModel
-	CompanyID      uuid.UUID            `gorm:"type:uuid;not null;index" json:"company_id"`
-	BranchID       uuid.UUID            `gorm:"type:uuid;not null;index" json:"branch_id"`
-	SalesRepID     uuid.UUID            `gorm:"type:uuid;not null;index" json:"sales_rep_id"`
-	PaymentNo      string               `gorm:"size:50;uniqueIndex;not null" json:"payment_no"`
-	Date           time.Time            `gorm:"not null" json:"date"`
-	PaymentMethod  string               `gorm:"size:50;default:'KAS'" json:"payment_method"`
-	BGCheckNo      string               `gorm:"size:100" json:"bg_check_no"`
-	BGCheckDueDate *time.Time           `json:"bg_check_due_date"`
-	IsCleared      bool                 `gorm:"default:false" json:"is_cleared"`
-	ClearedDate    *time.Time           `json:"cleared_date"`
-	TotalAmount    float64              `gorm:"type:numeric(15,2);default:0" json:"total_amount"`
-	Notes          string               `gorm:"type:text" json:"notes"`
-	CreatedBy      uuid.UUID            `gorm:"type:uuid;not null" json:"created_by"`
-	UpdatedBy      *uuid.UUID           `gorm:"type:uuid" json:"updated_by"`
+	CompanyID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
+	BranchID       uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
+	SalesRepID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"sales_rep_id"`
+	PaymentNo      string     `gorm:"size:50;uniqueIndex;not null" json:"payment_no"`
+	Date           time.Time  `gorm:"not null" json:"date"`
+	PaymentMethod  string     `gorm:"size:50;default:'KAS'" json:"payment_method"`
+	BGCheckNo      string     `gorm:"size:100" json:"bg_check_no"`
+	BGCheckDueDate *time.Time `json:"bg_check_due_date"`
+	IsCleared      bool       `gorm:"default:false" json:"is_cleared"`
+	ClearedDate    *time.Time `json:"cleared_date"`
+	TotalAmount    float64    `gorm:"type:numeric(15,2);default:0" json:"total_amount"`
+	Notes          string     `gorm:"type:text" json:"notes"`
+	CreatedBy      uuid.UUID  `gorm:"type:uuid;not null" json:"created_by"`
+	UpdatedBy      *uuid.UUID `gorm:"type:uuid" json:"updated_by"`
 
 	SalesRep *SalesRepresentative `gorm:"foreignKey:SalesRepID" json:"sales_rep,omitempty"`
 	User     *User                `gorm:"foreignKey:CreatedBy" json:"user,omitempty"`

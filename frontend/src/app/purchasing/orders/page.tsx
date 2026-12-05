@@ -1,5 +1,6 @@
 "use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -60,19 +61,19 @@ export default function PurchaseOrdersPage() {
   );
 
   // Filters state matching Screenshot 3
-  const [keyword, setKeyword] = useState("");
-  const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [processStatus, setProcessStatus] = useState("Semua");
-  const [orderStatus, setOrderStatus] = useState("Semua");
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [keyword, setKeyword] = usePersistedState("purchasing/orders:keyword", "");
+  const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("purchasing/orders:selectedWarehouse", "all");
+  const [startDate, setStartDate] = usePersistedState("purchasing/orders:startDate", "");
+  const [endDate, setEndDate] = usePersistedState("purchasing/orders:endDate", "");
+  const [processStatus, setProcessStatus] = usePersistedState("purchasing/orders:processStatus", "Semua");
+  const [orderStatus, setOrderStatus] = usePersistedState("purchasing/orders:orderStatus", "Semua");
+  const [sortOption, setSortOption] = usePersistedState<string>("purchasing/orders:sortOption", "created_at_desc");
+  const [sortBy, setSortBy] = usePersistedState("purchasing/orders:sortBy", "created_at");
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("purchasing/orders:sortDir", "desc");
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("purchasing/orders:page", 1);
   const pageSize = 15;
 
   // Modals state

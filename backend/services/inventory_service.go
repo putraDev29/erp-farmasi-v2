@@ -321,3 +321,36 @@ func MutateStock(tx *gorm.DB, params StockMutationParams) (*models.StockBalance,
 	bal, _, err := MutateStockWithBatches(tx, params)
 	return bal, err
 }
+
+// BuildExpiryBarcode menyusun isi barcode expired: KODEITEM/BATCH/YYMMDD (hanya karakter yang aman untuk Code 128).
+func BuildExpiryBarcode(productCode, batchNo string, exp time.Time) string {
+	clean := func(s string) string {
+		s = strings.ToUpper(strings.TrimSpace(s))
+		var b strings.Builder
+		for _, r := range s {
+			if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.' {
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	}
+	return fmt.Sprintf("%s/%s/%s", clean(productCode), clean(batchNo), exp.Format("060102"))
+}
+
+// AssignExpiryBarcode membuat barcode expired untuk batch item di gudang dan menyimpannya di ProductBatch.
+// Mengembalikan "" bila batch / expired date belum diisi.
+func AssignExpiryBarcode(tx *gorm.DB, warehouseID, productID uuid.UUID, batchNo string, exp *time.Time) string {
+	batchNo = strings.TrimSpace(batchNo)
+	if exp == nil || exp.IsZero() || batchNo == "" || strings.EqualFold(batchNo, "DEFAULT") {
+		return ""
+	}
+	var prod models.Product
+	if err := tx.Select("id", "code").First(&prod, "id = ?", productID).Error; err != nil {
+		return ""
+	}
+	code := BuildExpiryBarcode(prod.Code, batchNo, *exp)
+	tx.Model(&models.ProductBatch{}).
+		Where("warehouse_id = ? AND product_id = ? AND batch_number = ?", warehouseID, productID, batchNo).
+		Update("expiry_barcode", code)
+	return code
+}

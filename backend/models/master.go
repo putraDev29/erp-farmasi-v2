@@ -55,11 +55,11 @@ type Product struct {
 	IsActive      bool       `gorm:"default:true" json:"is_active"`
 
 	// Regulasi Farmasi BPOM & Saluran Distribusi (Apotek vs PBF / RS)
-	DistributionChannel string  `gorm:"size:30;default:'ALL';not null" json:"distribution_channel"` // ALL (Apotek & PBF), PBF_ONLY (Hanya PBF/RS), APOTEK_ONLY (Khusus Apotek)
-	IsSoldInPharmacy    bool    `gorm:"default:true" json:"is_sold_in_pharmacy"`                     // True jika diizinkan dijual di Apotek retail
-	DrugClassification  string  `gorm:"size:50;default:'OBAT_KERAS'" json:"drug_classification"`    // OBAT_BEBAS, OBAT_BEBAS_TERBATAS, OBAT_KERAS, PSIKOTROPIKA, NARKOTIKA, PREKURSOR, OOT, OBAT_KHUSUS_RS, ALKES, LAINNYA
-	BPOMNumber          string  `gorm:"size:100" json:"bpom_number"`                                // Nomor Izin Edar BPOM (NIE)
-	StorageLocation     string  `gorm:"size:200" json:"storage_location"`                           // Lokasi penyimpanan (gudang, suhu, kondisi)
+	DistributionChannel string `gorm:"size:30;default:'ALL';not null" json:"distribution_channel"` // ALL (Apotek & PBF), PBF_ONLY (Hanya PBF/RS), APOTEK_ONLY (Khusus Apotek)
+	IsSoldInPharmacy    bool   `gorm:"default:true" json:"is_sold_in_pharmacy"`                    // True jika diizinkan dijual di Apotek retail
+	DrugClassification  string `gorm:"size:50;default:'OBAT_KERAS'" json:"drug_classification"`    // OBAT_BEBAS, OBAT_BEBAS_TERBATAS, OBAT_KERAS, PSIKOTROPIKA, NARKOTIKA, PREKURSOR, OOT, OBAT_KHUSUS_RS, ALKES, LAINNYA
+	BPOMNumber          string `gorm:"size:100" json:"bpom_number"`                                // Nomor Izin Edar BPOM (NIE)
+	StorageLocation     string `gorm:"size:200" json:"storage_location"`                           // Lokasi penyimpanan (gudang, suhu, kondisi)
 
 	// Tab 2: Satuan dan Harga
 	LockPriceOnSale bool       `gorm:"default:false" json:"lock_price_on_sale"`
@@ -104,28 +104,28 @@ type Product struct {
 	TaxReferenceCode       string  `gorm:"size:10" json:"tax_reference_code"` // Max 5 char DJP
 	TaxGoodsServicesOption string  `gorm:"size:100" json:"tax_goods_services_option"`
 
-	Category                 *Category        `gorm:"foreignKey:CategoryID" json:"category,omitempty"`
-	SubCategory              *Category        `gorm:"foreignKey:SubCategoryID" json:"sub_category,omitempty"`
-	Brand                    *Brand           `gorm:"foreignKey:BrandID" json:"brand,omitempty"`
-	BaseUnit                 *Unit            `gorm:"foreignKey:BaseUnitID" json:"base_unit,omitempty"`
-	Supplier                 *Supplier        `gorm:"foreignKey:SupplierID" json:"supplier,omitempty"`
-	ShareWarehouse           *Warehouse       `gorm:"foreignKey:ShareWarehouseID" json:"share_warehouse,omitempty"`
-	CogsAccount              *Account         `gorm:"foreignKey:CogsAccountID" json:"cogs_account,omitempty"`
-	SalesAccount             *Account         `gorm:"foreignKey:SalesAccountID" json:"sales_account,omitempty"`
-	ServiceRevenueAccount    *Account         `gorm:"foreignKey:ServiceRevenueAccountID" json:"service_revenue_account,omitempty"`
-	InventoryAccount         *Account         `gorm:"foreignKey:InventoryAccountID" json:"inventory_account,omitempty"`
-	NonInventoryAccount      *Account         `gorm:"foreignKey:NonInventoryExpenseAccountID" json:"non_inventory_account,omitempty"`
-	WipAccount               *Account         `gorm:"foreignKey:WipInventoryAccountID" json:"wip_account,omitempty"`
-	AssemblyLaborAccount     *Account         `gorm:"foreignKey:AssemblyLaborAccountID" json:"assembly_labor_account,omitempty"`
-	AssemblyOverheadAccount  *Account         `gorm:"foreignKey:AssemblyOverheadAccountID" json:"assembly_overhead_account,omitempty"`
-	Conversions              []UnitConversion `gorm:"foreignKey:ProductID" json:"conversions,omitempty"`
-	Prices                   []ProductPrice   `gorm:"foreignKey:ProductID" json:"prices,omitempty"`
-	Discounts                []ItemDiscount   `gorm:"foreignKey:ProductID" json:"discounts,omitempty"`
-	Images                   []ProductImage   `gorm:"foreignKey:ProductID" json:"images,omitempty"`
-	StockBalances            []StockBalance   `gorm:"foreignKey:ProductID" json:"stock_balances,omitempty"`
-	Stock                    float64          `gorm:"-" json:"stock"`
-	TotalStock               float64          `gorm:"-" json:"total_stock"`
-	AvgCost                  float64          `gorm:"-" json:"avg_cost"`
+	Category                *Category        `gorm:"foreignKey:CategoryID" json:"category,omitempty"`
+	SubCategory             *Category        `gorm:"foreignKey:SubCategoryID" json:"sub_category,omitempty"`
+	Brand                   *Brand           `gorm:"foreignKey:BrandID" json:"brand,omitempty"`
+	BaseUnit                *Unit            `gorm:"foreignKey:BaseUnitID" json:"base_unit,omitempty"`
+	Supplier                *Supplier        `gorm:"foreignKey:SupplierID" json:"supplier,omitempty"`
+	ShareWarehouse          *Warehouse       `gorm:"foreignKey:ShareWarehouseID" json:"share_warehouse,omitempty"`
+	CogsAccount             *Account         `gorm:"foreignKey:CogsAccountID" json:"cogs_account,omitempty"`
+	SalesAccount            *Account         `gorm:"foreignKey:SalesAccountID" json:"sales_account,omitempty"`
+	ServiceRevenueAccount   *Account         `gorm:"foreignKey:ServiceRevenueAccountID" json:"service_revenue_account,omitempty"`
+	InventoryAccount        *Account         `gorm:"foreignKey:InventoryAccountID" json:"inventory_account,omitempty"`
+	NonInventoryAccount     *Account         `gorm:"foreignKey:NonInventoryExpenseAccountID" json:"non_inventory_account,omitempty"`
+	WipAccount              *Account         `gorm:"foreignKey:WipInventoryAccountID" json:"wip_account,omitempty"`
+	AssemblyLaborAccount    *Account         `gorm:"foreignKey:AssemblyLaborAccountID" json:"assembly_labor_account,omitempty"`
+	AssemblyOverheadAccount *Account         `gorm:"foreignKey:AssemblyOverheadAccountID" json:"assembly_overhead_account,omitempty"`
+	Conversions             []UnitConversion `gorm:"foreignKey:ProductID" json:"conversions,omitempty"`
+	Prices                  []ProductPrice   `gorm:"foreignKey:ProductID" json:"prices,omitempty"`
+	Discounts               []ItemDiscount   `gorm:"foreignKey:ProductID" json:"discounts,omitempty"`
+	Images                  []ProductImage   `gorm:"foreignKey:ProductID" json:"images,omitempty"`
+	StockBalances           []StockBalance   `gorm:"foreignKey:ProductID" json:"stock_balances,omitempty"`
+	Stock                   float64          `gorm:"-" json:"stock"`
+	TotalStock              float64          `gorm:"-" json:"total_stock"`
+	AvgCost                 float64          `gorm:"-" json:"avg_cost"`
 }
 
 type ItemDiscount struct {
@@ -173,7 +173,7 @@ type ProductPrice struct {
 	UnitID          uuid.UUID  `gorm:"type:uuid;not null" json:"unit_id"`
 	CustomerGroupID *uuid.UUID `gorm:"type:uuid;index" json:"customer_group_id"`
 	PriceType       string     `gorm:"size:20;default:'SATUAN'" json:"price_type"` // SATUAN, LEVEL, JUMLAH
-	TierIndex       int        `gorm:"default:1" json:"tier_index"`               // 1..6 for LEVEL, 1..4 for JUMLAH
+	TierIndex       int        `gorm:"default:1" json:"tier_index"`                // 1..6 for LEVEL, 1..4 for JUMLAH
 	MinQty          float64    `gorm:"type:numeric(12,2);default:1" json:"min_qty"`
 	MarkupPercent   float64    `gorm:"type:numeric(7,2);default:0" json:"markup_percent"`
 	Price           float64    `gorm:"type:numeric(15,2);not null" json:"price"`
@@ -275,8 +275,8 @@ type Supplier struct {
 	BankName          string    `gorm:"size:50" json:"bank_name"`
 	BankAccount       string    `gorm:"size:50" json:"bank_account"`
 	BankHolder        string    `gorm:"size:100" json:"bank_holder"`
-	CreditBalance         float64    `gorm:"type:numeric(15,2);default:0" json:"credit_balance"`
-	IsActive              bool       `gorm:"default:true" json:"is_active"`
+	CreditBalance     float64   `gorm:"type:numeric(15,2);default:0" json:"credit_balance"`
+	IsActive          bool      `gorm:"default:true" json:"is_active"`
 
 	// PBF Compliance
 	IsPBF                 bool       `gorm:"default:false" json:"is_pbf"`
@@ -408,23 +408,65 @@ type TebusMurahPromotion struct {
 	MinTotalSpent float64   `gorm:"type:numeric(15,2);default:0" json:"min_total_spent"`
 	StartDate     string    `gorm:"size:30" json:"start_date"`
 	EndDate       string    `gorm:"size:30" json:"end_date"`
+	// Item yang boleh ditebus dengan harga khusus bila total belanja >= MinTotalSpent
+	ProductID   *uuid.UUID `gorm:"type:uuid;index" json:"product_id"`
+	UnitID      *uuid.UUID `gorm:"type:uuid" json:"unit_id"`
+	RedeemPrice float64    `gorm:"type:numeric(15,2);default:0" json:"redeem_price"`
+	MaxQty      float64    `gorm:"type:numeric(15,4);default:1" json:"max_qty"`
+
+	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
+	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
 }
 
 type CustomerPointSetting struct {
 	BaseModel
-	CompanyID               uuid.UUID `gorm:"type:uuid;not null;index;unique" json:"company_id"`
-	PointType               string    `gorm:"size:50;default:'TIDAK_MEMAKAI'" json:"point_type"` // TIDAK_MEMAKAI, POTONGAN, TUKAR_HADIAH, POINT_ITEM
-	InvoiceMultipleAmount   float64   `gorm:"type:numeric(15,2);default:100000" json:"invoice_multiple_amount"`
-	CollectStartDate        string    `gorm:"size:30;default:'2023-01-01'" json:"collect_start_date"`
-	CollectEndDate          string    `gorm:"size:30;default:'2026-12-31'" json:"collect_end_date"`
-	RedeemStartDate         string    `gorm:"size:30;default:'2023-01-01'" json:"redeem_start_date"`
-	RedeemEndDate           string    `gorm:"size:30;default:'2026-12-31'" json:"redeem_end_date"`
-	GeneralCustomerName     string    `gorm:"size:100;default:'KASIR'" json:"general_customer_name"`
-	NonMemberEarnPoints     bool      `gorm:"default:false" json:"non_member_earn_points"`
-	PrintNoteDefault        string    `gorm:"type:text" json:"print_note_default"`
-	PointRedeemValue        float64   `gorm:"type:numeric(15,2);default:100" json:"point_redeem_value"`
-	PointValidityDays       int       `gorm:"default:30" json:"point_validity_days"`
-	ShowClaimButtonInSales  bool      `gorm:"default:false" json:"show_claim_button_in_sales"`
-	PrintNoteVoucher        string    `gorm:"type:text" json:"print_note_voucher"`
-	PrintNoteGift           string    `gorm:"type:text" json:"print_note_gift"`
+	CompanyID              uuid.UUID `gorm:"type:uuid;not null;index;unique" json:"company_id"`
+	PointType              string    `gorm:"size:50;default:'TIDAK_MEMAKAI'" json:"point_type"` // TIDAK_MEMAKAI, POTONGAN, TUKAR_HADIAH, POINT_ITEM
+	InvoiceMultipleAmount  float64   `gorm:"type:numeric(15,2);default:100000" json:"invoice_multiple_amount"`
+	CollectStartDate       string    `gorm:"size:30;default:'2023-01-01'" json:"collect_start_date"`
+	CollectEndDate         string    `gorm:"size:30;default:'2026-12-31'" json:"collect_end_date"`
+	RedeemStartDate        string    `gorm:"size:30;default:'2023-01-01'" json:"redeem_start_date"`
+	RedeemEndDate          string    `gorm:"size:30;default:'2026-12-31'" json:"redeem_end_date"`
+	GeneralCustomerName    string    `gorm:"size:100;default:'KASIR'" json:"general_customer_name"`
+	NonMemberEarnPoints    bool      `gorm:"default:false" json:"non_member_earn_points"`
+	PrintNoteDefault       string    `gorm:"type:text" json:"print_note_default"`
+	PointRedeemValue       float64   `gorm:"type:numeric(15,2);default:100" json:"point_redeem_value"`
+	PointValidityDays      int       `gorm:"default:30" json:"point_validity_days"`
+	ShowClaimButtonInSales bool      `gorm:"default:false" json:"show_claim_button_in_sales"`
+	PrintNoteVoucher       string    `gorm:"type:text" json:"print_note_voucher"`
+	PrintNoteGift          string    `gorm:"type:text" json:"print_note_gift"`
+}
+
+// CustomerPointAdjustment: mutasi point di luar transaksi penjualan.
+//
+//	OPENING = saldo awal point pelanggan (satu per pelanggan)
+//	CLOSING = point hangus karena proses Tutup Point (dikelompokkan per BatchNo)
+type CustomerPointAdjustment struct {
+	BaseModel
+	CompanyID  uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
+	CustomerID uuid.UUID  `gorm:"type:uuid;not null;index" json:"customer_id"`
+	Date       time.Time  `gorm:"not null;index" json:"date"`
+	Type       string     `gorm:"size:20;not null;index" json:"type"`
+	Points     float64    `gorm:"type:numeric(15,2);not null;default:0" json:"points"` // + menambah, - mengurangi
+	BatchNo    string     `gorm:"size:50;index" json:"batch_no"`
+	Notes      string     `gorm:"type:text" json:"notes"`
+	CreatedBy  *uuid.UUID `gorm:"type:uuid" json:"created_by"`
+
+	Customer *Customer `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
+}
+
+// SPType: master Jenis Surat Pesanan (BPOM) untuk pembelian & penjualan.
+// Code disimpan di purchase_orders.sp_type, sales_orders.customer_sp_type dan sales.customer_sp_type.
+type SPType struct {
+	BaseModel
+	CompanyID          uuid.UUID `gorm:"type:uuid;not null;index" json:"company_id"`
+	Code               string    `gorm:"size:50;not null" json:"code"`                   // REGULER, OOT, PREKURSOR, ...
+	Name               string    `gorm:"size:100;not null" json:"name"`                  // label di dropdown, mis. "SP REGULER"
+	DrugClassification string    `gorm:"size:50" json:"drug_classification"`             // filter item saat cari barang; kosong = semua item
+	FormTemplate       string    `gorm:"size:30;default:'REGULER'" json:"form_template"` // format cetak SP: REGULER, OOT, PREKURSOR, NARKOTIKA, PSIKOTROPIKA
+	ForPurchase        bool      `json:"for_purchase"`
+	ForSales           bool      `json:"for_sales"`
+	SortOrder          int       `gorm:"default:0" json:"sort_order"`
+	Description        string    `gorm:"size:255" json:"description"`
+	IsActive           bool      `json:"is_active"`
 }

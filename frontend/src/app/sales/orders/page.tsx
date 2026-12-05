@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -29,6 +30,7 @@ import { TableSortSelect, parseSortValue, sortTableData } from "@/components/com
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { CariObatSalesModal } from "@/components/sales/CariObatSalesModal";
 import { useAuthStore } from "@/lib/auth-store";
+import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
 
 const formatUserWithRole = (u: any) => {
   if (!u) return "-";
@@ -68,20 +70,20 @@ export default function SalesOrdersPage() {
   );
 
   // Filters matching Ketoko Spec (Image 1)
-  const [keyword, setKeyword] = useState("");
-  const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
-  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
-  const [orderFilter, setOrderFilter] = useState("Semua Pesanan");
-  const [processStatus, setProcessStatus] = useState("Semua");
-  const [orderStatus, setOrderStatus] = useState("");
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [keyword, setKeyword] = usePersistedState("sales/orders:keyword", "");
+  const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("sales/orders:selectedWarehouse", "all");
+  const [startDate, setStartDate] = usePersistedState("sales/orders:startDate", () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = usePersistedState("sales/orders:endDate", () => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
+  const [orderFilter, setOrderFilter] = usePersistedState("sales/orders:orderFilter", "Semua Pesanan");
+  const [processStatus, setProcessStatus] = usePersistedState("sales/orders:processStatus", "Semua");
+  const [orderStatus, setOrderStatus] = usePersistedState("sales/orders:orderStatus", "");
+  const [sortOption, setSortOption] = usePersistedState<string>("sales/orders:sortOption", "created_at_desc");
+  const [sortBy, setSortBy] = usePersistedState("sales/orders:sortBy", "created_at");
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("sales/orders:sortDir", "desc");
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("sales/orders:page", 1);
   const pageSize = 15;
 
   // Modals state
@@ -100,6 +102,7 @@ export default function SalesOrdersPage() {
   const [formCustomerSPNumber, setFormCustomerSPNumber] = useState("");
   const [formCustomerSPDate, setFormCustomerSPDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [formCustomerSPType, setFormCustomerSPType] = useState("REGULER");
+  const { data: spTypeList } = useSPTypes();
   const [formPBFOriginInvoiceNo, setFormPBFOriginInvoiceNo] = useState("");
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [docModalTargetId, setDocModalTargetId] = useState<string | null>(null);
@@ -131,6 +134,7 @@ export default function SalesOrdersPage() {
     queryFn: async () => {
       const params = new URLSearchParams();
       if (keyword) params.append("search", keyword);
+      if (selectedWarehouse && selectedWarehouse !== "all") params.append("warehouse_id", selectedWarehouse);
       if (startDate) params.append("start_date", startDate);
       if (endDate) params.append("end_date", endDate);
       if (orderStatus && orderStatus !== "Semua") params.append("status", orderStatus);
@@ -893,11 +897,11 @@ export default function SalesOrdersPage() {
                       onChange={(e) => setFormCustomerSPType(e.target.value)}
                       className="w-full h-6 px-2 border border-slate-300 rounded bg-white text-xs font-semibold text-emerald-800"
                     >
-                      <option value="REGULER">SP REGULER (Bebas/Keras)</option>
-                      <option value="NARKOTIKA">SP NARKOTIKA</option>
-                      <option value="PSIKOTROPIKA">SP PSIKOTROPIKA</option>
-                      <option value="PREKURSOR">SP PREKURSOR</option>
-                      <option value="OOT">SP OBAT-OBAT TERTENTU (OOT)</option>
+                      {spTypeOptions(spTypeList, "sales", formCustomerSPType).map((t) => (
+                <option key={t.code} value={t.code}>
+                  {t.name}
+                </option>
+              ))}
                     </select>
                   </div>
                   <div>
@@ -1161,11 +1165,11 @@ export default function SalesOrdersPage() {
                       onChange={(e) => setFormCustomerSPType(e.target.value)}
                       className="w-full h-6 px-2 border border-slate-300 rounded bg-white text-xs font-semibold text-emerald-800"
                     >
-                      <option value="REGULER">SP REGULER (Bebas/Keras)</option>
-                      <option value="NARKOTIKA">SP NARKOTIKA</option>
-                      <option value="PSIKOTROPIKA">SP PSIKOTROPIKA</option>
-                      <option value="PREKURSOR">SP PREKURSOR</option>
-                      <option value="OOT">SP OBAT-OBAT TERTENTU (OOT)</option>
+                      {spTypeOptions(spTypeList, "sales", formCustomerSPType).map((t) => (
+                <option key={t.code} value={t.code}>
+                  {t.name}
+                </option>
+              ))}
                     </select>
                   </div>
                   <div>

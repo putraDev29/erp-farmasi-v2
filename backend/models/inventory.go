@@ -8,12 +8,12 @@ import (
 
 type StockBalance struct {
 	BaseModel
-	WarehouseID  uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:idx_wh_product" json:"warehouse_id"`
-	ProductID    uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:idx_wh_product" json:"product_id"`
-	Qty          float64   `gorm:"type:numeric(15,4);default:0;not null" json:"qty"`
-	ReservedQty  float64   `gorm:"type:numeric(15,4);default:0;not null" json:"reserved_qty"`
-	AvailableQty float64   `gorm:"type:numeric(15,4);default:0;not null" json:"available_qty"`
-	AvgCost      float64   `gorm:"type:numeric(15,4);default:0;not null" json:"avg_cost"`
+	WarehouseID  uuid.UUID  `gorm:"type:uuid;not null;uniqueIndex:idx_wh_product" json:"warehouse_id"`
+	ProductID    uuid.UUID  `gorm:"type:uuid;not null;uniqueIndex:idx_wh_product" json:"product_id"`
+	Qty          float64    `gorm:"type:numeric(15,4);default:0;not null" json:"qty"`
+	ReservedQty  float64    `gorm:"type:numeric(15,4);default:0;not null" json:"reserved_qty"`
+	AvailableQty float64    `gorm:"type:numeric(15,4);default:0;not null" json:"available_qty"`
+	AvgCost      float64    `gorm:"type:numeric(15,4);default:0;not null" json:"avg_cost"`
 	BatchNumber  string     `gorm:"size:100" json:"batch_number"`
 	ExpiredDate  *time.Time `json:"expired_date"`
 
@@ -98,16 +98,16 @@ type ItemEntry struct {
 
 type ItemEntryItem struct {
 	BaseModel
-	ItemEntryID uuid.UUID `gorm:"type:uuid;not null;index" json:"item_entry_id"`
-	ProductID   uuid.UUID `gorm:"type:uuid;not null;index" json:"product_id"`
-	ProductCode string    `gorm:"size:50" json:"product_code"`
-	ProductName string    `gorm:"size:150" json:"product_name"`
-	Brand       string    `gorm:"size:100" json:"brand"`
-	Qty         float64   `gorm:"type:numeric(15,4);not null" json:"qty"`
+	ItemEntryID uuid.UUID  `gorm:"type:uuid;not null;index" json:"item_entry_id"`
+	ProductID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"product_id"`
+	ProductCode string     `gorm:"size:50" json:"product_code"`
+	ProductName string     `gorm:"size:150" json:"product_name"`
+	Brand       string     `gorm:"size:100" json:"brand"`
+	Qty         float64    `gorm:"type:numeric(15,4);not null" json:"qty"`
 	UnitID      *uuid.UUID `gorm:"type:uuid" json:"unit_id,omitempty"`
-	UnitName    string    `gorm:"size:50" json:"unit_name"`
-	UnitPrice   float64   `gorm:"type:numeric(15,2);default:0" json:"unit_price"`
-	TotalPrice  float64   `gorm:"type:numeric(15,2);default:0" json:"total_price"`
+	UnitName    string     `gorm:"size:50" json:"unit_name"`
+	UnitPrice   float64    `gorm:"type:numeric(15,2);default:0" json:"unit_price"`
+	TotalPrice  float64    `gorm:"type:numeric(15,2);default:0" json:"total_price"`
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 }
@@ -135,14 +135,14 @@ type ItemExit struct {
 
 type ItemExitItem struct {
 	BaseModel
-	ItemExitID  uuid.UUID `gorm:"type:uuid;not null;index" json:"item_exit_id"`
-	ProductID   uuid.UUID `gorm:"type:uuid;not null;index" json:"product_id"`
-	ProductCode string    `gorm:"size:50" json:"product_code"`
-	ProductName string    `gorm:"size:150" json:"product_name"`
-	Brand       string    `gorm:"size:100" json:"brand"`
-	Qty         float64   `gorm:"type:numeric(15,4);not null" json:"qty"`
+	ItemExitID  uuid.UUID  `gorm:"type:uuid;not null;index" json:"item_exit_id"`
+	ProductID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"product_id"`
+	ProductCode string     `gorm:"size:50" json:"product_code"`
+	ProductName string     `gorm:"size:150" json:"product_name"`
+	Brand       string     `gorm:"size:100" json:"brand"`
+	Qty         float64    `gorm:"type:numeric(15,4);not null" json:"qty"`
 	UnitID      *uuid.UUID `gorm:"type:uuid" json:"unit_id,omitempty"`
-	UnitName    string    `gorm:"size:50" json:"unit_name"`
+	UnitName    string     `gorm:"size:50" json:"unit_name"`
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 }
@@ -159,7 +159,7 @@ type ItemTransferOrder struct {
 	ToWarehouseID   uuid.UUID               `gorm:"type:uuid;not null;index" json:"to_warehouse_id"`
 	TotalQty        float64                 `gorm:"type:numeric(15,4);default:0" json:"total_qty"`
 	ReceivedQty     float64                 `gorm:"type:numeric(15,4);default:0" json:"received_qty"`
-	Status          string                  `gorm:"size:20;default:'PENDING';not null" json:"status"` // PENDING, IN_PROGRESS, COMPLETED, CANCELLED
+	Status          string                  `gorm:"size:20;default:'PENDING';not null" json:"status"`       // PENDING, IN_PROGRESS, COMPLETED, CANCELLED
 	ProcessStatus   string                  `gorm:"size:20;default:'BELUM';not null" json:"process_status"` // BELUM, SEBAGIAN, SELESAI
 	Notes           string                  `gorm:"type:text" json:"notes"`
 	CreatedBy       uuid.UUID               `gorm:"type:uuid;not null" json:"created_by"`
@@ -174,15 +174,15 @@ type ItemTransferOrder struct {
 
 type ItemTransferOrderItem struct {
 	BaseModel
-	TransferOrderID uuid.UUID `gorm:"type:uuid;not null;index" json:"transfer_order_id"`
-	ProductID       uuid.UUID `gorm:"type:uuid;not null;index" json:"product_id"`
-	ProductCode     string    `gorm:"size:50" json:"product_code"`
-	ProductName     string    `gorm:"size:150" json:"product_name"`
-	Brand           string    `gorm:"size:100" json:"brand"`
-	Qty             float64   `gorm:"type:numeric(15,4);not null" json:"qty"`
-	ReceivedQty     float64   `gorm:"type:numeric(15,4);default:0" json:"received_qty"`
+	TransferOrderID uuid.UUID  `gorm:"type:uuid;not null;index" json:"transfer_order_id"`
+	ProductID       uuid.UUID  `gorm:"type:uuid;not null;index" json:"product_id"`
+	ProductCode     string     `gorm:"size:50" json:"product_code"`
+	ProductName     string     `gorm:"size:150" json:"product_name"`
+	Brand           string     `gorm:"size:100" json:"brand"`
+	Qty             float64    `gorm:"type:numeric(15,4);not null" json:"qty"`
+	ReceivedQty     float64    `gorm:"type:numeric(15,4);default:0" json:"received_qty"`
 	UnitID          *uuid.UUID `gorm:"type:uuid" json:"unit_id,omitempty"`
-	UnitName        string    `gorm:"size:50" json:"unit_name"`
+	UnitName        string     `gorm:"size:50" json:"unit_name"`
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 }
@@ -215,15 +215,15 @@ type WarehouseTransfer struct {
 
 type WarehouseTransferItem struct {
 	BaseModel
-	TransferID  uuid.UUID `gorm:"type:uuid;not null;index" json:"transfer_id"`
-	ProductID   uuid.UUID `gorm:"type:uuid;not null;index" json:"product_id"`
-	ProductCode string    `gorm:"size:50" json:"product_code"`
-	ProductName string    `gorm:"size:150" json:"product_name"`
-	Brand       string    `gorm:"size:100" json:"brand"`
-	Qty         float64   `gorm:"type:numeric(15,4);not null" json:"qty"`
+	TransferID  uuid.UUID  `gorm:"type:uuid;not null;index" json:"transfer_id"`
+	ProductID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"product_id"`
+	ProductCode string     `gorm:"size:50" json:"product_code"`
+	ProductName string     `gorm:"size:150" json:"product_name"`
+	Brand       string     `gorm:"size:100" json:"brand"`
+	Qty         float64    `gorm:"type:numeric(15,4);not null" json:"qty"`
 	UnitID      *uuid.UUID `gorm:"type:uuid" json:"unit_id,omitempty"`
-	UnitName    string    `gorm:"size:50" json:"unit_name"`
-	Cost        float64   `gorm:"type:numeric(15,4);default:0" json:"cost"`
+	UnitName    string     `gorm:"size:50" json:"unit_name"`
+	Cost        float64    `gorm:"type:numeric(15,4);default:0" json:"cost"`
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 }
@@ -255,17 +255,19 @@ type InitialStockEntry struct {
 // 6. Farmasi Product Batch (FEFO - First Expired, First Out Tracking)
 type ProductBatch struct {
 	BaseModel
-	CompanyID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
-	BranchID    uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
-	WarehouseID uuid.UUID  `gorm:"type:uuid;not null;index" json:"warehouse_id"`
-	ProductID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"product_id"`
-	BatchNumber string     `gorm:"size:100;not null;index" json:"batch_number"`
-	ExpiredDate time.Time  `gorm:"not null;index" json:"expired_date"`
-	InitialQty  float64    `gorm:"type:numeric(15,4);default:0" json:"initial_qty"`
-	CurrentQty  float64    `gorm:"type:numeric(15,4);default:0" json:"current_qty"`
-	CostPrice   float64    `gorm:"type:numeric(15,4);default:0" json:"cost_price"`
-	SupplierID  *uuid.UUID `gorm:"type:uuid;index" json:"supplier_id"`
-	DocNo       string     `gorm:"size:50" json:"doc_no"`
+	CompanyID   uuid.UUID `gorm:"type:uuid;not null;index" json:"company_id"`
+	BranchID    uuid.UUID `gorm:"type:uuid;not null;index" json:"branch_id"`
+	WarehouseID uuid.UUID `gorm:"type:uuid;not null;index" json:"warehouse_id"`
+	ProductID   uuid.UUID `gorm:"type:uuid;not null;index" json:"product_id"`
+	BatchNumber string    `gorm:"size:100;not null;index" json:"batch_number"`
+	ExpiredDate time.Time `gorm:"not null;index" json:"expired_date"`
+	// Barcode expired (KODE/BATCH/YYMMDD), dibuat saat Admin memverifikasi faktur pembelian & mengisi ED
+	ExpiryBarcode string     `gorm:"size:150;index" json:"expiry_barcode"`
+	InitialQty    float64    `gorm:"type:numeric(15,4);default:0" json:"initial_qty"`
+	CurrentQty    float64    `gorm:"type:numeric(15,4);default:0" json:"current_qty"`
+	CostPrice     float64    `gorm:"type:numeric(15,4);default:0" json:"cost_price"`
+	SupplierID    *uuid.UUID `gorm:"type:uuid;index" json:"supplier_id"`
+	DocNo         string     `gorm:"size:50" json:"doc_no"`
 
 	Product   *Product   `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Warehouse *Warehouse `gorm:"foreignKey:WarehouseID" json:"warehouse,omitempty"`

@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   Cog,
-  Plus,
-  Trash2,
   Search,
   ChevronLeft as BackIcon,
 } from "lucide-react";
@@ -51,7 +49,10 @@ export default function SalesPointsPage() {
   }, [customers, customerId]);
 
   const transactions = pointData?.transactions || [];
-  const totalPoints = pointData?.total_points_earned || 0;
+  const openingBalance = Number(pointData?.opening_balance) || 0;
+  const totalEarned = Number(pointData?.total_points_earned) || 0;
+  const totalRedeemed = Number(pointData?.total_points_redeemed) || 0;
+  const pointBalance = Number(pointData?.balance ?? openingBalance + totalEarned - totalRedeemed) || 0;
 
   const handleProcess = () => {
     setIsProcessed(true);
@@ -141,7 +142,7 @@ export default function SalesPointsPage() {
             </label>
             <input
               type="text"
-              value={totalPoints.toFixed(2)}
+              value={totalEarned.toFixed(2)}
               disabled
               className="h-6 w-24 px-2 border border-slate-300 rounded text-right bg-slate-50 font-bold text-slate-800"
             />
@@ -184,13 +185,13 @@ export default function SalesPointsPage() {
                 SA
               </td>
               <td className="py-0.5 px-2.5 border-r border-slate-100">
-                01/11/2026
+                {startDate ? formatDate(startDate) : "-"}
               </td>
               <td className="py-0.5 px-2.5 border-r border-slate-100 text-right">
-                0.00
+                -
               </td>
               <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-bold text-emerald-700">
-                0.00
+                {openingBalance.toFixed(2)}
               </td>
               <td className="py-0.5 px-2.5 text-slate-500">
                 Saldo Awal
@@ -211,8 +212,8 @@ export default function SalesPointsPage() {
                 <td className="py-0.5 px-2.5 border-r border-slate-100 text-right">
                   {formatCurrency(tx.total_amount)}
                 </td>
-                <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-bold text-emerald-700">
-                  {tx.point_amount.toFixed(2)}
+                <td className={`py-0.5 px-2.5 border-r border-slate-100 text-right font-bold ${Number(tx.point_amount) < 0 ? "text-rose-600" : "text-emerald-700"}`}>
+                  {Number(tx.point_amount || 0).toFixed(2)}
                 </td>
                 <td className="py-0.5 px-2.5 text-slate-600">
                   {tx.notes}
@@ -223,36 +224,25 @@ export default function SalesPointsPage() {
         </table>
       </div>
 
-      {/* 4. BOTTOM BAR (Sisa Point, Ambil Point Buttons) */}
-      <div className="shrink-0 flex items-center justify-between bg-white p-2 rounded border border-slate-200 shadow-2xs text-[11px]">
-        <div className="flex items-center gap-1.5">
-          <label className="text-slate-700 font-bold whitespace-nowrap">Sisa Point :</label>
-          <input
-            type="text"
-            value={totalPoints.toFixed(2)}
-            disabled
-            className="h-6 w-24 px-2 border border-slate-300 rounded text-right bg-slate-50 font-bold text-emerald-700"
-          />
+      {/* 4. BOTTOM BAR (Ringkasan Point) */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded border border-slate-200 shadow-2xs text-[11px]">
+        <div className="flex items-center gap-4">
+          <span className="text-slate-600">Saldo Awal: <b>{openingBalance.toFixed(2)}</b></span>
+          <span className="text-emerald-700">Didapat: <b>+{totalEarned.toFixed(2)}</b></span>
+          <span className="text-rose-600">Ditukar/Hangus: <b>-{totalRedeemed.toFixed(2)}</b></span>
+          <div className="flex items-center gap-1.5">
+            <label className="text-slate-700 font-bold whitespace-nowrap">Sisa Point :</label>
+            <input
+              type="text"
+              value={pointBalance.toFixed(2)}
+              disabled
+              className="h-6 w-24 px-2 border border-slate-300 rounded text-right bg-slate-50 font-bold text-emerald-700"
+            />
+          </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => alert("Fitur Ambil/Tukar Poin Pelanggan")}
-            className="h-6 px-3 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Ambil Poin</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => alert("Hapus Ambil Poin")}
-            className="h-6 px-3 bg-white hover:bg-slate-50 border border-red-300 text-red-600 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Hapus Ambil Poin</span>
-          </button>
-        </div>
+        <span className="text-slate-500 italic">
+          Penukaran point dilakukan saat transaksi di Kasir / Faktur Penjualan (potongan otomatis tercatat di sini).
+        </span>
       </div>
     </div>
   );

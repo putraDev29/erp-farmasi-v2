@@ -80,7 +80,7 @@ func (h *PurchaseHandler) GetPurchaseOrders(c *gin.Context) {
 		query = query.Where("purchase_orders.date >= ?", startDate)
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("purchase_orders.date <= ?", endDate)
+		query = query.Where("purchase_orders.date <= ?", inclusiveEndDate(endDate))
 	}
 
 	// Filter Status Proses
@@ -233,34 +233,36 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 
 	var req struct {
-		ID           *uuid.UUID `json:"id"`
-		WarehouseID  *uuid.UUID `json:"warehouse_id"`
-		SupplierID   uuid.UUID  `json:"supplier_id" binding:"required"`
-		ExpectedDate   *time.Time `json:"expected_date"`
-		DeliveryMethod string     `json:"delivery_method"`
-		Notes          string     `json:"notes"`
-		TaxPercent   float64    `json:"tax_percent"`
-		Discount     float64    `json:"discount"`
-		ShippingFee  float64    `json:"shipping_fee"`
-		SPType       string     `json:"sp_type"`
-		SPNumber     string     `json:"sp_number"`
-		APJName      string     `json:"apj_name"`
-		APJSIPANo    string     `json:"apj_sipa_no"`
-		DPAmount        float64    `json:"dp_amount"`
-		PaidAmount      float64    `json:"paid_amount"`
-		RemainingAmount float64    `json:"remaining_amount"`
-		PaymentStatus   string     `json:"payment_status"`
-		CashAccountID   *uuid.UUID `json:"cash_account_id"`
-		PbfDocumentURL   string     `json:"pbf_document_url"`
-		ComputerName     string     `json:"computer_name"`
-		UpdateMasterCost bool       `json:"update_master_cost"`
-		Items        []struct {
+		ID                  *uuid.UUID `json:"id"`
+		WarehouseID         *uuid.UUID `json:"warehouse_id"`
+		SupplierID          uuid.UUID  `json:"supplier_id" binding:"required"`
+		ExpectedDate        *time.Time `json:"expected_date"`
+		DeliveryMethod      string     `json:"delivery_method"`
+		Notes               string     `json:"notes"`
+		TaxPercent          float64    `json:"tax_percent"`
+		Discount            float64    `json:"discount"`
+		DiscountPercent     float64    `json:"discount_percent"`
+		NotaDiscountPercent float64    `json:"nota_discount_percent"`
+		ShippingFee         float64    `json:"shipping_fee"`
+		SPType              string     `json:"sp_type"`
+		SPNumber            string     `json:"sp_number"`
+		APJName             string     `json:"apj_name"`
+		APJSIPANo           string     `json:"apj_sipa_no"`
+		DPAmount            float64    `json:"dp_amount"`
+		PaidAmount          float64    `json:"paid_amount"`
+		RemainingAmount     float64    `json:"remaining_amount"`
+		PaymentStatus       string     `json:"payment_status"`
+		CashAccountID       *uuid.UUID `json:"cash_account_id"`
+		PbfDocumentURL      string     `json:"pbf_document_url"`
+		ComputerName        string     `json:"computer_name"`
+		UpdateMasterCost    bool       `json:"update_master_cost"`
+		Items               []struct {
 			SupplierID *uuid.UUID `json:"supplier_id"`
-			ProductID uuid.UUID `json:"product_id" binding:"required"`
-			UnitID    uuid.UUID `json:"unit_id" binding:"required"`
-			Qty       float64   `json:"qty" binding:"required"`
-			UnitPrice float64   `json:"unit_price" binding:"required"`
-			Discount  float64   `json:"discount"`
+			ProductID  uuid.UUID  `json:"product_id" binding:"required"`
+			UnitID     uuid.UUID  `json:"unit_id" binding:"required"`
+			Qty        float64    `json:"qty" binding:"required"`
+			UnitPrice  float64    `json:"unit_price" binding:"required"`
+			Discount   float64    `json:"discount"`
 		} `json:"items" binding:"required"`
 	}
 
@@ -334,37 +336,39 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 	}
 
 	po := models.PurchaseOrder{
-		CompanyID:        companyID,
-		BranchID:         branchID,
-		WarehouseID:      req.WarehouseID,
-		SupplierID:       req.SupplierID,
-		OrderNo:          poNo,
-		Date:             time.Now(),
-		ExpectedDate:     req.ExpectedDate,
-		DeliveryMethod:   deliveryMethod,
-		Status:           "PENDING",
-		ProcessStatus:    "Belum Proses",
-		PaymentStatus:    paymentStatus,
-		DPAmount:         dpAmount,
-		PaidAmount:       paidAmount,
-		RemainingAmount:  remaining,
-		CashAccountID:    req.CashAccountID,
-		Subtotal:         subtotal,
-		TaxPercent:       req.TaxPercent,
-		TaxAmount:        taxAmount,
-		Discount:         req.Discount,
-		ShippingFee:      req.ShippingFee,
-		TotalAmount:      totalAmount,
-		TotalOrderedQty:  totalOrderedQty,
-		TotalReceivedQty: 0,
-		Notes:            req.Notes,
-		SPType:           req.SPType,
-		SPNumber:         spNumber,
-		APJName:          apjName,
-		APJSIPANo:        apjSipaNo,
-		PbfDocumentURL:   req.PbfDocumentURL,
-		ComputerName:     getComputerName(c, req.ComputerName),
-		CreatedBy:        userID,
+		CompanyID:           companyID,
+		BranchID:            branchID,
+		WarehouseID:         req.WarehouseID,
+		SupplierID:          req.SupplierID,
+		OrderNo:             poNo,
+		Date:                time.Now(),
+		ExpectedDate:        req.ExpectedDate,
+		DeliveryMethod:      deliveryMethod,
+		Status:              "PENDING",
+		ProcessStatus:       "Belum Proses",
+		PaymentStatus:       paymentStatus,
+		DPAmount:            dpAmount,
+		PaidAmount:          paidAmount,
+		RemainingAmount:     remaining,
+		CashAccountID:       req.CashAccountID,
+		Subtotal:            subtotal,
+		TaxPercent:          req.TaxPercent,
+		TaxAmount:           taxAmount,
+		Discount:            req.Discount,
+		DiscountPercent:     req.DiscountPercent,
+		NotaDiscountPercent: req.NotaDiscountPercent,
+		ShippingFee:         req.ShippingFee,
+		TotalAmount:         totalAmount,
+		TotalOrderedQty:     totalOrderedQty,
+		TotalReceivedQty:    0,
+		Notes:               req.Notes,
+		SPType:              req.SPType,
+		SPNumber:            spNumber,
+		APJName:             apjName,
+		APJSIPANo:           apjSipaNo,
+		PbfDocumentURL:      req.PbfDocumentURL,
+		ComputerName:        getComputerName(c, req.ComputerName),
+		CreatedBy:           userID,
 	}
 
 	if req.ID != nil && *req.ID != uuid.Nil {
@@ -440,29 +444,31 @@ func (h *PurchaseHandler) UpdatePurchaseOrder(c *gin.Context) {
 	}
 
 	var req struct {
-		WarehouseID   *uuid.UUID `json:"warehouse_id"`
-		SupplierID    uuid.UUID  `json:"supplier_id"`
-		ExpectedDate   *time.Time `json:"expected_date"`
-		DeliveryMethod string     `json:"delivery_method"`
-		Notes          string     `json:"notes"`
-		TaxPercent    float64    `json:"tax_percent"`
-		Discount      float64    `json:"discount"`
-		ShippingFee   float64    `json:"shipping_fee"`
-		Status        string     `json:"status"`
-		ProcessStatus string     `json:"process_status"`
-		SPType        string     `json:"sp_type"`
-		SPNumber      string     `json:"sp_number"`
-		APJName       string     `json:"apj_name"`
-		APJSIPANo     string     `json:"apj_sipa_no"`
-		DPAmount        *float64   `json:"dp_amount"`
-		PaidAmount      *float64   `json:"paid_amount"`
-		RemainingAmount *float64   `json:"remaining_amount"`
-		PaymentStatus   string     `json:"payment_status"`
-		CashAccountID   *uuid.UUID `json:"cash_account_id"`
-		PbfDocumentURL   string     `json:"pbf_document_url"`
-		ComputerName     string     `json:"computer_name"`
-		UpdateMasterCost bool       `json:"update_master_cost"`
-		Items         []struct {
+		WarehouseID         *uuid.UUID `json:"warehouse_id"`
+		SupplierID          uuid.UUID  `json:"supplier_id"`
+		ExpectedDate        *time.Time `json:"expected_date"`
+		DeliveryMethod      string     `json:"delivery_method"`
+		Notes               string     `json:"notes"`
+		TaxPercent          float64    `json:"tax_percent"`
+		Discount            float64    `json:"discount"`
+		DiscountPercent     float64    `json:"discount_percent"`
+		NotaDiscountPercent float64    `json:"nota_discount_percent"`
+		ShippingFee         float64    `json:"shipping_fee"`
+		Status              string     `json:"status"`
+		ProcessStatus       string     `json:"process_status"`
+		SPType              string     `json:"sp_type"`
+		SPNumber            string     `json:"sp_number"`
+		APJName             string     `json:"apj_name"`
+		APJSIPANo           string     `json:"apj_sipa_no"`
+		DPAmount            *float64   `json:"dp_amount"`
+		PaidAmount          *float64   `json:"paid_amount"`
+		RemainingAmount     *float64   `json:"remaining_amount"`
+		PaymentStatus       string     `json:"payment_status"`
+		CashAccountID       *uuid.UUID `json:"cash_account_id"`
+		PbfDocumentURL      string     `json:"pbf_document_url"`
+		ComputerName        string     `json:"computer_name"`
+		UpdateMasterCost    bool       `json:"update_master_cost"`
+		Items               []struct {
 			ID          *uuid.UUID `json:"id"`
 			SupplierID  *uuid.UUID `json:"supplier_id"`
 			ProductID   uuid.UUID  `json:"product_id"`
@@ -527,6 +533,8 @@ func (h *PurchaseHandler) UpdatePurchaseOrder(c *gin.Context) {
 	}
 	po.TaxPercent = req.TaxPercent
 	po.Discount = req.Discount
+	po.DiscountPercent = req.DiscountPercent
+	po.NotaDiscountPercent = req.NotaDiscountPercent
 	po.ShippingFee = req.ShippingFee
 	po.UpdatedBy = &userID
 	po.ComputerName = getComputerName(c, req.ComputerName)
@@ -739,7 +747,45 @@ func (h *PurchaseHandler) DeletePurchaseOrder(c *gin.Context) {
 		return
 	}
 
+	// PO yang sudah dibayar (uang muka / pembayaran hutang) tidak boleh dihapus
+	var payDetailCount int64
+	database.DB.Model(&models.SupplierPaymentDetail{}).Where("purchase_order_id = ?", po.ID).Count(&payDetailCount)
+	if po.PaidAmount > 0 || payDetailCount > 0 {
+		utils.SendError(c, http.StatusBadRequest, "Pesanan Pembelian sudah memiliki pembayaran. Hapus pembayarannya di menu Bayar Hutang terlebih dahulu.", nil)
+		return
+	}
+
+	// Faktur pembelian yang berasal dari PO ini
+	var linkedPurchases []models.Purchase
+	database.DB.Where("company_id = ? AND purchase_order_id = ?", companyID, po.ID).Find(&linkedPurchases)
+	for _, p := range linkedPurchases {
+		processed := p.IsVerified || p.Status == "POSTED" ||
+			p.VerificationStatus == "APPROVED" || p.VerificationStatus == "SELESAI" || p.VerificationStatus == "VERIFIKASI_GUDANG" ||
+			p.PaidAmount > 0
+		if processed {
+			utils.SendError(c, http.StatusBadRequest,
+				fmt.Sprintf("Pesanan Pembelian tidak dapat dihapus karena barangnya sudah diterima/diproses pada faktur %s. Gunakan tombol Batalkan Sisa PO untuk membatalkan kebutuhan yang belum dipenuhi.", p.InvoiceNo), nil)
+			return
+		}
+		var paid int64
+		database.DB.Model(&models.SupplierPaymentDetail{}).Where("purchase_id = ?", p.ID).Count(&paid)
+		if paid > 0 {
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Faktur %s dari PO ini sudah memiliki pembayaran. Hapus pembayarannya terlebih dahulu.", p.InvoiceNo), nil)
+			return
+		}
+	}
+
 	tx := database.DB.Begin()
+	// Faktur draft hasil "Kirim ke Supplier" yang barangnya belum diterima ikut dihapus,
+	// supaya tidak tertinggal faktur tanpa PO di menu Pembelian.
+	for _, p := range linkedPurchases {
+		tx.Where("purchase_id = ?", p.ID).Delete(&models.PurchaseItem{})
+		if err := tx.Delete(&p).Error; err != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus faktur draft dari PO", err.Error())
+			return
+		}
+	}
 	deleteExistingJournal(tx, companyID, "PURCHASE_ORDER", po.OrderNo)
 	var oldTrxs []models.CashTransaction
 	descPattern := "%" + po.OrderNo + "%"
@@ -801,7 +847,7 @@ func (h *PurchaseHandler) GetPurchases(c *gin.Context) {
 		if len(endDate) == 10 {
 			query = query.Where("purchases.date <= ?", endDate+" 23:59:59")
 		} else {
-			query = query.Where("purchases.date <= ?", endDate)
+			query = query.Where("purchases.date <= ?", inclusiveEndDate(endDate))
 		}
 	}
 
@@ -880,26 +926,28 @@ func (h *PurchaseHandler) CreatePurchase(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 
 	var req struct {
-		ID              *uuid.UUID `json:"id"`
-		WarehouseID     uuid.UUID  `json:"warehouse_id" binding:"required"`
-		SupplierID      uuid.UUID  `json:"supplier_id" binding:"required"`
-		PurchaseOrderID *uuid.UUID `json:"purchase_order_id"`
-		DueDate         time.Time  `json:"due_date"`
-		DeliveryMethod  string     `json:"delivery_method"`
-		Notes           string     `json:"notes"`
-		TaxPercent      float64    `json:"tax_percent"`
-		Discount        float64    `json:"discount"`
-		ShippingFee     float64    `json:"shipping_fee"`
-		DPAmount        float64    `json:"dp_amount"`
-		PaidAmount      float64    `json:"paid_amount"`
-		CashAccountID   *uuid.UUID `json:"cash_account_id"`
-		ComputerName    string     `json:"computer_name"`
-		PBFInvoiceNo       string  `json:"pbf_invoice_no"`
-		PBFDeliveryOrderNo string  `json:"pbf_delivery_order_no"`
-		TaxInvoiceNo       string  `json:"tax_invoice_no"`
-		IsVerified         *bool   `json:"is_verified"`
-		UpdateMasterCost   bool    `json:"update_master_cost"`
-		Items           []struct {
+		ID                  *uuid.UUID `json:"id"`
+		WarehouseID         uuid.UUID  `json:"warehouse_id" binding:"required"`
+		SupplierID          uuid.UUID  `json:"supplier_id" binding:"required"`
+		PurchaseOrderID     *uuid.UUID `json:"purchase_order_id"`
+		DueDate             time.Time  `json:"due_date"`
+		DeliveryMethod      string     `json:"delivery_method"`
+		Notes               string     `json:"notes"`
+		TaxPercent          float64    `json:"tax_percent"`
+		Discount            float64    `json:"discount"`
+		DiscountPercent     float64    `json:"discount_percent"`
+		NotaDiscountPercent float64    `json:"nota_discount_percent"`
+		ShippingFee         float64    `json:"shipping_fee"`
+		DPAmount            float64    `json:"dp_amount"`
+		PaidAmount          float64    `json:"paid_amount"`
+		CashAccountID       *uuid.UUID `json:"cash_account_id"`
+		ComputerName        string     `json:"computer_name"`
+		PBFInvoiceNo        string     `json:"pbf_invoice_no"`
+		PBFDeliveryOrderNo  string     `json:"pbf_delivery_order_no"`
+		TaxInvoiceNo        string     `json:"tax_invoice_no"`
+		IsVerified          *bool      `json:"is_verified"`
+		UpdateMasterCost    bool       `json:"update_master_cost"`
+		Items               []struct {
 			ProductID   uuid.UUID   `json:"product_id" binding:"required"`
 			UnitID      uuid.UUID   `json:"unit_id"`
 			Qty         float64     `json:"qty" binding:"required"`
@@ -995,37 +1043,39 @@ func (h *PurchaseHandler) CreatePurchase(c *gin.Context) {
 	// Faktur pembelian baru SELALU berstatus DRAFT & MENUNGGU_PENERIMAAN.
 	// Stok obat, hutang, dan jurnal akuntansi HANYA terbentuk setelah verifikasi Petugas Gudang (Fisik) & Admin (Approval).
 	purchase := models.Purchase{
-		CompanyID:          companyID,
-		BranchID:           branchID,
-		WarehouseID:        req.WarehouseID,
-		SupplierID:         req.SupplierID,
-		PurchaseOrderID:    req.PurchaseOrderID,
-		InvoiceNo:          invNo,
-		Date:               time.Now(),
-		DueDate:            dueDate,
-		DeliveryMethod:     deliveryMethod,
-		Status:             "DRAFT",
-		VerificationStatus: "MENUNGGU_PENERIMAAN",
-		PaymentStatus:      paymentStatus,
-		Subtotal:           subtotal,
-		TaxPercent:         req.TaxPercent,
-		TaxAmount:          taxAmount,
-		Discount:           req.Discount,
-		ShippingFee:        req.ShippingFee,
-		TotalAmount:        totalAmount,
-		DPAmount:           req.DPAmount,
-		PaidAmount:         req.PaidAmount,
-		RemainingAmount:    remaining,
-		CashAccountID:      req.CashAccountID,
-		Notes:              req.Notes,
-		PBFInvoiceNo:       req.PBFInvoiceNo,
-		PBFDeliveryOrderNo: req.PBFDeliveryOrderNo,
-		TaxInvoiceNo:       req.TaxInvoiceNo,
-		ComputerName:       computer,
-		IsVerified:         false,
-		VerifiedAt:         nil,
-		VerifiedBy:         nil,
-		CreatedBy:          userID,
+		CompanyID:           companyID,
+		BranchID:            branchID,
+		WarehouseID:         req.WarehouseID,
+		SupplierID:          req.SupplierID,
+		PurchaseOrderID:     req.PurchaseOrderID,
+		InvoiceNo:           invNo,
+		Date:                time.Now(),
+		DueDate:             dueDate,
+		DeliveryMethod:      deliveryMethod,
+		Status:              "DRAFT",
+		VerificationStatus:  "MENUNGGU_PENERIMAAN",
+		PaymentStatus:       paymentStatus,
+		Subtotal:            subtotal,
+		TaxPercent:          req.TaxPercent,
+		TaxAmount:           taxAmount,
+		Discount:            req.Discount,
+		DiscountPercent:     req.DiscountPercent,
+		NotaDiscountPercent: req.NotaDiscountPercent,
+		ShippingFee:         req.ShippingFee,
+		TotalAmount:         totalAmount,
+		DPAmount:            req.DPAmount,
+		PaidAmount:          req.PaidAmount,
+		RemainingAmount:     remaining,
+		CashAccountID:       req.CashAccountID,
+		Notes:               req.Notes,
+		PBFInvoiceNo:        req.PBFInvoiceNo,
+		PBFDeliveryOrderNo:  req.PBFDeliveryOrderNo,
+		TaxInvoiceNo:        req.TaxInvoiceNo,
+		ComputerName:        computer,
+		IsVerified:          false,
+		VerifiedAt:          nil,
+		VerifiedBy:          nil,
+		CreatedBy:           userID,
 	}
 
 	if req.ID != nil && *req.ID != uuid.Nil {
@@ -1126,24 +1176,26 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 	}
 
 	var req struct {
-		WarehouseID     uuid.UUID  `json:"warehouse_id"`
-		SupplierID      uuid.UUID  `json:"supplier_id"`
-		PurchaseOrderID *uuid.UUID `json:"purchase_order_id"`
-		DueDate         time.Time  `json:"due_date"`
-		DeliveryMethod  string     `json:"delivery_method"`
-		Notes           string     `json:"notes"`
-		TaxPercent      float64    `json:"tax_percent"`
-		Discount        float64    `json:"discount"`
-		ShippingFee     float64    `json:"shipping_fee"`
-		DPAmount        float64    `json:"dp_amount"`
-		PaidAmount      float64    `json:"paid_amount"`
-		CashAccountID   *uuid.UUID `json:"cash_account_id"`
-		PBFInvoiceNo       string  `json:"pbf_invoice_no"`
-		PBFDeliveryOrderNo string  `json:"pbf_delivery_order_no"`
-		TaxInvoiceNo       string  `json:"tax_invoice_no"`
-		IsVerified         *bool   `json:"is_verified"`
-		UpdateMasterCost   bool    `json:"update_master_cost"`
-		Items           []struct {
+		WarehouseID         uuid.UUID  `json:"warehouse_id"`
+		SupplierID          uuid.UUID  `json:"supplier_id"`
+		PurchaseOrderID     *uuid.UUID `json:"purchase_order_id"`
+		DueDate             time.Time  `json:"due_date"`
+		DeliveryMethod      string     `json:"delivery_method"`
+		Notes               string     `json:"notes"`
+		TaxPercent          float64    `json:"tax_percent"`
+		Discount            float64    `json:"discount"`
+		DiscountPercent     float64    `json:"discount_percent"`
+		NotaDiscountPercent float64    `json:"nota_discount_percent"`
+		ShippingFee         float64    `json:"shipping_fee"`
+		DPAmount            float64    `json:"dp_amount"`
+		PaidAmount          float64    `json:"paid_amount"`
+		CashAccountID       *uuid.UUID `json:"cash_account_id"`
+		PBFInvoiceNo        string     `json:"pbf_invoice_no"`
+		PBFDeliveryOrderNo  string     `json:"pbf_delivery_order_no"`
+		TaxInvoiceNo        string     `json:"tax_invoice_no"`
+		IsVerified          *bool      `json:"is_verified"`
+		UpdateMasterCost    bool       `json:"update_master_cost"`
+		Items               []struct {
 			ProductID uuid.UUID `json:"product_id"`
 			UnitID    uuid.UUID `json:"unit_id"`
 			Qty       float64   `json:"qty"`
@@ -1185,6 +1237,8 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 	purchase.TaxInvoiceNo = req.TaxInvoiceNo
 	purchase.TaxPercent = req.TaxPercent
 	purchase.Discount = req.Discount
+	purchase.DiscountPercent = req.DiscountPercent
+	purchase.NotaDiscountPercent = req.NotaDiscountPercent
 	purchase.ShippingFee = req.ShippingFee
 	purchase.DPAmount = req.DPAmount
 	purchase.PaidAmount = req.PaidAmount
@@ -1201,6 +1255,11 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 		if *req.IsVerified && !wasVerified && purchase.VerificationStatus != "VERIFIKASI_GUDANG" {
 			tx.Rollback()
 			utils.SendError(c, http.StatusBadRequest, "Faktur pembelian belum dapat diverifikasi: barang belum diterima & diperiksa oleh Petugas Gudang. Stok baru bertambah setelah gudang menerima barang.", nil)
+			return
+		}
+		if *req.IsVerified && !wasVerified && strings.TrimSpace(purchase.PBFInvoiceNo) == "" {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "No. Faktur PBF / Supplier wajib diisi sebelum verifikasi.", "pbf_invoice_no required")
 			return
 		}
 		if *req.IsVerified && !wasVerified {
@@ -1562,6 +1621,22 @@ func (h *PurchaseHandler) VerifyPurchase(c *gin.Context) {
 		return
 	}
 
+	// No. Faktur Supplier wajib diisi sebelum verifikasi (boleh dikirim bersama request ini)
+	var verifyReq struct {
+		PBFInvoiceNo string `json:"pbf_invoice_no"`
+	}
+	_ = c.ShouldBindJSON(&verifyReq)
+	if no := strings.TrimSpace(verifyReq.PBFInvoiceNo); no != "" {
+		if rejectDuplicatePBFInvoiceNo(c, companyID, purchase.ID, no) {
+			return
+		}
+		purchase.PBFInvoiceNo = no
+	}
+	if strings.TrimSpace(purchase.PBFInvoiceNo) == "" {
+		utils.SendError(c, http.StatusBadRequest, "No. Faktur PBF / Supplier wajib diisi sebelum verifikasi.", "pbf_invoice_no required")
+		return
+	}
+
 	tx := database.DB.Begin()
 
 	now := time.Now()
@@ -1627,6 +1702,10 @@ func (h *PurchaseHandler) VerifyPurchase(c *gin.Context) {
 			tx.Rollback()
 			utils.SendError(c, http.StatusBadRequest, "Gagal memasukkan stok: "+err.Error(), nil)
 			return
+		}
+		// Barcode expired per item/batch: dibuat saat verifikasi Admin (batch & ED sudah diisi)
+		if code := services.AssignExpiryBarcode(tx, purchase.WarehouseID, it.ProductID, batchNo, it.ExpiredDate); code != "" {
+			tx.Model(&models.PurchaseItem{}).Where("id = ?", it.ID).Update("expiry_barcode", code)
 		}
 
 		// Update harga pokok dan harga jual otomatis jika ada harga beli
@@ -2293,6 +2372,12 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&req)
 
+	// No. Faktur Supplier wajib diisi sebelum verifikasi admin
+	if strings.TrimSpace(req.PBFInvoiceNo) == "" && strings.TrimSpace(purchase.PBFInvoiceNo) == "" {
+		utils.SendError(c, http.StatusBadRequest, "No. Faktur PBF / Supplier wajib diisi sebelum verifikasi.", "pbf_invoice_no required")
+		return
+	}
+
 	// Validasi duplikasi dokumen PBF, Surat Jalan, & Faktur Pajak terhadap transaksi lain di database
 	pbfInv := strings.TrimSpace(req.PBFInvoiceNo)
 	if pbfInv != "" {
@@ -2459,6 +2544,10 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 			tx.Rollback()
 			utils.SendError(c, http.StatusBadRequest, "Gagal memasukkan stok: "+err.Error(), nil)
 			return
+		}
+		// Barcode expired per item/batch: dibuat saat verifikasi Admin (batch & ED sudah diisi)
+		if code := services.AssignExpiryBarcode(tx, purchase.WarehouseID, it.ProductID, batchNo, it.ExpiredDate); code != "" {
+			tx.Model(&models.PurchaseItem{}).Where("id = ?", it.ID).Update("expiry_barcode", code)
 		}
 
 		var prod models.Product
@@ -2989,34 +3078,36 @@ func (h *PurchaseHandler) SendPOToSupplier(c *gin.Context) {
 		}
 
 		purchase := models.Purchase{
-			CompanyID:          companyID,
-			BranchID:           branchID,
-			WarehouseID:        whID,
-			SupplierID:         po.SupplierID,
-			PurchaseOrderID:    &po.ID,
-			InvoiceNo:          invNo,
-			Date:               time.Now(),
-			DueDate:            dueDate,
-			Status:             "DRAFT",
-			PaymentStatus:      "UNPAID",
-			VerificationStatus: "MENUNGGU_PENERIMAAN",
-			IsVerified:         false,
-			Subtotal:           po.Subtotal,
-			TaxPercent:         po.TaxPercent,
-			TaxAmount:          po.TaxAmount,
-			Discount:           po.Discount,
-			ShippingFee:        po.ShippingFee,
-			TotalAmount:        po.TotalAmount,
-			PaidAmount:         po.PaidAmount,
-			RemainingAmount:    po.TotalAmount - po.PaidAmount,
+			CompanyID:           companyID,
+			BranchID:            branchID,
+			WarehouseID:         whID,
+			SupplierID:          po.SupplierID,
+			PurchaseOrderID:     &po.ID,
+			InvoiceNo:           invNo,
+			Date:                time.Now(),
+			DueDate:             dueDate,
+			Status:              "DRAFT",
+			PaymentStatus:       "UNPAID",
+			VerificationStatus:  "MENUNGGU_PENERIMAAN",
+			IsVerified:          false,
+			Subtotal:            po.Subtotal,
+			TaxPercent:          po.TaxPercent,
+			TaxAmount:           po.TaxAmount,
+			Discount:            po.Discount,
+			DiscountPercent:     po.DiscountPercent,
+			NotaDiscountPercent: po.NotaDiscountPercent,
+			ShippingFee:         po.ShippingFee,
+			TotalAmount:         po.TotalAmount,
+			PaidAmount:          po.PaidAmount,
+			RemainingAmount:     po.TotalAmount - po.PaidAmount,
 			Notes: func() string {
 				if po.Notes != "" {
 					return po.Notes
 				}
 				return fmt.Sprintf("PO Dikirim ke Supplier: %s", po.OrderNo)
 			}(),
-			ComputerName:       getComputerName(c),
-			CreatedBy:          po.CreatedBy,
+			ComputerName: getComputerName(c),
+			CreatedBy:    po.CreatedBy,
 		}
 
 		if err := tx.Create(&purchase).Error; err != nil {
@@ -3314,7 +3405,7 @@ func (h *PurchaseHandler) GetPurchaseReturns(c *gin.Context) {
 		query = query.Where("purchase_returns.date >= ?", startDate)
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("purchase_returns.date <= ?", endDate)
+		query = query.Where("purchase_returns.date <= ?", inclusiveEndDate(endDate))
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
@@ -3477,17 +3568,17 @@ func (h *PurchaseHandler) CreatePurchaseReturn(c *gin.Context) {
 	}
 
 	var req struct {
-		ReturnMode     string          `json:"return_mode"` // MODE_1 or MODE_2
+		ReturnMode     string          `json:"return_mode"`     // MODE_1 or MODE_2
 		DeliveryMethod string          `json:"delivery_method"` // DIAMBIL or DIKIRIM
 		PurchaseID     *uuid.UUID      `json:"purchase_id"`
-		WarehouseID  uuid.UUID       `json:"warehouse_id" binding:"required"`
-		SupplierID   uuid.UUID       `json:"supplier_id" binding:"required"`
-		TaxType      string          `json:"tax_type"` // NON, INCLUDE, EXCLUDE
-		TaxPercent   float64         `json:"tax_percent"`
-		OtherCost    float64         `json:"other_cost"`
-		Reason       string          `json:"reason"`
-		ComputerName string          `json:"computer_name"`
-		Items        []ReturnItemReq `json:"items" binding:"required"`
+		WarehouseID    uuid.UUID       `json:"warehouse_id" binding:"required"`
+		SupplierID     uuid.UUID       `json:"supplier_id" binding:"required"`
+		TaxType        string          `json:"tax_type"` // NON, INCLUDE, EXCLUDE
+		TaxPercent     float64         `json:"tax_percent"`
+		OtherCost      float64         `json:"other_cost"`
+		Reason         string          `json:"reason"`
+		ComputerName   string          `json:"computer_name"`
+		Items          []ReturnItemReq `json:"items" binding:"required"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -3631,7 +3722,7 @@ func (h *PurchaseHandler) CreatePurchaseReturn(c *gin.Context) {
 		OtherCost:           req.OtherCost,
 		TotalAmount:         totalAmount,
 		AcceptedTotalAmount: totalAmount, // Default sama dengan total amount
-		Status:              "DRAFT",      // Alur Verifikasi: Dimulai dari status DRAFT
+		Status:              "DRAFT",     // Alur Verifikasi: Dimulai dari status DRAFT
 		Reason:              req.Reason,
 		ComputerName:        computer,
 		CreatedBy:           userID,
@@ -4990,27 +5081,27 @@ func (h *PurchaseHandler) GetReturnablePurchaseItems(c *gin.Context) {
 	}
 
 	type ReturnableItemDTO struct {
-		PurchaseID        uuid.UUID  `json:"purchase_id"`
-		InvoiceNo         string     `json:"invoice_no"`
-		SupplierID        uuid.UUID  `json:"supplier_id"`
-		SupplierName      string     `json:"supplier_name"`
-		WarehouseID       uuid.UUID  `json:"warehouse_id"`
-		PurchaseItemID    uuid.UUID  `json:"purchase_item_id"`
-		ProductID         uuid.UUID  `json:"product_id"`
-		ProductCode       string     `json:"product_code"`
-		ProductName       string     `json:"product_name"`
-		Brand             string     `json:"brand"`
-		UnitID            uuid.UUID  `json:"unit_id"`
-		UnitName          string     `json:"unit_name"`
-		PurchasedQty      float64    `json:"purchased_qty"`
-		AlreadyReturnQty  float64    `json:"already_returned_qty"`
-		RemainingQty      float64    `json:"remaining_qty"`
-		CurrentStock      float64    `json:"current_stock"`
-		UnitPrice         float64    `json:"unit_price"`
-		Discount          float64    `json:"discount"`
-		DiscountPercent   float64    `json:"discount_percent"`
-		BatchNumber       string     `json:"batch_number"`
-		ExpiredDate       *time.Time `json:"expired_date"`
+		PurchaseID       uuid.UUID  `json:"purchase_id"`
+		InvoiceNo        string     `json:"invoice_no"`
+		SupplierID       uuid.UUID  `json:"supplier_id"`
+		SupplierName     string     `json:"supplier_name"`
+		WarehouseID      uuid.UUID  `json:"warehouse_id"`
+		PurchaseItemID   uuid.UUID  `json:"purchase_item_id"`
+		ProductID        uuid.UUID  `json:"product_id"`
+		ProductCode      string     `json:"product_code"`
+		ProductName      string     `json:"product_name"`
+		Brand            string     `json:"brand"`
+		UnitID           uuid.UUID  `json:"unit_id"`
+		UnitName         string     `json:"unit_name"`
+		PurchasedQty     float64    `json:"purchased_qty"`
+		AlreadyReturnQty float64    `json:"already_returned_qty"`
+		RemainingQty     float64    `json:"remaining_qty"`
+		CurrentStock     float64    `json:"current_stock"`
+		UnitPrice        float64    `json:"unit_price"`
+		Discount         float64    `json:"discount"`
+		DiscountPercent  float64    `json:"discount_percent"`
+		BatchNumber      string     `json:"batch_number"`
+		ExpiredDate      *time.Time `json:"expired_date"`
 	}
 
 	results := make([]ReturnableItemDTO, 0)
@@ -5188,7 +5279,11 @@ func (h *PurchaseHandler) GetPriceHistory(c *gin.Context) {
 		Joins("JOIN suppliers ON suppliers.id = purchases.supplier_id").
 		Joins("JOIN products ON products.id = purchase_items.product_id").
 		Joins("JOIN units ON units.id = purchase_items.unit_id").
-		Where("purchases.company_id = ?", companyID)
+		Where("purchases.company_id = ?", companyID).
+		// Hanya faktur & item yang masih aktif dan sudah diverifikasi (harga beli final)
+		Where("purchases.deleted_at IS NULL AND purchase_items.deleted_at IS NULL").
+		Where("COALESCE(purchases.status, '') <> 'CANCELLED'").
+		Where("(purchases.is_verified = true OR purchases.verification_status IN ('APPROVED', 'SELESAI'))")
 
 	// Filter Supplier
 	if supplierID := c.Query("supplier_id"); supplierID != "" && supplierID != "all" {
@@ -5216,7 +5311,7 @@ func (h *PurchaseHandler) GetPriceHistory(c *gin.Context) {
 		if len(endDate) == 10 {
 			query = query.Where("purchases.date <= ?", endDate+" 23:59:59")
 		} else {
-			query = query.Where("purchases.date <= ?", endDate)
+			query = query.Where("purchases.date <= ?", inclusiveEndDate(endDate))
 		}
 	}
 
@@ -5273,7 +5368,7 @@ func (h *PurchaseHandler) GetSupplierPayments(c *gin.Context) {
 		if len(endDate) == 10 {
 			query = query.Where("supplier_payments.date <= ?", endDate+" 23:59:59")
 		} else {
-			query = query.Where("supplier_payments.date <= ?", endDate)
+			query = query.Where("supplier_payments.date <= ?", inclusiveEndDate(endDate))
 		}
 	}
 
@@ -5400,6 +5495,7 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 		PaymentMethod string     `json:"payment_method" binding:"required"` // TUNAI, TRANSFER, CEK_BG, etc.
 		CheckNo       string     `json:"check_no"`                          // Nomor Cek/BG
 		Notes         string     `json:"notes"`
+		Date          string     `json:"date"` // tanggal bayar (YYYY-MM-DD), kosong = hari ini
 		Allocations   []struct {
 			PurchaseID      *uuid.UUID `json:"purchase_id"`
 			PurchaseOrderID *uuid.UUID `json:"purchase_order_id"`
@@ -5455,6 +5551,35 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 	if len(req.Allocations) == 0 && len(req.Returns) == 0 {
 		utils.SendError(c, http.StatusBadRequest, "Pilih setidaknya satu faktur hutang atau retur yang akan diproses", nil)
 		return
+	}
+
+	// Tanggal bayar: boleh mundur (pembayaran yang terlambat dicatat), tidak boleh ke depan
+	payDate := time.Now()
+	if strings.TrimSpace(req.Date) != "" {
+		d, errD := time.ParseInLocation("2006-01-02", strings.TrimSpace(req.Date), time.Local)
+		if errD != nil {
+			utils.SendError(c, http.StatusBadRequest, "Tanggal bayar tidak valid", nil)
+			return
+		}
+		if d.After(payDate) {
+			utils.SendError(c, http.StatusBadRequest, "Tanggal bayar tidak boleh melebihi hari ini", nil)
+			return
+		}
+		if d.Format("2006-01-02") != payDate.Format("2006-01-02") {
+			payDate = time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, time.Local)
+		}
+	}
+	for _, al := range req.Allocations {
+		if al.PurchaseID == nil || *al.PurchaseID == uuid.Nil {
+			continue
+		}
+		var pd models.Purchase
+		if errP := database.DB.Select("invoice_no, date").Where("id = ? AND company_id = ?", *al.PurchaseID, companyID).First(&pd).Error; errP == nil &&
+			payDate.Format("2006-01-02") < pd.Date.Format("2006-01-02") {
+			utils.SendError(c, http.StatusBadRequest,
+				fmt.Sprintf("Tanggal bayar (%s) tidak boleh sebelum tanggal faktur %s (%s)", payDate.Format("02/01/2006"), pd.InvoiceNo, pd.Date.Format("02/01/2006")), nil)
+			return
+		}
 	}
 
 	tx := database.DB.Begin()
@@ -5554,7 +5679,7 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 		BranchID:         branchID,
 		SupplierID:       req.SupplierID,
 		PaymentNo:        payNo,
-		Date:             time.Now(),
+		Date:             payDate,
 		BankID:           req.BankID,
 		PaymentMethod:    req.PaymentMethod,
 		CheckNo:          req.CheckNo,
@@ -5745,7 +5870,7 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 	_, err = services.PostDoubleEntryJournal(tx, services.JournalPostParams{
 		CompanyID:   companyID,
 		BranchID:    branchID,
-		Date:        time.Now(),
+		Date:        payDate,
 		RefType:     "PAYMENT_OUT",
 		RefNo:       payment.PaymentNo,
 		Description: fmt.Sprintf("Pembayaran Utang ke Pemasok (%s)", payment.PaymentNo),
@@ -5770,18 +5895,10 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 	utils.SendCreated(c, "Pembayaran utang berhasil dicatat", payment)
 }
 
-func (h *PurchaseHandler) DeleteSupplierPayment(c *gin.Context) {
-	id := c.Param("id")
-	companyID := c.MustGet("company_id").(uuid.UUID)
-
-	var payment models.SupplierPayment
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&payment).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Pembayaran utang tidak ditemukan", err.Error())
-		return
-	}
-
-	tx := database.DB.Begin()
-	userID := c.MustGet("user_id").(uuid.UUID)
+// reverseSupplierPaymentTx membalik seluruh efek sebuah pembayaran hutang:
+// retur yang ikut diselesaikan, alokasi ke faktur/PO, jurnal, dan transaksi kas.
+// Dipakai saat pembayaran dihapus maupun saat BG/Cek dinyatakan BATAL / ditolak bank.
+func reverseSupplierPaymentTx(tx *gorm.DB, payment *models.SupplierPayment, companyID, userID uuid.UUID) {
 
 	// Batalkan penyelesaian retur yang ikut dalam pembayaran ini (sisa hutang & kas dikembalikan)
 	var linkedReturns []models.PurchaseReturn
@@ -5858,6 +5975,25 @@ func (h *PurchaseHandler) DeleteSupplierPayment(c *gin.Context) {
 
 	if len(linkedReturns) > 0 {
 		_ = services.SyncAllAccountBalances(tx, companyID)
+	}
+}
+
+func (h *PurchaseHandler) DeleteSupplierPayment(c *gin.Context) {
+	id := c.Param("id")
+	companyID := c.MustGet("company_id").(uuid.UUID)
+
+	var payment models.SupplierPayment
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&payment).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Pembayaran utang tidak ditemukan", err.Error())
+		return
+	}
+
+	tx := database.DB.Begin()
+	userID := c.MustGet("user_id").(uuid.UUID)
+
+	// BG yang sudah dibatalkan sudah dibalik saat statusnya diubah ke BATAL
+	if payment.CheckStatus != "BATAL" {
+		reverseSupplierPaymentTx(tx, &payment, companyID, userID)
 	}
 
 	if err := tx.Delete(&payment).Error; err != nil {
@@ -6230,24 +6366,61 @@ func (h *PurchaseHandler) UpdateBGCheckStatus(c *gin.Context) {
 		return
 	}
 
-	payment.CheckStatus = req.CheckStatus
-	payment.IsCheckCleared = req.IsCheckCleared
-	if req.CheckClearedDate != nil {
-		payment.CheckClearedDate = req.CheckClearedDate
-	} else if req.IsCheckCleared || req.CheckStatus == "LUNAS" {
-		now := time.Now()
-		payment.CheckClearedDate = &now
-		payment.IsCheckCleared = true
+	req.CheckStatus = strings.ToUpper(strings.TrimSpace(req.CheckStatus))
+	if req.CheckStatus != "LUNAS" && req.CheckStatus != "BELUM_LUNAS" && req.CheckStatus != "BATAL" {
+		utils.SendError(c, http.StatusBadRequest, "Status BG/Cek tidak dikenal", nil)
+		return
+	}
+	if payment.CheckStatus == "BATAL" {
+		if req.CheckStatus == "BATAL" {
+			utils.SendSuccess(c, "BG/Cek sudah berstatus batal", payment)
+			return
+		}
+		utils.SendError(c, http.StatusBadRequest, "BG/Cek ini sudah dibatalkan dan pembayarannya sudah dibalik. Buat pembayaran hutang baru bila supplier menerima BG/Cek pengganti.", nil)
+		return
+	}
+
+	tx := database.DB.Begin()
+	msg := "Status BG/Cek berhasil diperbarui"
+	if req.CheckStatus == "BATAL" {
+		// BG ditolak / dibatalkan: hutang dibuka kembali, jurnal & kas keluar dibalik
+		reverseSupplierPaymentTx(tx, &payment, companyID, userID)
+		payment.CheckStatus = "BATAL"
+		payment.IsCheckCleared = false
+		payment.CheckClearedDate = nil
+		note := fmt.Sprintf("BG/Cek dibatalkan %s, pembayaran dibalik (hutang dibuka kembali)", time.Now().Format("02/01/2006 15:04"))
+		if strings.TrimSpace(payment.Notes) != "" {
+			payment.Notes = payment.Notes + " | " + note
+		} else {
+			payment.Notes = note
+		}
+		msg = "BG/Cek dibatalkan. Hutang pada faktur terkait dibuka kembali dan jurnal pembayaran dibatalkan."
+	} else {
+		payment.CheckStatus = req.CheckStatus
+		payment.IsCheckCleared = req.IsCheckCleared || req.CheckStatus == "LUNAS"
+		if !payment.IsCheckCleared {
+			payment.CheckClearedDate = nil
+		} else if req.CheckClearedDate != nil {
+			payment.CheckClearedDate = req.CheckClearedDate
+		} else if payment.CheckClearedDate == nil {
+			now := time.Now()
+			payment.CheckClearedDate = &now
+		}
 	}
 	payment.UpdatedBy = &userID
 
-	if err := database.DB.Save(&payment).Error; err != nil {
+	if err := tx.Omit(clause.Associations).Save(&payment).Error; err != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengupdate status BG/Cek", err.Error())
+		return
+	}
+	if err := tx.Commit().Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mengupdate status BG/Cek", err.Error())
 		return
 	}
 
 	database.DB.Preload("Supplier").Preload("Bank").First(&payment, payment.ID)
-	utils.SendSuccess(c, "Status BG/Cek berhasil diperbarui", payment)
+	utils.SendSuccess(c, msg, payment)
 }
 
 func syncPurchaseCashTransaction(tx *gorm.DB, purchase *models.Purchase, companyID, branchID, userID uuid.UUID, cashCode string) {
@@ -6628,6 +6801,7 @@ func (h *PurchaseHandler) CheckPurchaseTaxInvoice(c *gin.Context) {
 //  1. pihak (supplier/pelanggan) & produk sama, faktur dibuat sebelum retur (batch sama diprioritaskan);
 //  2. pihak & produk sama, kapan pun;
 //  3. produk & batch sama, pihak mana pun.
+//
 // Nama tabel/kolom hanya diisi dari konstanta pemanggil, bukan dari input user.
 func inferReturnSourceInvoice(invTable, itemTable, itemFK, refCol, partyCol string, companyID, partyID, productID uuid.UUID, batch string, before time.Time) *models.ReturnSourceInvoice {
 	base := fmt.Sprintf(`SELECT p.id, p.invoice_no, p.%s AS ref_no, p.date
@@ -6658,4 +6832,14 @@ func inferReturnSourceInvoice(invTable, itemTable, itemFK, refCol, partyCol stri
 		}
 	}
 	return nil
+}
+
+// rejectDuplicatePBFInvoiceNo mengirim 400 bila No. Faktur Supplier sudah dipakai faktur lain.
+func rejectDuplicatePBFInvoiceNo(c *gin.Context, companyID, purchaseID uuid.UUID, no string) bool {
+	var dup models.Purchase
+	if err := database.DB.Select("id, invoice_no").Where("company_id = ? AND id != ? AND LOWER(pbf_invoice_no) = LOWER(?)", companyID, purchaseID, no).First(&dup).Error; err == nil {
+		utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("No. Faktur PBF / Supplier \"%s\" sudah ada di database (Faktur %s). Gunakan nomor yang berbeda.", no, dup.InvoiceNo), nil)
+		return true
+	}
+	return false
 }

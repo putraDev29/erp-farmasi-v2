@@ -14,6 +14,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type CompanyHandler struct{}
@@ -146,6 +148,7 @@ func (h *CompanyHandler) GetWarehouses(c *gin.Context) {
 }
 
 func (h *CompanyHandler) CreateWarehouse(c *gin.Context) {
+	companyID := c.MustGet("company_id").(uuid.UUID)
 	var wh models.Warehouse
 	if err := c.ShouldBindJSON(&wh); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data gudang tidak valid", err.Error())
@@ -155,11 +158,26 @@ func (h *CompanyHandler) CreateWarehouse(c *gin.Context) {
 	if wh.BranchID == uuid.Nil {
 		wh.BranchID = c.MustGet("branch_id").(uuid.UUID)
 	}
+	if !branchBelongsToCompany(wh.BranchID, companyID) {
+		utils.SendError(c, http.StatusBadRequest, "Cabang tidak valid", "branch not in company")
+		return
+	}
+	wh.ID = uuid.Nil
 
-	if strings.TrimSpace(wh.Code) == "" || strings.EqualFold(wh.Code, "auto") {
+	if isAutoCode(wh.Code) {
 		var count int64
 		database.DB.Model(&models.Warehouse{}).Where("branch_id = ?", wh.BranchID).Count(&count)
-		wh.Code = fmt.Sprintf("GUD-%02d", count+1)
+		for i := count + 1; ; i++ {
+			wh.Code = fmt.Sprintf("GUD-%02d", i)
+			if !warehouseCodeTaken(companyID, wh.Code, uuid.Nil) {
+				break
+			}
+		}
+	}
+	wh.Code = strings.TrimSpace(wh.Code)
+	if warehouseCodeTaken(companyID, wh.Code, uuid.Nil) {
+		utils.SendError(c, http.StatusConflict, fmt.Sprintf("Kode gudang \"%s\" sudah digunakan. Gunakan kode lain.", wh.Code), "duplicate code")
+		return
 	}
 
 	if err := database.DB.Create(&wh).Error; err != nil {
@@ -171,40 +189,106 @@ func (h *CompanyHandler) CreateWarehouse(c *gin.Context) {
 }
 
 func (h *CompanyHandler) UpdateWarehouse(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := uuid.Parse(idStr)
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		utils.SendError(c, http.StatusBadRequest, "ID tidak valid", err.Error())
 		return
 	}
 
 	var wh models.Warehouse
-	if err := database.DB.First(&wh, id).Error; err != nil {
+	if err := database.DB.Where("id = ? AND branch_id IN (?)", id, companyBranchIDs(companyID)).First(&wh).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Gudang tidak ditemukan", err.Error())
 		return
 	}
+	origCode, origCreated := wh.Code, wh.CreatedAt
 
 	if err := c.ShouldBindJSON(&wh); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
 		return
 	}
+	wh.ID = id
+	wh.CreatedAt = origCreated
+	if !branchBelongsToCompany(wh.BranchID, companyID) {
+		utils.SendError(c, http.StatusBadRequest, "Cabang tidak valid", "branch not in company")
+		return
+	}
+	wh.Code = strings.TrimSpace(wh.Code)
+	if wh.Code == "" {
+		wh.Code = origCode
+	}
+	if warehouseCodeTaken(companyID, wh.Code, id) {
+		utils.SendError(c, http.StatusConflict, fmt.Sprintf("Kode gudang \"%s\" sudah digunakan. Gunakan kode lain.", wh.Code), "duplicate code")
+		return
+	}
 
-	database.DB.Save(&wh)
+	if err := database.DB.Omit(clause.Associations).Save(&wh).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui gudang", err.Error())
+		return
+	}
 	utils.SendSuccess(c, "Gudang berhasil diperbarui", wh)
 }
 
 func (h *CompanyHandler) DeleteWarehouse(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := uuid.Parse(idStr)
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		utils.SendError(c, http.StatusBadRequest, "ID tidak valid", err.Error())
 		return
 	}
 
-	if err := database.DB.Delete(&models.Warehouse{}, id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus gudang", err.Error())
+	var wh models.Warehouse
+	if err := database.DB.Where("id = ? AND branch_id IN (?)", id, companyBranchIDs(companyID)).First(&wh).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Gudang tidak ditemukan", err.Error())
+		return
+	}
+	if rejectIfInUse(c, id, "Gudang", warehouseRefs) {
+		return
+	}
+	var stockLeft float64
+	database.DB.Model(&models.StockBalance{}).Where("warehouse_id = ?", id).Select("COALESCE(SUM(ABS(qty)), 0)").Scan(&stockLeft)
+	if stockLeft > 0 {
+		utils.SendError(c, http.StatusConflict, "Gudang tidak dapat dihapus karena masih ada saldo stok di dalamnya. Nonaktifkan saja bila tidak dipakai lagi.", "in use")
 		return
 	}
 
+	tx := database.DB.Begin()
+	tx.Where("warehouse_id = ?", id).Delete(&models.WarehouseAccess{})
+	tx.Where("warehouse_id = ?", id).Delete(&models.StockBalance{})
+	if err := tx.Delete(&wh).Error; err != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus gudang", err.Error())
+		return
+	}
+	tx.Commit()
+
 	utils.SendSuccess(c, "Gudang berhasil dihapus", nil)
+}
+
+// companyBranchIDs: subquery id cabang milik perusahaan (gudang terhubung ke cabang, bukan ke perusahaan).
+func companyBranchIDs(companyID uuid.UUID) *gorm.DB {
+	return database.DB.Model(&models.Branch{}).Select("id").Where("company_id = ?", companyID)
+}
+
+func branchBelongsToCompany(branchID, companyID uuid.UUID) bool {
+	var n int64
+	database.DB.Model(&models.Branch{}).Where("id = ? AND company_id = ?", branchID, companyID).Count(&n)
+	return n > 0
+}
+
+// warehouseCodeTaken: kode gudang unik di seluruh cabang milik perusahaan.
+func warehouseCodeTaken(companyID uuid.UUID, code string, excludeID uuid.UUID) bool {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return false
+	}
+	var n int64
+	q := database.DB.Model(&models.Warehouse{}).
+		Where("branch_id IN (?)", companyBranchIDs(companyID)).
+		Where("LOWER(TRIM(code)) = LOWER(?)", code)
+	if excludeID != uuid.Nil {
+		q = q.Where("id <> ?", excludeID)
+	}
+	q.Count(&n)
+	return n > 0
 }

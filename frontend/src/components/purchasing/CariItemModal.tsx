@@ -13,6 +13,7 @@ import {
   Building,
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
+import { useSPTypes, spDrugClass } from "@/lib/spTypes";
 
 interface CariItemModalProps {
   isOpen: boolean;
@@ -31,6 +32,8 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
   defaultWarehouseId,
   spType,
 }) => {
+  const { data: spTypeList } = useSPTypes();
+  const spClass = spDrugClass(spTypeList, spType);
   // Filters matching Screenshot 2
   const [keyword, setKeyword] = useState("");
   const [selectedWarehouse, setSelectedWarehouse] = useState(defaultWarehouseId || "all");
@@ -88,6 +91,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
   const { data: resultData, isLoading, refetch } = useQuery({
     queryKey: [
       "cari-items-po",
+      spClass,
       keyword,
       selectedWarehouse,
       selectedCategory,
@@ -114,8 +118,8 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
       if (itemChoice === "Dibawah Stok Minimum") params.append("low_stock", "true");
       params.append("sort_by", sortBy);
       params.append("sort_dir", sortDir);
-      if (spType && ["OOT", "PREKURSOR", "NARKOTIKA", "PSIKOTROPIKA"].includes(spType.toUpperCase())) {
-        params.append("drug_classification", spType.toUpperCase());
+      if (spClass) {
+        params.append("drug_classification", spClass);
       }
 
       const res = await api.get(`/products?${params.toString()}`);

@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,6 +22,7 @@ import {
   PackageCheck,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { KasLaciButton } from "@/components/sales/KasLaciModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { FakturPenjualanDotMatrixModal } from "@/components/sales/FakturPenjualanDotMatrixModal";
 import { RiwayatPembayaranSalesModal } from "@/components/sales/RiwayatPembayaranSalesModal";
@@ -51,17 +53,17 @@ export default function SalesInvoicesPage() {
   const isAdmin = !isGudang;
 
   // Filters matching Ketoko Spec (Image 5)
-  const [keyword, setKeyword] = useState("");
-  const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
-  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [keyword, setKeyword] = usePersistedState("sales/invoices:keyword", "");
+  const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("sales/invoices:selectedWarehouse", "all");
+  const [startDate, setStartDate] = usePersistedState("sales/invoices:startDate", () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = usePersistedState("sales/invoices:endDate", () => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
+  const [sortOption, setSortOption] = usePersistedState<string>("sales/invoices:sortOption", "created_at_desc");
+  const [sortBy, setSortBy] = usePersistedState("sales/invoices:sortBy", "created_at");
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("sales/invoices:sortDir", "desc");
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("sales/invoices:page", 1);
   const pageSize = 15;
 
   // Modals
@@ -149,10 +151,13 @@ export default function SalesInvoicesPage() {
     queryFn: async () => {
       const params = new URLSearchParams();
       if (keyword) params.append("search", keyword);
+      if (selectedWarehouse && selectedWarehouse !== "all") params.append("warehouse_id", selectedWarehouse);
       if (startDate) params.append("start_date", startDate);
       if (endDate) params.append("end_date", endDate);
       params.append("sort_by", sortBy);
       params.append("sort_dir", sortDir);
+      // Transaksi menu Kasir tampil di daftar Kasir, bukan di sini
+      params.append("channel", "non_kasir");
 
       const res = await api.get(`/sales?${params.toString()}`);
       return res.data?.data || [];
@@ -341,14 +346,9 @@ export default function SalesInvoicesPage() {
 
       {/* Kas Laci button (only on bottom toolbar as shown in screenshot) */}
       {isBottom && (
-        <button
-          type="button"
-          onClick={() => alert("Kas Laci: Rp 1.500.000")}
+        <KasLaciButton
           className="h-6 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded text-[11px] inline-flex items-center gap-1.5 shadow-2xs transition ml-2"
-        >
-          <Wallet className="w-3.5 h-3.5 text-amber-600" />
-          <span>Kas Laci</span>
-        </button>
+        />
       )}
     </div>
   );
@@ -465,6 +465,7 @@ export default function SalesInvoicesPage() {
             <tr>
               <th className="py-0.5 px-2 border-r border-slate-200 text-center w-14">Aksi</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">No Transaksi</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200" title="No. Pesanan Penjualan (SO). Penjualan langsung: sama dengan No Transaksi">No. Faktur</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Tanggal</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Dept/Gudang</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Nama</th>
@@ -485,13 +486,13 @@ export default function SalesInvoicesPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={17} className="text-center py-12 text-slate-400">
+                <td colSpan={18} className="text-center py-12 text-slate-400">
                   Memuat data transaksi penjualan...
                 </td>
               </tr>
             ) : paginatedSales.length === 0 ? (
               <tr>
-                <td colSpan={17} className="text-center py-20 text-slate-400">
+                <td colSpan={18} className="text-center py-20 text-slate-400">
                   No data
                 </td>
               </tr>
@@ -576,14 +577,6 @@ export default function SalesInvoicesPage() {
                         >
                           {s.invoice_no}
                         </span>
-                        {s.sales_order_id && (
-                          <span
-                            className="text-[9px] px-1 py-0.2 bg-indigo-100 text-indigo-800 font-bold rounded border border-indigo-200"
-                            title={`Dikonversi otomatis dari Pesanan Penjualan (SO): ${s.sales_order?.order_no || ""}`}
-                          >
-                            SO: {s.sales_order?.order_no || "Terkonversi"}
-                          </span>
-                        )}
                         {s.type === "BACKOFFICE" && (
                           <span className="text-[9px] px-1 py-0.2 bg-blue-100 text-blue-800 font-bold rounded">
                             PBF
@@ -598,6 +591,17 @@ export default function SalesInvoicesPage() {
                           </span>
                         )}
                       </div>
+                    </td>
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 font-mono whitespace-nowrap">
+                      {s.sales_order_id ? (
+                        <span className="font-semibold text-indigo-700" title="Dari Pesanan Penjualan">
+                          {s.sales_order?.order_no || "-"}
+                        </span>
+                      ) : (
+                        <span className="text-slate-600" title="Penjualan langsung (tanpa pesanan)">
+                          {s.invoice_no}
+                        </span>
+                      )}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100">
                       {formatDate(s.date)}

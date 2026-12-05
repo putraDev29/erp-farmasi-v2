@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -34,17 +35,17 @@ export default function SalesReturnsPage() {
   const isAdmin = !isGudang;
 
   // Filters matching Ketoko Spec (Image 4)
-  const [keyword, setKeyword] = useState("");
-  const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
-  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [keyword, setKeyword] = usePersistedState("sales/returns:keyword", "");
+  const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("sales/returns:selectedWarehouse", "all");
+  const [startDate, setStartDate] = usePersistedState("sales/returns:startDate", () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = usePersistedState("sales/returns:endDate", () => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
+  const [sortOption, setSortOption] = usePersistedState<string>("sales/returns:sortOption", "created_at_desc");
+  const [sortBy, setSortBy] = usePersistedState("sales/returns:sortBy", "created_at");
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("sales/returns:sortDir", "desc");
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("sales/returns:page", 1);
   const pageSize = 15;
 
   // Modals & Menu
@@ -64,6 +65,7 @@ export default function SalesReturnsPage() {
     queryFn: async () => {
       const params = new URLSearchParams();
       if (keyword) params.append("search", keyword);
+      if (selectedWarehouse && selectedWarehouse !== "all") params.append("warehouse_id", selectedWarehouse);
       if (startDate) params.append("start_date", startDate);
       if (endDate) params.append("end_date", endDate);
 
@@ -294,20 +296,19 @@ export default function SalesReturnsPage() {
               <th className="py-0.5 px-2.5 border-r border-slate-200">Pajak</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-right">Total</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Keterangan</th>
-              <th className="py-0.5 px-2.5 border-r border-slate-200">Mode Retur</th>
               <th className="py-0.5 px-2.5">Komputer</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={9} className="text-center py-12 text-slate-400">
+                <td colSpan={8} className="text-center py-12 text-slate-400">
                   Memuat data retur penjualan...
                 </td>
               </tr>
             ) : paginatedReturns.length === 0 ? (
               <tr>
-                <td colSpan={9} className="text-center py-20 text-slate-400">
+                <td colSpan={8} className="text-center py-20 text-slate-400">
                   No data
                 </td>
               </tr>
@@ -379,11 +380,6 @@ export default function SalesReturnsPage() {
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-slate-600">
                       {r.reason || "-"}
-                    </td>
-                    <td className="py-0.5 px-2.5 border-r border-slate-100">
-                      <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-semibold">
-                        {r.return_mode || "MODE_1"}
-                      </span>
                     </td>
                     <td className="py-0.5 px-2.5 text-slate-500 font-mono">
                       {r.computer_name || "KOMPUTER-01"}

@@ -1,5 +1,7 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
+import ItemDiscountBreakdown from "@/components/common/ItemDiscountBreakdown";
 import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
@@ -42,6 +44,9 @@ import { InvoiceDocumentsModal, InvoiceDeductionsPanel } from "@/components/comm
 import { PilihBatchEDModal } from "./PilihBatchEDModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
+import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
+import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
+import { KasirPaymentMethodPicker, KasirAmountMismatchModal, KasirMethod, kasirMethodFromPayment } from "./KasirPayment";
 
 export interface SalesInvoiceItemRow {
   product_id: string;
@@ -67,6 +72,7 @@ export interface SalesInvoiceItemRow {
   batch_mode?: "FEFO" | "MANUAL";
   batch_number?: string;
   expired_date?: string;
+  tebus_murah_id?: string; // item promo Tebus Murah (harga dikunci harga tebus)
 }
 
 interface SalesInvoiceFormProps {
@@ -81,6 +87,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   mode = "INVOICE",
 }) => {
   const router = useRouter();
+  const goBack = useGoBack(mode === "CASHIER" ? "/sales/cashier" : "/sales/invoices");
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
 
@@ -141,6 +148,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
 
   // PBF Surat Pesanan (SP) & BPOM Compliance Fields
   const [spType, setSpType] = useState("REGULER");
+  const { data: spTypeList } = useSPTypes();
   const [spNumber, setSpNumber] = useState("");
   const [apjName, setApjName] = useState("apt. Rahmat Hidayat, S.Farm.");
   const [apjSipaNo, setApjSipaNo] = useState("19920101/SIPA_61.71/2022/2048");
@@ -148,6 +156,8 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
 
   // Items table
   const [items, setItems] = useState<SalesInvoiceItemRow[]>([]);
+  // Urutan tampilan item terpilih (klik kolom Kode / Nama)
+  const { order: itemOrder, sort: itemSort, toggle: toggleItemSort } = useItemSortOrder(items);
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
 
   // Bottom form fields matching Screenshot
@@ -163,12 +173,20 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   const [taxCheckbox, setTaxCheckbox] = useState(false);
   const [nominalDiscount, setNominalDiscount] = useState<number>(0);
   const [discountPercent, setDiscountPercent] = useState<number>(0);
+  // Promosi: Diskon Periode otomatis di Kasir, opsional (centang) di Faktur Penjualan
+  const [applyPeriodicDiscount, setApplyPeriodicDiscount] = useState<boolean>(mode === "CASHIER");
+  const [redeemPoints, setRedeemPoints] = useState<number>(0);
   const [notaDiscountPercent, setNotaDiscountPercent] = useState<number>(0);
   const [extraFee, setExtraFee] = useState<number>(0);
   const [extraFeeCheckbox, setExtraFeeCheckbox] = useState(false);
 
   // Payment states matching Ketoko format
   const [paymentMethod, setPaymentMethod] = useState<"TUNAI" | "TRANSFER" | "KREDIT">("TUNAI");
+  // Kasir: metode bayar (Tunai / Kartu / E-Money) & validasi nominal harus pas
+  const [kasirMethod, setKasirMethod] = useState<KasirMethod>("CASH");
+  const [kasirEMoneyId, setKasirEMoneyId] = useState("");
+  const [kasirRefNo, setKasirRefNo] = useState("");
+  const [kasirMismatchOpen, setKasirMismatchOpen] = useState(false);
   const [cashAccountId, setCashAccountId] = useState("");
   const [dpAmount, setDpAmount] = useState<number>(0);
   const [bayarTunai, setBayarTunai] = useState<number>(0);
@@ -318,8 +336,10 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   // Sesuai aturan: jika pembayaran sudah disubmit, tombol bayar didisable karena pelunasan piutang dilakukan melalui menu Bayar Piutang
   // Status apakah transaksi penjualan sudah diposting / selesai -> Transaksi Terkunci
   // Transaksi kasir (POS) yang sudah POSTED tetap boleh diubah: backend membalik stok, jurnal & kas lalu memposting ulang
+  // Transaksi kasir yang sudah lunas: tidak bisa dibayar lagi, hanya metode bayar yang bisa diubah
+  const isCashierPaid = Boolean(mode === "CASHIER" && existingSale && existingSale.payment_status === "PAID");
   const isCashierEditable = Boolean(
-    mode === "CASHIER" && existingSale && existingSale.type === "POS" && existingSale.status === "POSTED"
+    mode === "CASHIER" && existingSale && existingSale.type === "POS" && existingSale.status === "POSTED" && !isCashierPaid
   );
 
   const isInvoiceLocked = !isCashierEditable && Boolean(
@@ -387,11 +407,23 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         setTaxCheckbox(tp > 0);
       }
       if (existingSale.discount !== undefined) {
-        setNominalDiscount(existingSale.discount);
+        const promoPart = (Number(existingSale.promo_discount) || 0) + (Number(existingSale.point_discount) || 0);
+        setNominalDiscount(Math.max(0, (Number(existingSale.discount) || 0) - promoPart));
       }
+      // Pot % & Pot Nota % tersimpan: tampilkan lagi saat ubah / lihat detail
+      setDiscountPercent(Number(existingSale.discount_percent) || 0);
+      setNotaDiscountPercent(Number(existingSale.nota_discount_percent) || 0);
+      setApplyPeriodicDiscount((Number(existingSale.promo_discount) || 0) > 0);
+      setRedeemPoints(Number(existingSale.points_redeemed) || 0);
       if (existingSale.shipping_fee !== undefined && existingSale.shipping_fee > 0) {
         setExtraFee(existingSale.shipping_fee);
         setExtraFeeCheckbox(true);
+      }
+      if (Array.isArray(existingSale.payments) && existingSale.payments.length > 0) {
+        const p0 = existingSale.payments[0];
+        setKasirMethod(kasirMethodFromPayment(p0));
+        setKasirEMoneyId(p0.e_money_id || "");
+        setKasirRefNo(p0.reference_no && p0.reference_no !== "TUNAI" ? p0.reference_no : "");
       }
       if (existingSale.paid_amount !== undefined) {
         const paid = Number(existingSale.paid_amount) || 0;
@@ -430,6 +462,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
             batch_mode: it.batch_number ? "MANUAL" : "FEFO",
             batch_number: it.batch_number || "",
             expired_date: it.expired_date ? new Date(it.expired_date).toISOString().split("T")[0] : "",
+            tebus_murah_id: it.tebus_murah_id || undefined,
           };
         });
         setItems(mappedItems);
@@ -453,10 +486,18 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   const handleSaveDetailItem = (updatedRow: any) => {
     if (selectedRowIndex === null) return;
     const updated = [...items];
+    const prevRow = updated[selectedRowIndex];
     updated[selectedRowIndex] = {
-      ...updated[selectedRowIndex],
+      ...prevRow,
       ...updatedRow,
     };
+    if (prevRow.tebus_murah_id) {
+      // Item Tebus Murah: harga & diskon mengikuti promo
+      const row = updated[selectedRowIndex];
+      row.unit_price = prevRow.unit_price;
+      row.discount_percent = 0;
+      row.line_total = row.unit_price * row.qty;
+    }
     setItems(updated);
     setIsEditRowModalOpen(false);
   };
@@ -482,7 +523,47 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
     return nominalDiscount;
   }, [discountPercent, notaDiscountPercent, pot1Amount, potNotaAmount, nominalDiscount]);
 
-  const afterDiscount = Math.max(0, subTotal - calculatedNominalDiscount);
+  // ===== Promosi & Point =====
+  const { data: activePromo } = useQuery({
+    queryKey: ["active-sales-promotions", selectedCustomer?.id || "", invoiceId || ""],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (selectedCustomer?.id) params.append("customer_id", selectedCustomer.id);
+      if (isEdit && invoiceId) params.append("exclude_sale_id", invoiceId);
+      const res = await api.get(`/sales/promotions/active?${params.toString()}`);
+      return res.data?.data || null;
+    },
+    staleTime: 60_000,
+  });
+  const periodicDisc = activePromo?.periodic_discount || null;
+  const activePromotions: any[] = activePromo?.promotions || [];
+  const tebusMurahList: any[] = activePromo?.tebus_murah || [];
+  const pointInfo = activePromo?.point || null;
+
+  // Subtotal di luar item tebus murah (dasar Diskon Periode & syarat minimal tebus murah)
+  const regularSubTotal = items.reduce((sum, it) => sum + (it.tebus_murah_id ? 0 : it.line_total || 0), 0);
+
+  const promoDiscountAmount = useMemo(() => {
+    if (!applyPeriodicDiscount || !periodicDisc) return 0;
+    const base = Math.max(0, regularSubTotal - calculatedNominalDiscount);
+    return Math.round((base * (Number(periodicDisc.discount_percent) || 0)) / 100);
+  }, [applyPeriodicDiscount, periodicDisc, regularSubTotal, calculatedNominalDiscount]);
+
+  const pointRedeemValue = Number(pointInfo?.redeem_value) || 0;
+  const canRedeemPoints = Boolean(pointInfo?.redeem_active && pointInfo?.customer_is_member && pointRedeemValue > 0);
+  const maxRedeemPoints = canRedeemPoints
+    ? Math.max(
+        0,
+        Math.min(
+          Math.floor(Number(pointInfo?.balance) || 0),
+          Math.floor(Math.max(0, subTotal - calculatedNominalDiscount - promoDiscountAmount) / pointRedeemValue)
+        )
+      )
+    : 0;
+  const effectiveRedeemPoints = Math.min(Math.max(0, Math.floor(redeemPoints || 0)), maxRedeemPoints);
+  const pointDiscountAmount = effectiveRedeemPoints * pointRedeemValue;
+
+  const afterDiscount = Math.max(0, subTotal - calculatedNominalDiscount - promoDiscountAmount - pointDiscountAmount);
 
   const calculatedTaxAmount = useMemo(() => {
     if (!taxCheckbox || taxPercent <= 0) return 0;
@@ -510,7 +591,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       | undefined;
     const chosenBatchNo = chosenBatch?.batch_mode === "MANUAL" ? chosenBatch.batch_number : "";
     const existingIndex = items.findIndex(
-      (it) => it.product_id === prod.id && (it.batch_number || "") === chosenBatchNo
+      (it) => !it.tebus_murah_id && it.product_id === prod.id && (it.batch_number || "") === chosenBatchNo
     );
     const price = Number(prod.selling_price || prod.unit_price || 0);
     const purchasePrice = Number(prod.purchase_price || prod.avg_cost || 0);
@@ -574,6 +655,46 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       setItems(newItems);
       setSelectedRowIndex(newItems.length - 1);
     }
+  };
+
+  // Tambah item promo Tebus Murah ke daftar (harga = harga tebus)
+  const handleAddTebusMurah = (tm: any) => {
+    if (items.some((it) => it.tebus_murah_id === tm.id)) {
+      alert("Item tebus murah ini sudah ada di daftar.");
+      return;
+    }
+    const prod = tm.product || {};
+    const price = Number(tm.redeem_price) || 0;
+    const qty = 1;
+    const newRow: SalesInvoiceItemRow = {
+      product_id: tm.product_id,
+      code: prod.code || "-",
+      name: `${prod.name || "-"} (Tebus Murah)`,
+      brand_name: prod.brand?.name || "-",
+      qty,
+      delivered_qty: qty,
+      unit_id: tm.unit_id || prod.base_unit_id || "",
+      unit_name: tm.unit?.name || prod.base_unit?.name || "PCS",
+      unit_price: price,
+      purchase_price: Number(prod.purchase_price) || 0,
+      margin_profit: 0,
+      markup_percent: 0,
+      discount_percent: 0,
+      line_total: price * qty,
+      stock: Number(prod.total_stock || prod.stock || 0),
+      rack: prod.rack || "-",
+      drug_classification: prod.drug_classification || "Obat Bebas",
+      distribution_channel: prod.distribution_channel || "ALL",
+      selling_price: price,
+      wholesale_price: price,
+      batch_mode: "FEFO",
+      batch_number: "",
+      expired_date: "",
+      tebus_murah_id: tm.id,
+    };
+    const newItems = [...items, newRow];
+    setItems(newItems);
+    setSelectedRowIndex(newItems.length - 1);
   };
 
   // Handle fast barcode scanner
@@ -684,6 +805,8 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
     setNominalDiscount(0);
     setDiscountPercent(0);
     setNotaDiscountPercent(0);
+    setApplyPeriodicDiscount(mode === "CASHIER");
+    setRedeemPoints(0);
     setExtraFee(0);
     setExtraFeeCheckbox(false);
     setBayarTunai(0);
@@ -778,7 +901,21 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
 
       const totalPaidNow = (Number(dpAmount) || 0) + (Number(bayarTunai) || 0) + (Number(bayarDeposit) || 0);
       const paymentsPayload: any[] = [];
-      if (totalPaidNow > 0) {
+      if (mode === "CASHIER") {
+        const kasirPaid = isCashierPaid ? Number(existingSale?.paid_amount) || totalAkhir : Number(bayarTunai) || 0;
+        if (Math.abs(kasirPaid - totalAkhir) > 0.5) {
+          throw new Error("Nominal bayar kasir harus sama dengan total tagihan.");
+        }
+        if (kasirMethod === "EMONEY" && !kasirEMoneyId) {
+          throw new Error("Pilih jenis E-Money / QRIS terlebih dahulu.");
+        }
+        paymentsPayload.push({
+          method: kasirMethod,
+          amount: kasirPaid,
+          e_money_id: kasirMethod === "EMONEY" ? kasirEMoneyId : undefined,
+          reference_no: kasirMethod === "CASH" ? "TUNAI" : kasirRefNo,
+        });
+      } else if (totalPaidNow > 0) {
         paymentsPayload.push({
           method: paymentMethod === "TRANSFER" ? "TRANSFER" : "CASH",
           amount: totalPaidNow,
@@ -791,8 +928,13 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         customer_id: selectedCustomer?.id || undefined,
         sales_rep_id: salesRepId || undefined,
         type: mode === "CASHIER" ? "POS" : (spNumber || selectedCustomer?.is_pharmacy_facility ? "BACKOFFICE" : "POS"),
+        channel: mode === "CASHIER" ? "KASIR" : undefined,
         tax_percent: ppnType === "Non" ? 0 : taxPercent,
         discount: calculatedNominalDiscount,
+        discount_percent: Number(discountPercent) || 0,
+        nota_discount_percent: Number(notaDiscountPercent) || 0,
+        apply_periodic_discount: Boolean(applyPeriodicDiscount && periodicDisc),
+        redeem_points: effectiveRedeemPoints,
         shipping_fee: extraFeeCheckbox ? Number(extraFee) : 0,
         notes: notes,
         invoice_date: parsedDate,
@@ -821,6 +963,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
             unit_price: it.unit_price,
             discount: (it.unit_price * (it.discount_percent / 100)) * it.qty,
             batch_number: it.batch_mode === "MANUAL" && it.batch_number ? it.batch_number : undefined,
+            tebus_murah_id: it.tebus_murah_id || undefined,
             expired_date:
               it.batch_mode === "MANUAL" && it.expired_date
                 ? new Date(it.expired_date).toISOString()
@@ -882,7 +1025,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => router.push(mode === "CASHIER" ? "/sales/cashier" : "/sales/invoices")}
+            onClick={goBack}
             className="p-1 hover:bg-slate-100 rounded text-slate-700 transition"
             title={mode === "CASHIER" ? "Kembali ke Daftar Kasir" : "Kembali ke Daftar Penjualan"}
           >
@@ -1112,9 +1255,11 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                 }}
                 className="w-full h-6 px-1.5 py-0 border border-emerald-300 rounded text-[11px] font-semibold text-emerald-800 bg-emerald-50/40 focus:outline-none focus:border-emerald-500 cursor-pointer"
               >
-                <option value="REGULER">SP REGULER</option>
-                <option value="PREKURSOR">SP PREKURSOR</option>
-                <option value="OOT">SP OOT</option>
+                {spTypeOptions(spTypeList, "sales", spType).map((t) => (
+                <option key={t.code} value={t.code}>
+                  {t.name}
+                </option>
+              ))}
               </select>
             </div>
           )}
@@ -1159,8 +1304,8 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
             <thead className="bg-[#f8fafc] text-slate-700 font-bold border-b border-slate-300 sticky top-0 z-10 shadow-2xs h-6">
               <tr>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-center w-8">No</th>
-                <th className="py-0.5 px-2.5 border-r border-slate-200 w-24">Kode</th>
-                <th className="py-0.5 px-2.5 border-r border-slate-200">Nama</th>
+                <ItemSortHeader label="Kode" sortKey="code" sort={itemSort} onToggle={toggleItemSort} className="py-0.5 px-2.5 border-r border-slate-200 w-24" />
+                <ItemSortHeader label="Nama" sortKey="name" sort={itemSort} onToggle={toggleItemSort} className="py-0.5 px-2.5 border-r border-slate-200" />
                 <th className="py-0.5 px-2 border-r border-slate-200 w-24">Merek</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-right w-16">Jumlah</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-right w-16">Jml Teri...</th>
@@ -1180,7 +1325,8 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                   </td>
                 </tr>
               ) : (
-                items.map((row, idx) => {
+                itemOrder.map((idx) => {
+                  const row = items[idx];
                   const isSelected = selectedRowIndex === idx;
                   const purchasePrice = row.purchase_price || 0;
                   const minProfit = parseFloat(generalSettings?.min_profit_percent || "0");
@@ -1366,6 +1512,17 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                     {formatCurrency(selectedItem.unit_price)}
                   </div>
                 </div>
+                <ItemDiscountBreakdown
+                  qty={Number(selectedItem.qty) || 0}
+                  unitPrice={Number(selectedItem.unit_price) || 0}
+                  discountPercent={Number(selectedItem.discount_percent) || 0}
+                  lineTotal={Number(selectedItem.line_total) || 0}
+                  subtotal={subTotal}
+                  notaDiscount={calculatedNominalDiscount}
+                  notaPotPercent={Number(discountPercent) || 0}
+                  notaDiscountPercent={Number(notaDiscountPercent) || 0}
+                  unitName={selectedItem.unit_name}
+                />
               </div>
             ) : (
               <div className="text-slate-400 italic text-[10.5px] leading-relaxed pt-2">
@@ -1687,6 +1844,113 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         </div>
       </div>
 
+      {/* Promosi, Tebus Murah & Point Pelanggan */}
+      {(periodicDisc || activePromotions.length > 0 || tebusMurahList.length > 0 || pointInfo?.enabled) && (
+        <div className="bg-amber-50/70 border border-amber-200 rounded px-2 py-1 text-[11px] flex flex-wrap items-center gap-x-4 gap-y-1 shrink-0">
+          {activePromotions.length > 0 && (
+            <span className="text-amber-900">
+              <span className="font-bold">Promo:</span>{" "}
+              {activePromotions.map((p: any) => p.description || p.code).join(" • ")}
+            </span>
+          )}
+
+          {periodicDisc && (
+            <label className={`inline-flex items-center gap-1.5 ${mode === "CASHIER" ? "" : "cursor-pointer"}`}>
+              {mode !== "CASHIER" && (
+                <input
+                  type="checkbox"
+                  checked={applyPeriodicDiscount}
+                  onChange={(e) => setApplyPeriodicDiscount(e.target.checked)}
+                  disabled={isInvoiceLocked}
+                  className="w-3.5 h-3.5"
+                />
+              )}
+              <span className="text-slate-700">
+                Diskon Periode <b>{periodicDisc.code}</b> ({Number(periodicDisc.discount_percent)}%)
+                {mode === "CASHIER" && !applyPeriodicDiscount && isEdit ? " — tidak dipakai di transaksi ini" : ""}:
+              </span>
+              <span className="font-bold text-rose-700">-{formatCurrency(promoDiscountAmount)}</span>
+            </label>
+          )}
+
+          {tebusMurahList.map((tm: any) => {
+            const eligible = regularSubTotal >= Number(tm.min_total_spent || 0);
+            const inCart = items.some((it) => it.tebus_murah_id === tm.id);
+            const label = `${tm.product?.name || tm.code} Rp ${Number(tm.redeem_price || 0).toLocaleString("id-ID")}`;
+            if (inCart) {
+              return (
+                <span key={tm.id} className={eligible ? "text-emerald-700 font-semibold" : "text-rose-600 font-semibold"}>
+                  {eligible
+                    ? `✓ Tebus murah: ${label}`
+                    : `⚠ Tebus ${label} butuh belanja min. ${formatCurrency(tm.min_total_spent)} — hapus item tebus atau tambah belanja`}
+                </span>
+              );
+            }
+            return eligible ? (
+              <button
+                key={tm.id}
+                type="button"
+                onClick={() => handleAddTebusMurah(tm)}
+                disabled={isInvoiceLocked}
+                className="h-5 px-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                title={`Maks. ${tm.max_qty || 1} item per transaksi`}
+              >
+                + Tebus Murah: {label}
+              </button>
+            ) : (
+              <span key={tm.id} className="text-slate-500">
+                Belanja {formatCurrency(Math.max(0, Number(tm.min_total_spent || 0) - regularSubTotal))} lagi untuk tebus {label}
+              </span>
+            );
+          })}
+
+          {pointInfo?.enabled && selectedCustomer?.id && (
+            <span className="inline-flex items-center gap-1.5 text-slate-700">
+              {pointInfo.customer_is_member ? (
+                <>
+                  <span>
+                    Saldo point: <b>{Number(pointInfo.balance || 0).toLocaleString("id-ID")}</b>
+                  </span>
+                  {canRedeemPoints && (
+                    <>
+                      <span>• Tukar</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={maxRedeemPoints}
+                        value={redeemPoints || ""}
+                        placeholder="0"
+                        disabled={isInvoiceLocked}
+                        onChange={(e) => setRedeemPoints(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                        className="w-16 h-5 px-1 border border-slate-300 rounded text-right font-mono bg-white"
+                      />
+                      <span>
+                        point (maks {maxRedeemPoints}) = <b className="text-rose-700">-{formatCurrency(pointDiscountAmount)}</b>
+                      </span>
+                    </>
+                  )}
+                  {pointInfo.collect_active && Number(pointInfo.invoice_multiple_amount) > 0 && (
+                    <span className="text-emerald-700">
+                      • Point didapat:{" "}
+                      <b>
+                        {Math.floor(
+                          Math.max(0, totalAkhir - (extraFeeCheckbox ? Number(extraFee) || 0 : 0)) /
+                            Number(pointInfo.invoice_multiple_amount)
+                        )}
+                      </b>
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="text-slate-500">
+                  Pelanggan umum{pointInfo.non_member_earn_points ? "" : " — tidak mendapat point"}
+                </span>
+              )}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Potongan piutang (retur / potongan bayar) — hanya tampil bila ada */}
       {isEdit && invoiceId && <InvoiceDeductionsPanel mode="sales" invoiceId={invoiceId} />}
 
@@ -1797,6 +2061,20 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
           })()}
 
           {/* 💳 Bayar (Membuka Modal Pembayaran) */}
+          {isCashierPaid ? (
+            <button
+              type="button"
+              onClick={() => {
+                setBayarTunai(Number(existingSale?.paid_amount) || totalAkhir);
+                setIsBayarModalOpen(true);
+              }}
+              className="h-6 px-3 font-bold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition bg-white hover:bg-amber-50 border border-amber-400 text-amber-700 cursor-pointer"
+              title="Transaksi sudah lunas: tidak bisa dibayar lagi, hanya metode bayar yang bisa diubah"
+            >
+              <CreditCard className="w-3 h-3 text-amber-600" />
+              <span>Ubah Metode Bayar</span>
+            </button>
+          ) : (
           <button
             type="button"
             disabled={isPaymentSubmitted}
@@ -1835,6 +2113,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
             <CreditCard className={`w-3 h-3 ${isPaymentSubmitted ? "text-slate-400" : "text-amber-600"}`} />
             <span>Bayar</span>
           </button>
+          )}
 
           {/* 💵 Faktur / Riwayat Pembayaran Penjualan */}
           {isEdit && invoiceId && (
@@ -1982,6 +2261,18 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         </div>
       )}
 
+      <KasirAmountMismatchModal
+        isOpen={kasirMismatchOpen}
+        total={totalAkhir}
+        paid={Number(bayarTunai) || 0}
+        onClose={() => setKasirMismatchOpen(false)}
+        onAdjust={() => {
+          setBayarTunai(totalAkhir);
+          setBayarKredit(0);
+          setKasirMismatchOpen(false);
+        }}
+      />
+
       {/* MODAL 4: PEMBAYARAN FAKTUR PENJUALAN (Matching Ketoko Format - Identik dengan Pembelian) */}
       {isBayarModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3">
@@ -1990,7 +2281,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
             <div className="px-4 py-2 bg-slate-100 border-b border-slate-200 flex justify-between items-center">
               <span className="font-bold text-slate-800 text-sm flex items-center gap-1.5">
                 <CreditCard className="w-4 h-4 text-emerald-600" />
-                {mode === "CASHIER" ? "Pembayaran Kasir (Retail OTC - Tunai)" : "Pembayaran Penjualan"}
+                {mode === "CASHIER" ? (isCashierPaid ? "Ubah Metode Bayar Kasir" : "Pembayaran Kasir") : "Pembayaran Penjualan"}
               </span>
               <button
                 type="button"
@@ -2053,6 +2344,22 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                   </div>
                 )}
 
+                {mode === "CASHIER" && (
+                  <KasirPaymentMethodPicker
+                    method={kasirMethod}
+                    onMethodChange={setKasirMethod}
+                    eMoneyId={kasirEMoneyId}
+                    onEMoneyChange={setKasirEMoneyId}
+                    refNo={kasirRefNo}
+                    onRefNoChange={setKasirRefNo}
+                  />
+                )}
+                {isCashierPaid && (
+                  <p className="pl-[8.5rem] text-[10.5px] text-amber-700">
+                    Transaksi sudah lunas. Nominal tidak bisa diubah, hanya metode bayar.
+                  </p>
+                )}
+
                 {/* Akun Kas / Bank Sumber Pembayaran */}
                 <div className="flex items-center gap-2">
                   <label className="w-32 text-right font-medium text-slate-700 shrink-0">
@@ -2073,7 +2380,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <label className="w-32 text-right font-medium text-slate-700 shrink-0">
-                      Bayar Tunai :
+                      {mode === "CASHIER" ? "Nominal Bayar :" : "Bayar Tunai :"}
                     </label>
                     <div className="flex-1 relative flex items-center">
                       <input
@@ -2081,6 +2388,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                         step="any"
                         min="0"
                         autoFocus
+                        readOnly={isCashierPaid}
                         value={bayarTunai === 0 ? "" : bayarTunai}
                         placeholder="0.00"
                         onChange={(e) => {
@@ -2121,19 +2429,6 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                         >
                           Uang Pas
                         </button>
-                        {[10000, 20000, 50000, 100000, 200000, 500000].map((nominal) => (
-                          <button
-                            key={nominal}
-                            type="button"
-                            onClick={() => {
-                              setBayarTunai(nominal);
-                              setBayarKredit(Math.max(0, totalAkhir - (dpAmount + nominal + bayarDeposit)));
-                            }}
-                            className="px-1.5 py-0.5 bg-slate-100 hover:bg-sky-100 border border-slate-300 hover:border-sky-400 text-slate-700 hover:text-sky-900 rounded text-[10px] font-mono font-medium transition cursor-pointer"
-                          >
-                            {nominal >= 1000 ? `${nominal / 1000}k` : nominal}
-                          </button>
-                        ))}
                       </>
                     ) : (
                       <>
@@ -2294,6 +2589,14 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                     type="button"
                     onClick={() => {
                       setIsThermalPrintAfterSave(false);
+                      if (Math.abs((isCashierPaid ? Number(existingSale?.paid_amount) || totalAkhir : Number(bayarTunai) || 0) - totalAkhir) > 0.5) {
+                        setKasirMismatchOpen(true);
+                        return;
+                      }
+                      if (kasirMethod === "EMONEY" && !kasirEMoneyId) {
+                        alert("Pilih jenis E-Money / QRIS terlebih dahulu.");
+                        return;
+                      }
                       saveMutation.mutate();
                     }}
                     disabled={saveMutation.isPending}
@@ -2307,6 +2610,14 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                     type="button"
                     onClick={() => {
                       setIsThermalPrintAfterSave(true);
+                      if (Math.abs((isCashierPaid ? Number(existingSale?.paid_amount) || totalAkhir : Number(bayarTunai) || 0) - totalAkhir) > 0.5) {
+                        setKasirMismatchOpen(true);
+                        return;
+                      }
+                      if (kasirMethod === "EMONEY" && !kasirEMoneyId) {
+                        alert("Pilih jenis E-Money / QRIS terlebih dahulu.");
+                        return;
+                      }
                       saveMutation.mutate();
                     }}
                     disabled={saveMutation.isPending}

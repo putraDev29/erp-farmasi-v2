@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { BarcodeScannerModal } from "@/components/common/BarcodeScannerModal";
+import { BarcodeImage } from "@/components/common/BarcodeImage";
 
 /** Label tipe transaksi kartu stok (Bahasa Indonesia). */
 const DOC_TYPE_LABEL: Record<string, string> = {
@@ -51,13 +52,17 @@ export default function StockCardPage() {
   const router = useRouter();
   const [productCodeInput, setProductCodeInput] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
-  const [warehouseID, setWarehouseID] = useState("");
-  const [selectedMonth, setSelectedMonth] = useState("11"); // November default
-  const [selectedYear, setSelectedYear] = useState("2026");
+  const [warehouseID, setWarehouseID] = useState("all"); // "all" = Semua Gudang
+  // Urutan tabel: default waktu input terakhir di paling atas
+  const [sortOrder, setSortOrder] = useState("time_desc");
+  // Default periode: bulan & tahun berjalan ("" = semua bulan)
+  const [selectedMonth, setSelectedMonth] = useState(() => String(new Date().getMonth() + 1).padStart(2, "0"));
+  const [selectedYear, setSelectedYear] = useState(() => String(new Date().getFullYear()));
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isItemPickerOpen, setIsItemPickerOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState("");
   const [selectedMovement, setSelectedMovement] = useState<any>(null);
+  const [barcodePreview, setBarcodePreview] = useState<any>(null);
 
   const months = [
     { value: "01", label: "Januari" },
@@ -100,30 +105,58 @@ export default function StockCardPage() {
     }
   }, [products, selectedProduct]);
 
-  // Set default warehouse
-  useEffect(() => {
-    if (warehouses.length > 0 && !warehouseID) {
-      setWarehouseID(warehouses[0].id);
-    }
-  }, [warehouses, warehouseID]);
-
   // Stock movements query
-  const { data: movements = [], isLoading, refetch } = useQuery({
-    queryKey: ["stock-movements", selectedProduct?.id, warehouseID, selectedMonth, selectedYear],
+  const { data: rawMovements = [], isLoading, refetch } = useQuery({
+    queryKey: ["stock-movements", selectedProduct?.id, warehouseID],
     queryFn: async () => {
       if (!selectedProduct?.id) return [];
       let url = `/inventory/stock-card?product_id=${selectedProduct.id}`;
-      if (warehouseID) url += `&warehouse_id=${warehouseID}`;
+      if (warehouseID && warehouseID !== "all") url += `&warehouse_id=${warehouseID}`;
       const res = await api.get(url);
       return res.data?.data || [];
     },
     enabled: Boolean(selectedProduct?.id),
   });
 
+  // Saldo berjalan dihitung urut kronologis dulu (sebelum diurutkan untuk tampilan).
+  // Satu gudang: pakai saldo per gudang dari server. Semua gudang: saldo gabungan.
+  const isAllWarehouse = !warehouseID || warehouseID === "all";
+  // Rentang periode (bulan/tahun). Bulan kosong = satu tahun penuh.
+  const yearNum = Number(selectedYear) || new Date().getFullYear();
+  const periodStart = selectedMonth ? new Date(yearNum, Number(selectedMonth) - 1, 1) : new Date(yearNum, 0, 1);
+  const periodEnd = selectedMonth ? new Date(yearNum, Number(selectedMonth), 1) : new Date(yearNum + 1, 0, 1);
+
+  const { movements, saldoAwal, saldoAkhir } = React.useMemo(() => {
+    const ts = (m: any) => new Date(m.created_at).getTime() || 0;
+    const chrono = [...(rawMovements as any[])].sort((a, b) => ts(a) - ts(b));
+    let run = 0;
+    const all = chrono.map((m, i) => {
+      const q = Number(m.qty || 0);
+      run += m.movement_type === "IN" ? q : m.movement_type === "OUT" ? -q : 0;
+      return { ...m, _seq: i, _ts: ts(m), _saldo: isAllWarehouse ? run : Number(m.balance_after || 0) };
+    });
+    const startMs = periodStart.getTime();
+    const endMs = periodEnd.getTime();
+    const before = all.filter((m) => m._ts < startMs);
+    const withSaldo = all.filter((m) => m._ts >= startMs && m._ts < endMs);
+    const awal = before.length ? before[before.length - 1]._saldo : 0;
+    const akhir = withSaldo.length ? withSaldo[withSaldo.length - 1]._saldo : awal;
+    const txt = (v: any) => String(v || "");
+    const cmp: Record<string, (a: any, b: any) => number> = {
+      time_desc: (a, b) => b._seq - a._seq,
+      time_asc: (a, b) => a._seq - b._seq,
+      doc_asc: (a, b) => txt(a.doc_no).localeCompare(txt(b.doc_no), "id", { numeric: true }) || b._seq - a._seq,
+      doc_desc: (a, b) => txt(b.doc_no).localeCompare(txt(a.doc_no), "id", { numeric: true }) || b._seq - a._seq,
+      name_asc: (a, b) => txt(a.product?.name).localeCompare(txt(b.product?.name), "id") || b._seq - a._seq,
+      name_desc: (a, b) => txt(b.product?.name).localeCompare(txt(a.product?.name), "id") || b._seq - a._seq,
+    };
+    return { movements: withSaldo.sort(cmp[sortOrder] || cmp.time_desc), saldoAwal: awal, saldoAkhir: akhir };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawMovements, isAllWarehouse, sortOrder, selectedMonth, selectedYear]);
+
   // Calculate totals
   let totalMasuk = 0;
   let totalKeluar = 0;
-  let saldoAwal = 0;
   movements.forEach((m: any) => {
     if (m.movement_type === "IN") {
       totalMasuk += Number(m.qty || 0);
@@ -131,11 +164,12 @@ export default function StockCardPage() {
       totalKeluar += Number(m.qty || 0);
     }
   });
-  const saldoAkhir = (selectedProduct?.total_stock ?? 0) || totalMasuk - totalKeluar;
 
   // Handle scanned barcode from HP Camera or hardware scanner
   const handleBarcodeScanned = (scannedCode: string) => {
-    const cleanCode = scannedCode.trim().toLowerCase();
+    // Barcode expired (KODE/BATCH/YYMMDD): ambil kode item di bagian depan
+    const raw = scannedCode.trim();
+    const cleanCode = (raw.split("/").length === 3 ? raw.split("/")[0] : raw).toLowerCase();
     const match = products.find(
       (p: any) =>
         (p.barcode && p.barcode.toLowerCase() === cleanCode) ||
@@ -340,7 +374,7 @@ export default function StockCardPage() {
         {/* ROW 2: Periode | Tahun | Buttons Proses, Cetak, Buka Transaksi */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3 items-end pt-1">
           {/* Periode Bulan */}
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <label className="block text-slate-700 font-medium text-[11px] mb-1">
               Periode :
             </label>
@@ -349,6 +383,7 @@ export default function StockCardPage() {
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
             >
+              <option value="">Semua Bulan</option>
               {months.map((m) => (
                 <option key={m.value} value={m.value}>
                   {m.label}
@@ -358,7 +393,7 @@ export default function StockCardPage() {
           </div>
 
           {/* Tahun */}
-          <div className="md:col-span-2">
+          <div className="md:col-span-1">
             <label className="block text-slate-700 font-medium text-[11px] mb-1">
               Tahun :
             </label>
@@ -370,8 +405,27 @@ export default function StockCardPage() {
             />
           </div>
 
+          {/* Urutan */}
+          <div className="md:col-span-3">
+            <label className="block text-slate-700 font-medium text-[11px] mb-1">
+              Urutkan :
+            </label>
+            <select
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value)}
+              className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
+            >
+              <option value="time_desc">Waktu Input (Terbaru)</option>
+              <option value="time_asc">Waktu Input (Terlama)</option>
+              <option value="doc_asc">No Transaksi (A-Z)</option>
+              <option value="doc_desc">No Transaksi (Z-A)</option>
+              <option value="name_asc">Nama Obat (A-Z)</option>
+              <option value="name_desc">Nama Obat (Z-A)</option>
+            </select>
+          </div>
+
           {/* Buttons matching screenshot: [Proses] [Cetak] [Buka Transaksi] */}
-          <div className="md:col-span-7 flex flex-wrap items-center gap-2">
+          <div className="md:col-span-6 flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => refetch()}
@@ -425,7 +479,8 @@ export default function StockCardPage() {
                 <th className="py-2 px-3 border-r border-slate-300">No Transaksi</th>
                 <th className="py-2 px-3 border-r border-slate-300">No. Batch</th>
                 <th className="py-2 px-3 border-r border-slate-300">Expired Date</th>
-                <th className="py-2 px-3 border-r border-slate-300">Kantor</th>
+                <th className="py-2 px-3 border-r border-slate-300" title="Barcode expired per item/batch, dibuat saat Admin memverifikasi faktur pembelian">Barcode ED</th>
+                <th className="py-2 px-3 border-r border-slate-300">Gudang</th>
                 <th className="py-2 px-3 border-r border-slate-300">Tanggal</th>
                 <th className="py-2 px-3 border-r border-slate-300">Tipe</th>
                 <th className="py-2 px-3 border-r border-slate-300 min-w-[200px]">Keterangan</th>
@@ -438,14 +493,14 @@ export default function StockCardPage() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={11} className="py-16 text-center text-slate-500">
+                  <td colSpan={12} className="py-16 text-center text-slate-500">
                     <div className="w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
                     <span>Memuat kartu stok...</span>
                   </td>
                 </tr>
               ) : movements.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="py-20 text-center text-slate-400 font-medium">
+                  <td colSpan={12} className="py-20 text-center text-slate-400 font-medium">
                     No data
                   </td>
                 </tr>
@@ -495,8 +550,25 @@ export default function StockCardPage() {
                       <td className="py-1.5 px-3 border-r border-slate-200 font-mono text-slate-700">
                         {m.expired_date ? formatDateOnly(m.expired_date) : "-"}
                       </td>
+                      <td className="py-1 px-2 border-r border-slate-200">
+                        {m.expiry_barcode ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setBarcodePreview(m);
+                            }}
+                            className="block bg-white hover:ring-1 hover:ring-sky-400 rounded cursor-zoom-in"
+                            title={`${m.expiry_barcode} — klik untuk memperbesar / cetak`}
+                          >
+                            <BarcodeImage value={m.expiry_barcode} height={22} moduleWidth={1} />
+                          </button>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 text-slate-600">
-                        {m.branch?.name || "UTAMA"}
+                        {m.warehouse?.name || m.branch?.name || "UTAMA"}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 text-slate-600 font-mono">
                         {formatDate(m.created_at)}
@@ -514,7 +586,7 @@ export default function StockCardPage() {
                         {qtyOut > 0 ? qtyOut.toFixed(2) : "-"}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 text-right font-mono font-bold text-slate-900">
-                        {Number(m.balance_after || 0).toFixed(2)}
+                        {Number(m._saldo || 0).toFixed(2)}
                       </td>
                       <td className="py-1.5 px-3 text-slate-600">
                         {(m as any).party_name || "-"}
@@ -552,6 +624,45 @@ export default function StockCardPage() {
           </div>
         </div>
       </div>
+
+      {/* Pratinjau & cetak barcode expired */}
+      {barcodePreview && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3" onClick={() => setBarcodePreview(null)}>
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-4 space-y-3 text-xs" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <span className="font-bold text-slate-800 text-sm">Barcode Expired</span>
+              <button type="button" onClick={() => setBarcodePreview(null)} className="text-slate-400 hover:text-slate-700 font-bold">
+                ×
+              </button>
+            </div>
+            <div id="ed-barcode-label" className="flex flex-col items-center gap-1 py-2">
+              <div className="font-semibold text-slate-800 text-center">{selectedProduct?.name}</div>
+              <BarcodeImage value={barcodePreview.expiry_barcode} height={60} moduleWidth={2} />
+              <div className="flex gap-4 text-slate-700">
+                <span>Batch: <strong className="font-mono">{barcodePreview.batch_number}</strong></span>
+                <span>ED: <strong className="font-mono">{barcodePreview.expired_date ? formatDateOnly(barcodePreview.expired_date) : "-"}</strong></span>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-200 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const el = document.getElementById("ed-barcode-label");
+                  const w = window.open("", "_blank", "width=420,height=300");
+                  if (!el || !w) return;
+                  w.document.write(`<html><head><title>${barcodePreview.expiry_barcode}</title><style>body{font-family:sans-serif;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:4px;margin:12px}</style></head><body>${el.innerHTML}</body></html>`);
+                  w.document.close();
+                  w.focus();
+                  w.print();
+                }}
+                className="h-7 px-3 bg-sky-600 hover:bg-sky-700 text-white font-semibold rounded inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" /> Cetak Label
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Barcode Scanner Modal with Camera HP / USB Scanner */}
       <BarcodeScannerModal

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -68,19 +69,19 @@ export default function PurchaseInvoicesPage() {
   );
 
   // Filters state matching Screenshot 3 & 4
-  const [keyword, setKeyword] = useState("");
-  const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState("all");
-  const [verificationStatus, setVerificationStatus] = useState("all");
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [keyword, setKeyword] = usePersistedState("purchasing/invoices:keyword", "");
+  const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("purchasing/invoices:selectedWarehouse", "all");
+  const [startDate, setStartDate] = usePersistedState("purchasing/invoices:startDate", "");
+  const [endDate, setEndDate] = usePersistedState("purchasing/invoices:endDate", "");
+  const [paymentStatus, setPaymentStatus] = usePersistedState("purchasing/invoices:paymentStatus", "all");
+  const [verificationStatus, setVerificationStatus] = usePersistedState("purchasing/invoices:verificationStatus", "all");
+  const [sortOption, setSortOption] = usePersistedState<string>("purchasing/invoices:sortOption", "created_at_desc");
+  const [sortBy, setSortBy] = usePersistedState("purchasing/invoices:sortBy", "created_at");
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("purchasing/invoices:sortDir", "desc");
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("purchasing/invoices:page", 1);
   const pageSize = 15;
 
   // Modals state

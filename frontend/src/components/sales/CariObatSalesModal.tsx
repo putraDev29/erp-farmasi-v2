@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
 import { PilihBatchEDModal, SelectedBatchOption } from "./PilihBatchEDModal";
+import { useSPTypes, spDrugClass } from "@/lib/spTypes";
 
 interface CariObatSalesModalProps {
   isOpen: boolean;
@@ -39,6 +40,8 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
   retailOnly = false,
   spType,
 }) => {
+  const { data: spTypeList } = useSPTypes();
+  const spClass = spDrugClass(spTypeList, spType);
   // Filters matching Ketoko Spec (Image 2)
   const [keyword, setKeyword] = useState("");
   const [selectedWarehouse, setSelectedWarehouse] = useState(warehouseId || "all");
@@ -89,6 +92,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
       rackFilter,
       itemChoice,
       distributionFilter,
+      spClass,
       sortBy,
       sortDir,
       page,
@@ -109,9 +113,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
         params.append("rack", rackFilter);
       }
       const effectiveDrugClass =
-        spType && ["OOT", "PREKURSOR", "NARKOTIKA", "PSIKOTROPIKA"].includes(spType.toUpperCase())
-          ? spType.toUpperCase()
-          : selectedDrugClass;
+        spClass ? spClass : selectedDrugClass;
       if (effectiveDrugClass && effectiveDrugClass !== "Semua") {
         params.append("drug_classification", effectiveDrugClass);
       }

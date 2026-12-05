@@ -104,7 +104,7 @@ func (h *SalesHandler) GetSalesOrders(c *gin.Context) {
 		query = query.Where("sales_orders.date >= ?", startDate)
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("sales_orders.date <= ?", endDate)
+		query = query.Where("sales_orders.date <= ?", inclusiveEndDate(endDate))
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
@@ -180,30 +180,32 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 
 	var req struct {
-		WarehouseID        *uuid.UUID `json:"warehouse_id"`
-		CustomerID         *uuid.UUID `json:"customer_id"`
-		SalesRepID         *uuid.UUID `json:"sales_rep_id"`
-		Date               *time.Time `json:"date"`
-		ExpectedDate       *time.Time `json:"expected_date"`
-		Status             string     `json:"status"`
-		Type               string     `json:"type"`
-		Source             string     `json:"source"`
-		MarketplaceStore   string     `json:"marketplace_store"`
-		MarketplaceOrderNo string     `json:"marketplace_order_no"`
-		Notes              string     `json:"notes"`
-		TaxPercent         float64    `json:"tax_percent"`
-		Discount           float64    `json:"discount"`
-		ShippingFee        float64    `json:"shipping_fee"`
-		PaidAmount         float64    `json:"paid_amount"` // DP / Uang Muka
-		CashAccountID      *uuid.UUID `json:"cash_account_id"`
-		CustomerSPNumber   string     `json:"customer_sp_number"`
-		CustomerSPDate     *time.Time `json:"customer_sp_date"`
-		DeliveryDate       *time.Time `json:"delivery_date"`
-		DeliveryMethod     string     `json:"delivery_method"`
-		CustomerSPType     string     `json:"customer_sp_type"`
-		PBFOriginInvoiceNo string     `json:"pbf_origin_invoice_no"`
-		ComputerName       string     `json:"computer_name"`
-		Items              []struct {
+		WarehouseID         *uuid.UUID `json:"warehouse_id"`
+		CustomerID          *uuid.UUID `json:"customer_id"`
+		SalesRepID          *uuid.UUID `json:"sales_rep_id"`
+		Date                *time.Time `json:"date"`
+		ExpectedDate        *time.Time `json:"expected_date"`
+		Status              string     `json:"status"`
+		Type                string     `json:"type"`
+		Source              string     `json:"source"`
+		MarketplaceStore    string     `json:"marketplace_store"`
+		MarketplaceOrderNo  string     `json:"marketplace_order_no"`
+		Notes               string     `json:"notes"`
+		TaxPercent          float64    `json:"tax_percent"`
+		Discount            float64    `json:"discount"`
+		DiscountPercent     float64    `json:"discount_percent"`
+		NotaDiscountPercent float64    `json:"nota_discount_percent"`
+		ShippingFee         float64    `json:"shipping_fee"`
+		PaidAmount          float64    `json:"paid_amount"` // DP / Uang Muka
+		CashAccountID       *uuid.UUID `json:"cash_account_id"`
+		CustomerSPNumber    string     `json:"customer_sp_number"`
+		CustomerSPDate      *time.Time `json:"customer_sp_date"`
+		DeliveryDate        *time.Time `json:"delivery_date"`
+		DeliveryMethod      string     `json:"delivery_method"`
+		CustomerSPType      string     `json:"customer_sp_type"`
+		PBFOriginInvoiceNo  string     `json:"pbf_origin_invoice_no"`
+		ComputerName        string     `json:"computer_name"`
+		Items               []struct {
 			ProductID   uuid.UUID  `json:"product_id" binding:"required"`
 			UnitID      uuid.UUID  `json:"unit_id" binding:"required"`
 			Qty         float64    `json:"qty" binding:"required"`
@@ -332,45 +334,47 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 	}
 
 	so := models.SalesOrder{
-		CompanyID:          companyID,
-		BranchID:           branchID,
-		WarehouseID:        whID,
-		CustomerID:         soCustID,
-		SalesRepID:         req.SalesRepID,
-		OrderNo:            soNo,
-		Date:               orderDate,
-		ExpectedDate:       req.ExpectedDate,
-		DeliveryMethod:     soDeliveryMethod,
+		CompanyID:      companyID,
+		BranchID:       branchID,
+		WarehouseID:    whID,
+		CustomerID:     soCustID,
+		SalesRepID:     req.SalesRepID,
+		OrderNo:        soNo,
+		Date:           orderDate,
+		ExpectedDate:   req.ExpectedDate,
+		DeliveryMethod: soDeliveryMethod,
 		DeliveryDate: func() *time.Time {
 			if req.DeliveryDate != nil {
 				return req.DeliveryDate
 			}
 			return req.CustomerSPDate
 		}(),
-		Status:             status,
-		ProcessStatus:      "Belum Proses",
-		PaymentStatus:      paymentStatus,
-		DPAmount:           req.PaidAmount,
-		CashAccountID:      req.CashAccountID,
-		Subtotal:           subtotal,
-		TaxPercent:         req.TaxPercent,
-		TaxAmount:          taxAmount,
-		Discount:           req.Discount,
-		ShippingFee:        req.ShippingFee,
-		TotalAmount:        totalAmount,
-		PaidAmount:         req.PaidAmount,
-		RemainingAmount:    remainingAmount,
-		Notes:              req.Notes,
-		Type:               orderType,
-		Source:             orderSource,
-		MarketplaceStore:   mpStore,
-		MarketplaceOrderNo: mpOrderNo,
-		CustomerSPNumber:   spNumber,
-		CustomerSPDate:     spDate,
-		CustomerSPType:     spType,
-		PBFOriginInvoiceNo: req.PBFOriginInvoiceNo,
-		ComputerName:       getComputerName(c, req.ComputerName),
-		CreatedBy:          userID,
+		Status:              status,
+		ProcessStatus:       "Belum Proses",
+		PaymentStatus:       paymentStatus,
+		DPAmount:            req.PaidAmount,
+		CashAccountID:       req.CashAccountID,
+		Subtotal:            subtotal,
+		TaxPercent:          req.TaxPercent,
+		TaxAmount:           taxAmount,
+		Discount:            req.Discount,
+		DiscountPercent:     req.DiscountPercent,
+		NotaDiscountPercent: req.NotaDiscountPercent,
+		ShippingFee:         req.ShippingFee,
+		TotalAmount:         totalAmount,
+		PaidAmount:          req.PaidAmount,
+		RemainingAmount:     remainingAmount,
+		Notes:               req.Notes,
+		Type:                orderType,
+		Source:              orderSource,
+		MarketplaceStore:    mpStore,
+		MarketplaceOrderNo:  mpOrderNo,
+		CustomerSPNumber:    spNumber,
+		CustomerSPDate:      spDate,
+		CustomerSPType:      spType,
+		PBFOriginInvoiceNo:  req.PBFOriginInvoiceNo,
+		ComputerName:        getComputerName(c, req.ComputerName),
+		CreatedBy:           userID,
 	}
 
 	if err := tx.Create(&so).Error; err != nil {
@@ -485,25 +489,27 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 	}
 
 	var req struct {
-		WarehouseID        *uuid.UUID `json:"warehouse_id"`
-		CustomerID         uuid.UUID  `json:"customer_id"`
-		SalesRepID         *uuid.UUID `json:"sales_rep_id"`
-		ExpectedDate       *time.Time `json:"expected_date"`
-		Notes              string     `json:"notes"`
-		Status             string     `json:"status"`
-		ProcessStatus      string     `json:"process_status"`
-		TaxPercent         float64    `json:"tax_percent"`
-		Discount           float64    `json:"discount"`
-		ShippingFee        float64    `json:"shipping_fee"`
-		PaidAmount         float64    `json:"paid_amount"`
-		CustomerSPNumber   string     `json:"customer_sp_number"`
-		CustomerSPDate     *time.Time `json:"customer_sp_date"`
-		DeliveryDate       *time.Time `json:"delivery_date"`
-		DeliveryMethod     string     `json:"delivery_method"`
-		CustomerSPType     string     `json:"customer_sp_type"`
-		PBFOriginInvoiceNo string     `json:"pbf_origin_invoice_no"`
-		ComputerName       string     `json:"computer_name"`
-		Items              []struct {
+		WarehouseID         *uuid.UUID `json:"warehouse_id"`
+		CustomerID          uuid.UUID  `json:"customer_id"`
+		SalesRepID          *uuid.UUID `json:"sales_rep_id"`
+		ExpectedDate        *time.Time `json:"expected_date"`
+		Notes               string     `json:"notes"`
+		Status              string     `json:"status"`
+		ProcessStatus       string     `json:"process_status"`
+		TaxPercent          float64    `json:"tax_percent"`
+		Discount            float64    `json:"discount"`
+		DiscountPercent     float64    `json:"discount_percent"`
+		NotaDiscountPercent float64    `json:"nota_discount_percent"`
+		ShippingFee         float64    `json:"shipping_fee"`
+		PaidAmount          float64    `json:"paid_amount"`
+		CustomerSPNumber    string     `json:"customer_sp_number"`
+		CustomerSPDate      *time.Time `json:"customer_sp_date"`
+		DeliveryDate        *time.Time `json:"delivery_date"`
+		DeliveryMethod      string     `json:"delivery_method"`
+		CustomerSPType      string     `json:"customer_sp_type"`
+		PBFOriginInvoiceNo  string     `json:"pbf_origin_invoice_no"`
+		ComputerName        string     `json:"computer_name"`
+		Items               []struct {
 			ProductID   uuid.UUID  `json:"product_id" binding:"required"`
 			UnitID      uuid.UUID  `json:"unit_id" binding:"required"`
 			Qty         float64    `json:"qty" binding:"required"`
@@ -555,6 +561,8 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 	so.PBFOriginInvoiceNo = req.PBFOriginInvoiceNo
 	so.TaxPercent = req.TaxPercent
 	so.Discount = req.Discount
+	so.DiscountPercent = req.DiscountPercent
+	so.NotaDiscountPercent = req.NotaDiscountPercent
 	so.ShippingFee = req.ShippingFee
 	so.PaidAmount = req.PaidAmount
 	userIDVal := c.MustGet("user_id").(uuid.UUID)
@@ -723,28 +731,35 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 		}
 
 		sale = models.Sale{
-			CompanyID:          companyID,
-			BranchID:           branchID,
-			WarehouseID:        targetWhID,
-			CustomerID:         so.CustomerID,
-			SalesOrderID:       &so.ID,
-			SalesRepID:         so.SalesRepID,
-			InvoiceNo:          invNo,
-			Date:               now,
-			DueDate:            dueDate,
-			Type:               func() string { if so.Type != "" { return so.Type }; return "BACKOFFICE" }(),
-			Status:             "MENUNGGU_PENGIRIMAN",
-			PaymentStatus:      paymentStatus,
-			Subtotal:           so.Subtotal,
-			TaxPercent:         so.TaxPercent,
-			TaxAmount:          so.TaxAmount,
-			Discount:           so.Discount,
-			ShippingFee:        so.ShippingFee,
-			TotalAmount:        so.TotalAmount,
-			PaidAmount:         effectivePaid,
-			ChangeAmount:       0,
-			RemainingAmount:    remainingAmount,
-			Notes:              fmt.Sprintf("Faktur Penjualan dari Pesanan: %s. %s", so.OrderNo, so.Notes),
+			CompanyID:    companyID,
+			BranchID:     branchID,
+			WarehouseID:  targetWhID,
+			CustomerID:   so.CustomerID,
+			SalesOrderID: &so.ID,
+			SalesRepID:   so.SalesRepID,
+			InvoiceNo:    invNo,
+			Date:         now,
+			DueDate:      dueDate,
+			Type: func() string {
+				if so.Type != "" {
+					return so.Type
+				}
+				return "BACKOFFICE"
+			}(),
+			Status:              "MENUNGGU_PENGIRIMAN",
+			PaymentStatus:       paymentStatus,
+			Subtotal:            so.Subtotal,
+			TaxPercent:          so.TaxPercent,
+			TaxAmount:           so.TaxAmount,
+			Discount:            so.Discount,
+			DiscountPercent:     so.DiscountPercent,
+			NotaDiscountPercent: so.NotaDiscountPercent,
+			ShippingFee:         so.ShippingFee,
+			TotalAmount:         so.TotalAmount,
+			PaidAmount:          effectivePaid,
+			ChangeAmount:        0,
+			RemainingAmount:     remainingAmount,
+			Notes:               fmt.Sprintf("Faktur Penjualan dari Pesanan: %s. %s", so.OrderNo, so.Notes),
 			CustomerSPNumber: func() string {
 				if so.CustomerSPNumber != "" {
 					return so.CustomerSPNumber
@@ -1896,35 +1911,37 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 	}
 
 	sale := models.Sale{
-		CompanyID:          companyID,
-		BranchID:           branchID,
-		WarehouseID:        targetWhID,
-		CustomerID:         so.CustomerID,
-		SalesOrderID:       &so.ID,
-		SalesRepID:         so.SalesRepID,
-		InvoiceNo:          invNo,
-		Date:               time.Now(),
-		DueDate:            time.Now().AddDate(0, 0, 14),
+		CompanyID:    companyID,
+		BranchID:     branchID,
+		WarehouseID:  targetWhID,
+		CustomerID:   so.CustomerID,
+		SalesOrderID: &so.ID,
+		SalesRepID:   so.SalesRepID,
+		InvoiceNo:    invNo,
+		Date:         time.Now(),
+		DueDate:      time.Now().AddDate(0, 0, 14),
 		DeliveryMethod: func() string {
 			if so.DeliveryMethod != "" {
 				return so.DeliveryMethod
 			}
 			return "DIKIRIM"
 		}(),
-		DeliveryDate:       so.DeliveryDate,
-		Type:               "BACKOFFICE",
-		Status:             "POSTED",
-		PaymentStatus:      paymentStatus,
-		Subtotal:           so.Subtotal,
-		TaxPercent:         so.TaxPercent,
-		TaxAmount:          so.TaxAmount,
-		Discount:           so.Discount,
-		ShippingFee:        so.ShippingFee,
-		TotalAmount:        so.TotalAmount,
-		PaidAmount:         effectivePaid,
-		ChangeAmount:       0,
-		RemainingAmount:    remainingAmount,
-		Notes:              fmt.Sprintf("Faktur Penjualan dari Pesanan: %s. %s", so.OrderNo, so.Notes),
+		DeliveryDate:        so.DeliveryDate,
+		Type:                "BACKOFFICE",
+		Status:              "POSTED",
+		PaymentStatus:       paymentStatus,
+		Subtotal:            so.Subtotal,
+		TaxPercent:          so.TaxPercent,
+		TaxAmount:           so.TaxAmount,
+		Discount:            so.Discount,
+		DiscountPercent:     so.DiscountPercent,
+		NotaDiscountPercent: so.NotaDiscountPercent,
+		ShippingFee:         so.ShippingFee,
+		TotalAmount:         so.TotalAmount,
+		PaidAmount:          effectivePaid,
+		ChangeAmount:        0,
+		RemainingAmount:     remainingAmount,
+		Notes:               fmt.Sprintf("Faktur Penjualan dari Pesanan: %s. %s", so.OrderNo, so.Notes),
 		CustomerSPNumber: func() string {
 			if so.CustomerSPNumber != "" {
 				return so.CustomerSPNumber
@@ -2198,6 +2215,45 @@ func (h *SalesHandler) DeleteSalesOrder(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Pesanan Penjualan sudah selesai. Transaksi yang sudah selesai tidak dapat dihapus.", nil)
 		return
 	}
+	if so.Status == "DIKIRIM" || so.Status == "DITERIMA" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Barang pesanan ini sudah dikirim ke pelanggan (stok & jurnal sudah tercatat), sehingga tidak dapat dihapus.", nil)
+		return
+	}
+	var dpCount int64
+	tx.Model(&models.CustomerPaymentDetail{}).Where("sales_order_id = ?", so.ID).Count(&dpCount)
+	if so.PaidAmount > 0 || dpCount > 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Pesanan Penjualan sudah menerima DP / pembayaran. Hapus pembayarannya di menu Bayar Piutang terlebih dahulu.", nil)
+		return
+	}
+	var linkedSales []models.Sale
+	tx.Where("company_id = ? AND sales_order_id = ?", companyID, so.ID).Find(&linkedSales)
+	for _, sl := range linkedSales {
+		if sl.Status != "MENUNGGU_PENGIRIMAN" || sl.PaidAmount > 0 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest,
+				fmt.Sprintf("Pesanan Penjualan sudah dibuatkan faktur %s (status %s), sehingga tidak dapat dihapus.", sl.InvoiceNo, sl.Status), nil)
+			return
+		}
+		var payCount int64
+		tx.Model(&models.CustomerPaymentDetail{}).Where("sale_id = ?", sl.ID).Count(&payCount)
+		if payCount > 0 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Faktur %s dari pesanan ini sudah memiliki pembayaran. Hapus pembayarannya terlebih dahulu.", sl.InvoiceNo), nil)
+			return
+		}
+	}
+	// Faktur yang masih menunggu pengiriman (stok belum keluar) ikut dihapus agar tidak tertinggal tanpa SO
+	for _, sl := range linkedSales {
+		tx.Where("sale_id = ?", sl.ID).Delete(&models.SaleItem{})
+		tx.Where("sale_id = ?", sl.ID).Delete(&models.SalePayment{})
+		if err := tx.Delete(&sl).Error; err != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus faktur dari pesanan", err.Error())
+			return
+		}
+	}
 
 	tx.Where("sales_order_id = ?", so.ID).Delete(&models.SalesOrderItem{})
 	if err := tx.Delete(&so).Error; err != nil {
@@ -2259,11 +2315,18 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 		query = query.Where("sales.date >= ?", startDate)
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("sales.date <= ?", endDate)
+		query = query.Where("sales.date <= ?", inclusiveEndDate(endDate))
 	}
 
 	if saleType != "" && saleType != "Semua" {
 		query = query.Where("sales.type = ?", saleType)
+	}
+	// channel=KASIR: hanya transaksi menu Kasir; channel=non_kasir: daftar Penjualan tanpa transaksi kasir
+	switch c.Query("channel") {
+	case "KASIR", "kasir":
+		query = query.Where("sales.channel = ?", "KASIR")
+	case "non_kasir":
+		query = query.Where("COALESCE(sales.channel, '') <> ?", "KASIR")
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
@@ -2295,7 +2358,7 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 		Preload("Modifier.Roles").
 		Preload("Items.Product").
 		Preload("Items.Unit").
-		Preload("Payments").
+		Preload("Payments.EMoney").
 		Find(&sales).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil daftar faktur penjualan", err.Error())
 		return
@@ -2327,7 +2390,7 @@ func (h *SalesHandler) GetSale(c *gin.Context) {
 		Preload("Modifier.Roles").
 		Preload("Items.Product").
 		Preload("Items.Unit").
-		Preload("Payments").
+		Preload("Payments.EMoney").
 		First(&sale).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Faktur penjualan tidak ditemukan", nil)
 		return
@@ -2354,7 +2417,7 @@ func (h *SalesHandler) PrintSaleInvoice(c *gin.Context) {
 		Preload("User").
 		Preload("Items.Product").
 		Preload("Items.Unit").
-		Preload("Payments").
+		Preload("Payments.EMoney").
 		First(&sale).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Faktur penjualan tidak ditemukan", nil)
 		return
@@ -2412,7 +2475,7 @@ func (h *SalesHandler) GetSalePrintData(c *gin.Context) {
 		Preload("User").
 		Preload("Items.Product").
 		Preload("Items.Unit").
-		Preload("Payments").
+		Preload("Payments.EMoney").
 		First(&sale).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Faktur penjualan tidak ditemukan", nil)
 		return
@@ -2446,6 +2509,7 @@ func (h *SalesHandler) GetSalePrintData(c *gin.Context) {
 type CheckoutPayment struct {
 	Method      string     `json:"method" binding:"required"`
 	BankID      *uuid.UUID `json:"bank_id"`
+	EMoneyID    *uuid.UUID `json:"e_money_id"`
 	Amount      float64    `json:"amount" binding:"required"`
 	ReferenceNo string     `json:"reference_no"`
 }
@@ -2458,36 +2522,44 @@ type CheckoutItem struct {
 	Discount    float64    `json:"discount"`
 	BatchNumber string     `json:"batch_number"`
 	ExpiredDate *time.Time `json:"expired_date"`
+	// Diisi bila item ini ditebus lewat promo Tebus Murah (harga diambil dari promo)
+	TebusMurahID *uuid.UUID `json:"tebus_murah_id"`
 }
 
 type CheckoutRequest struct {
-	ID           *uuid.UUID        `json:"id"`
-	WarehouseID  uuid.UUID         `json:"warehouse_id" binding:"required"`
-	CustomerID   *uuid.UUID        `json:"customer_id"`
-	SalesOrderID *uuid.UUID        `json:"sales_order_id"`
-	SalesRepID   *uuid.UUID        `json:"sales_rep_id"`
-	Type         string            `json:"type"` // POS, BACKOFFICE, MARKETPLACE
-	TaxPercent   float64           `json:"tax_percent"`
-	Discount     float64           `json:"discount"`
-	ShippingFee  float64           `json:"shipping_fee"`
-	Notes        string            `json:"notes"`
-	CustomerSPNumber   string      `json:"customer_sp_number"`
-	CustomerSPDate     *time.Time  `json:"customer_sp_date"`
-	DeliveryDate       *time.Time  `json:"delivery_date"`
-	CustomerSPType     string      `json:"customer_sp_type"`
-	PBFOriginInvoiceNo string      `json:"pbf_origin_invoice_no"`
-	OriginPurchaseID   *uuid.UUID  `json:"origin_purchase_id"`
-	TaxInvoiceNo       string      `json:"tax_invoice_no"`
-	DeliveryMethod     string      `json:"delivery_method"`
-	DeliveryOrderNo    string      `json:"delivery_order_no"`
-	DueDate            *time.Time  `json:"due_date"`
-	InvoiceDate        *time.Time  `json:"invoice_date"`
-	CashAccountID      *uuid.UUID  `json:"cash_account_id"`
-	PaidAmount         float64     `json:"paid_amount"`
-	TenderMethod       string      `json:"tender_method"`
-	ComputerName       string      `json:"computer_name"`
-	Items        []CheckoutItem    `json:"items" binding:"required"`
-	Payments     []CheckoutPayment `json:"payments"`
+	ID                  *uuid.UUID `json:"id"`
+	WarehouseID         uuid.UUID  `json:"warehouse_id" binding:"required"`
+	CustomerID          *uuid.UUID `json:"customer_id"`
+	SalesOrderID        *uuid.UUID `json:"sales_order_id"`
+	SalesRepID          *uuid.UUID `json:"sales_rep_id"`
+	Type                string     `json:"type"`    // POS, BACKOFFICE, MARKETPLACE
+	Channel             string     `json:"channel"` // KASIR bila dari menu Kasir
+	TaxPercent          float64    `json:"tax_percent"`
+	Discount            float64    `json:"discount"`
+	DiscountPercent     float64    `json:"discount_percent"`
+	NotaDiscountPercent float64    `json:"nota_discount_percent"`
+	ShippingFee         float64    `json:"shipping_fee"`
+	Notes               string     `json:"notes"`
+	CustomerSPNumber    string     `json:"customer_sp_number"`
+	CustomerSPDate      *time.Time `json:"customer_sp_date"`
+	DeliveryDate        *time.Time `json:"delivery_date"`
+	CustomerSPType      string     `json:"customer_sp_type"`
+	PBFOriginInvoiceNo  string     `json:"pbf_origin_invoice_no"`
+	OriginPurchaseID    *uuid.UUID `json:"origin_purchase_id"`
+	TaxInvoiceNo        string     `json:"tax_invoice_no"`
+	DeliveryMethod      string     `json:"delivery_method"`
+	DeliveryOrderNo     string     `json:"delivery_order_no"`
+	DueDate             *time.Time `json:"due_date"`
+	InvoiceDate         *time.Time `json:"invoice_date"`
+	CashAccountID       *uuid.UUID `json:"cash_account_id"`
+	PaidAmount          float64    `json:"paid_amount"`
+	TenderMethod        string     `json:"tender_method"`
+	ComputerName        string     `json:"computer_name"`
+	// Promosi: nil = default (Kasir/POS otomatis pakai Diskon Periode, Faktur tidak)
+	ApplyPeriodicDiscount *bool             `json:"apply_periodic_discount"`
+	RedeemPoints          float64           `json:"redeem_points"` // point pelanggan yang ditukar jadi potongan
+	Items                 []CheckoutItem    `json:"items" binding:"required"`
+	Payments              []CheckoutPayment `json:"payments"`
 }
 
 func (h *SalesHandler) CreateSale(c *gin.Context) {
@@ -2520,6 +2592,27 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 		return
 	}
 
+	saleType := "POS"
+	if req.Type != "" {
+		saleType = req.Type
+	}
+
+	var custID uuid.UUID
+	if req.CustomerID != nil && *req.CustomerID != uuid.Nil {
+		custID = *req.CustomerID
+	} else {
+		// Kasir retail / POS: jika pelanggan dikosongi, otomatis gunakan pelanggan default "KASIR"
+		custID = resolveKasirCustomer(tx, companyID)
+	}
+
+	// Promosi (Tebus Murah, Diskon Periode) & tukar point — potongan masuk ke req.Discount
+	promo, promoStatus, promoMsg := applySalePromotions(tx, companyID, &req, saleType, custID, uuid.Nil, time.Now())
+	if promoStatus != 0 {
+		tx.Rollback()
+		utils.SendError(c, promoStatus, promoMsg, nil)
+		return
+	}
+
 	var subtotal float64
 	for _, it := range req.Items {
 		subtotal += (it.Qty * it.UnitPrice) - it.Discount
@@ -2544,10 +2637,13 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 			ReferenceNo: "TUNAI",
 		})
 	}
-
-	saleType := "POS"
-	if req.Type != "" {
-		saleType = req.Type
+	isKasir := strings.EqualFold(strings.TrimSpace(req.Channel), "KASIR")
+	if isKasir {
+		if msg := validateKasirPayment(req.Payments, totalPaid, totalAmount); msg != "" {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
 	}
 
 	// Validasi Regulasi Farmasi: Kasir Retail POS hanya boleh menjual Obat Bebas, Bebas Terbatas, Alkes, dan Lainnya
@@ -2613,14 +2709,6 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 		spType = "REGULER"
 	}
 
-	var custID uuid.UUID
-	if req.CustomerID != nil && *req.CustomerID != uuid.Nil {
-		custID = *req.CustomerID
-	} else {
-		// Kasir retail / POS: jika pelanggan dikosongi, otomatis gunakan pelanggan default "KASIR"
-		custID = resolveKasirCustomer(tx, companyID)
-	}
-
 	saleDeliveryMethod := "DIKIRIM"
 	if strings.ToUpper(req.DeliveryMethod) == "DIAMBIL" {
 		saleDeliveryMethod = "DIAMBIL"
@@ -2629,49 +2717,61 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 	}
 
 	sale := models.Sale{
-		CompanyID:       companyID,
-		BranchID:        branchID,
-		WarehouseID:     req.WarehouseID,
-		CustomerID:      custID,
-		SalesOrderID:    req.SalesOrderID,
-		SalesRepID:      req.SalesRepID,
-		InvoiceNo:       invNo,
-		Date:            saleDate,
-		DueDate:         saleDueDate,
-		DeliveryMethod:  saleDeliveryMethod,
+		CompanyID:      companyID,
+		BranchID:       branchID,
+		WarehouseID:    req.WarehouseID,
+		CustomerID:     custID,
+		SalesOrderID:   req.SalesOrderID,
+		SalesRepID:     req.SalesRepID,
+		InvoiceNo:      invNo,
+		Date:           saleDate,
+		DueDate:        saleDueDate,
+		DeliveryMethod: saleDeliveryMethod,
 		DeliveryDate: func() *time.Time {
 			if req.DeliveryDate != nil {
 				return req.DeliveryDate
 			}
 			return req.CustomerSPDate
 		}(),
-		Type:            saleType,
-		Status:          "POSTED",
-		PaymentStatus:   paymentStatus,
-		Subtotal:        subtotal,
-		TaxPercent:      req.TaxPercent,
-		TaxAmount:       taxAmount,
-		Discount:        req.Discount,
-		ShippingFee:     req.ShippingFee,
-		TotalAmount:     totalAmount,
-		PaidAmount:      totalPaid - changeAmount,
-		ChangeAmount:    changeAmount,
-		RemainingAmount: remainingAmount,
-		Notes:           req.Notes,
-		CustomerSPNumber:   spNumber,
-		CustomerSPDate:     spDate,
-		CustomerSPType:     spType,
-		PBFOriginInvoiceNo: req.PBFOriginInvoiceNo,
-		OriginPurchaseID:   req.OriginPurchaseID,
-		TaxInvoiceNo:       req.TaxInvoiceNo,
-		DeliveryOrderNo:    req.DeliveryOrderNo,
-		ComputerName:       getComputerName(c, req.ComputerName),
-		CreatedBy:          userID,
+		Type:                saleType,
+		Channel:             kasirChannel(isKasir),
+		Status:              "POSTED",
+		PaymentStatus:       paymentStatus,
+		Subtotal:            subtotal,
+		TaxPercent:          req.TaxPercent,
+		TaxAmount:           taxAmount,
+		Discount:            req.Discount,
+		DiscountPercent:     req.DiscountPercent,
+		NotaDiscountPercent: req.NotaDiscountPercent,
+		ShippingFee:         req.ShippingFee,
+		TotalAmount:         totalAmount,
+		PaidAmount:          totalPaid - changeAmount,
+		ChangeAmount:        changeAmount,
+		RemainingAmount:     remainingAmount,
+		Notes:               req.Notes,
+		PromoCode:           promo.PromoCode,
+		PromoPercent:        promo.PromoPercent,
+		PromoDiscount:       promo.PromoDiscount,
+		PointsRedeemed:      promo.PointsRedeemed,
+		PointDiscount:       promo.PointDiscount,
+		CustomerSPNumber:    spNumber,
+		CustomerSPDate:      spDate,
+		CustomerSPType:      spType,
+		PBFOriginInvoiceNo:  req.PBFOriginInvoiceNo,
+		OriginPurchaseID:    req.OriginPurchaseID,
+		TaxInvoiceNo:        req.TaxInvoiceNo,
+		DeliveryOrderNo:     req.DeliveryOrderNo,
+		ComputerName:        getComputerName(c, req.ComputerName),
+		CreatedBy:           userID,
 	}
 
 	if req.ID != nil && *req.ID != uuid.Nil {
 		sale.ID = *req.ID
 	}
+
+	// Point yang didapat dari nilai belanja (tanpa ongkir)
+	pointSetting, pointEnabled := loadPointSetting(tx, companyID)
+	sale.PointsEarned = pointsEarnedFor(tx, companyID, custID, pointSetting, pointEnabled, totalAmount-req.ShippingFee, saleDate)
 
 	if err := tx.Create(&sale).Error; err != nil {
 		tx.Rollback()
@@ -2720,26 +2820,28 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 	}
 
 	var req struct {
-		WarehouseID        *uuid.UUID `json:"warehouse_id"`
-		CustomerID         *uuid.UUID `json:"customer_id"`
-		SalesRepID         *uuid.UUID `json:"sales_rep_id"`
-		Notes              string     `json:"notes"`
-		TaxPercent         float64    `json:"tax_percent"`
-		Discount           float64    `json:"discount"`
-		ShippingFee        float64    `json:"shipping_fee"`
-		PaidAmount         float64    `json:"paid_amount"`
-		DeliveryDate       *time.Time `json:"delivery_date"`
-		DeliveryMethod     string     `json:"delivery_method"`
-		DueDate            *time.Time `json:"due_date"`
-		CustomerSPNumber   string     `json:"customer_sp_number"`
-		CustomerSPDate     *time.Time `json:"customer_sp_date"`
-		CustomerSPType     string     `json:"customer_sp_type"`
-		PBFOriginInvoiceNo string     `json:"pbf_origin_invoice_no"`
-		OriginPurchaseID   *uuid.UUID `json:"origin_purchase_id"`
-		TaxInvoiceNo       string     `json:"tax_invoice_no"`
-		DeliveryOrderNo    string     `json:"delivery_order_no"`
-		ComputerName       string     `json:"computer_name"`
-		Items              []struct {
+		WarehouseID         *uuid.UUID `json:"warehouse_id"`
+		CustomerID          *uuid.UUID `json:"customer_id"`
+		SalesRepID          *uuid.UUID `json:"sales_rep_id"`
+		Notes               string     `json:"notes"`
+		TaxPercent          float64    `json:"tax_percent"`
+		Discount            float64    `json:"discount"`
+		DiscountPercent     float64    `json:"discount_percent"`
+		NotaDiscountPercent float64    `json:"nota_discount_percent"`
+		ShippingFee         float64    `json:"shipping_fee"`
+		PaidAmount          float64    `json:"paid_amount"`
+		DeliveryDate        *time.Time `json:"delivery_date"`
+		DeliveryMethod      string     `json:"delivery_method"`
+		DueDate             *time.Time `json:"due_date"`
+		CustomerSPNumber    string     `json:"customer_sp_number"`
+		CustomerSPDate      *time.Time `json:"customer_sp_date"`
+		CustomerSPType      string     `json:"customer_sp_type"`
+		PBFOriginInvoiceNo  string     `json:"pbf_origin_invoice_no"`
+		OriginPurchaseID    *uuid.UUID `json:"origin_purchase_id"`
+		TaxInvoiceNo        string     `json:"tax_invoice_no"`
+		DeliveryOrderNo     string     `json:"delivery_order_no"`
+		ComputerName        string     `json:"computer_name"`
+		Items               []struct {
 			ProductID   uuid.UUID  `json:"product_id"`
 			UnitID      uuid.UUID  `json:"unit_id"`
 			Qty         float64    `json:"qty"`
@@ -2768,6 +2870,8 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 	sale.Notes = req.Notes
 	sale.TaxPercent = req.TaxPercent
 	sale.Discount = req.Discount
+	sale.DiscountPercent = req.DiscountPercent
+	sale.NotaDiscountPercent = req.NotaDiscountPercent
 	sale.ShippingFee = req.ShippingFee
 	if req.DeliveryDate != nil {
 		sale.DeliveryDate = req.DeliveryDate
@@ -2873,23 +2977,58 @@ func (h *SalesHandler) DeleteSale(c *gin.Context) {
 		return
 	}
 
-	// Revert stock for all items
+	var payCount int64
+	tx.Model(&models.CustomerPaymentDetail{}).Where("sale_id = ?", sale.ID).Count(&payCount)
+	if payCount > 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Faktur ini sudah memiliki pembayaran piutang. Hapus pembayarannya di menu Bayar Piutang terlebih dahulu.", nil)
+		return
+	}
+
+	// Kembalikan stok hanya sebesar yang benar-benar sudah keluar dengan nomor faktur ini.
+	// (Faktur yang masih menunggu pengiriman belum mengurangi stok sama sekali.)
+	type netOut struct {
+		ProductID uuid.UUID
+		Qty       float64
+	}
+	var outs []netOut
+	tx.Table("stock_movements").
+		Select("product_id, SUM(CASE WHEN movement_type = 'OUT' THEN qty ELSE -qty END) AS qty").
+		Where("company_id = ? AND doc_no = ? AND warehouse_id = ? AND deleted_at IS NULL", companyID, sale.InvoiceNo, sale.WarehouseID).
+		Group("product_id").Scan(&outs)
+	costOf := map[uuid.UUID]float64{}
 	for _, it := range sale.Items {
+		costOf[it.ProductID] = it.CostPrice
+	}
+	stockBranch := sale.BranchID
+	if stockBranch == uuid.Nil {
+		stockBranch = branchID
+	}
+	for _, o := range outs {
+		if o.Qty <= 0.00001 {
+			continue
+		}
 		_, _ = services.MutateStock(tx, services.StockMutationParams{
 			CompanyID:    companyID,
-			BranchID:     branchID,
+			BranchID:     stockBranch,
 			WarehouseID:  sale.WarehouseID,
-			ProductID:    it.ProductID,
+			ProductID:    o.ProductID,
 			DocType:      "SALE_VOID",
 			DocNo:        sale.InvoiceNo,
 			MovementType: "IN",
-			Qty:          it.Qty,
-			UnitCost:     it.CostPrice,
+			Qty:          o.Qty,
+			UnitCost:     costOf[o.ProductID],
 			Notes:        fmt.Sprintf("Pembatalan Penjualan: %s", sale.InvoiceNo),
 			CreatedBy:    userID,
 		})
 	}
-
+	deleteExistingJournal(tx, companyID, "SALE", sale.InvoiceNo)
+	// Faktur dari SO yang dihapus sebelum dikirim: SO kembali bisa disetujui ulang
+	if sale.SalesOrderID != nil && *sale.SalesOrderID != uuid.Nil {
+		tx.Model(&models.SalesOrder{}).
+			Where("id = ? AND status = 'APPROVED'", *sale.SalesOrderID).
+			Updates(map[string]interface{}{"status": "PENDING", "process_status": "Belum Proses"})
+	}
 	tx.Where("sale_id = ?", sale.ID).Delete(&models.SaleItem{})
 	tx.Where("sale_id = ?", sale.ID).Delete(&models.SalePayment{})
 	if err := tx.Delete(&sale).Error; err != nil {
@@ -2940,7 +3079,7 @@ func (h *SalesHandler) GetSalesReturns(c *gin.Context) {
 		query = query.Where("sales_returns.date >= ?", startDate)
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("sales_returns.date <= ?", endDate)
+		query = query.Where("sales_returns.date <= ?", inclusiveEndDate(endDate))
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
@@ -3072,20 +3211,20 @@ func (h *SalesHandler) CreateSalesReturn(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 
 	var req struct {
-		ReturnMode     string     `json:"return_mode"` // MODE_1 or MODE_2
+		ReturnMode     string     `json:"return_mode"`     // MODE_1 or MODE_2
 		DeliveryMethod string     `json:"delivery_method"` // DIAMBIL or DIKIRIM
 		SaleID         *uuid.UUID `json:"sale_id"`
-		WarehouseID  uuid.UUID  `json:"warehouse_id" binding:"required"`
-		CustomerID   uuid.UUID  `json:"customer_id" binding:"required"`
-		SalesRepID   *uuid.UUID `json:"sales_rep_id"`
-		TaxType      string     `json:"tax_type"` // NON, INCLUDE, EXCLUDE
-		TaxPercent   float64    `json:"tax_percent"`
-		OtherCost    float64    `json:"other_cost"`
-		Discount     float64    `json:"discount"`
-		Reason       string     `json:"reason"`
-		ComputerName string     `json:"computer_name"`
-		Status       string     `json:"status"` // DRAFT or POSTED
-		Items        []struct {
+		WarehouseID    uuid.UUID  `json:"warehouse_id" binding:"required"`
+		CustomerID     uuid.UUID  `json:"customer_id" binding:"required"`
+		SalesRepID     *uuid.UUID `json:"sales_rep_id"`
+		TaxType        string     `json:"tax_type"` // NON, INCLUDE, EXCLUDE
+		TaxPercent     float64    `json:"tax_percent"`
+		OtherCost      float64    `json:"other_cost"`
+		Discount       float64    `json:"discount"`
+		Reason         string     `json:"reason"`
+		ComputerName   string     `json:"computer_name"`
+		Status         string     `json:"status"` // DRAFT or POSTED
+		Items          []struct {
 			ProductID         uuid.UUID  `json:"product_id" binding:"required"`
 			UnitID            uuid.UUID  `json:"unit_id" binding:"required"`
 			OriginalInvoiceNo string     `json:"original_invoice_no"`
@@ -3169,15 +3308,15 @@ func (h *SalesHandler) CreateSalesReturn(c *gin.Context) {
 		Date:           time.Now(),
 		ReturnMode:     mode,
 		DeliveryMethod: retDeliveryMethod,
-		TaxType:      req.TaxType,
-		TaxPercent:   req.TaxPercent,
-		OtherCost:    req.OtherCost,
-		Discount:     req.Discount,
-		ComputerName: computer,
-		Status:       initialStatus,
-		TotalAmount:  totalAmount,
-		Reason:       req.Reason,
-		CreatedBy:    userID,
+		TaxType:        req.TaxType,
+		TaxPercent:     req.TaxPercent,
+		OtherCost:      req.OtherCost,
+		Discount:       req.Discount,
+		ComputerName:   computer,
+		Status:         initialStatus,
+		TotalAmount:    totalAmount,
+		Reason:         req.Reason,
+		CreatedBy:      userID,
 	}
 
 	if err := tx.Create(&salesReturn).Error; err != nil {
@@ -3383,7 +3522,7 @@ func (h *SalesHandler) AdminApproveSalesReturn(c *gin.Context) {
 		ShippingCourier    string `json:"shipping_courier"`
 		ShippingTrackingNo string `json:"shipping_tracking_no"`
 		ShippingNotes      string `json:"shipping_notes"`
-		Items []struct {
+		Items              []struct {
 			ID          uuid.UUID  `json:"id"`
 			Condition   string     `json:"condition"`
 			BatchNumber string     `json:"batch_number"`
@@ -4509,8 +4648,12 @@ func (h *SalesHandler) DeleteSalesReturn(c *gin.Context) {
 		return
 	}
 
-	// Revert stock deductions
-	for _, it := range ret.Items {
+	// Barang retur baru menambah stok setelah direstock gudang; hanya itu yang perlu dibalik
+	restockedItems := ret.Items
+	if !ret.IsStockRestocked {
+		restockedItems = nil
+	}
+	for _, it := range restockedItems {
 		_, _ = services.MutateStock(tx, services.StockMutationParams{
 			CompanyID:    companyID,
 			BranchID:     branchID,
@@ -4569,7 +4712,8 @@ func (h *SalesHandler) GetSalesPriceHistory(c *gin.Context) {
 		Joins("JOIN products ON products.id = sale_items.product_id").
 		Joins("LEFT JOIN customers ON customers.id = sales.customer_id").
 		Joins("LEFT JOIN units ON units.id = sale_items.unit_id").
-		Where("sales.company_id = ?", companyID)
+		Where("sales.company_id = ?", companyID).
+		Where("sales.deleted_at IS NULL AND sale_items.deleted_at IS NULL AND sales.status <> 'CANCELLED'")
 
 	if search := c.Query("search"); search != "" {
 		query = query.Where("products.name ILIKE ? OR products.sku ILIKE ? OR customers.name ILIKE ? OR sales.invoice_no ILIKE ?",
@@ -4585,7 +4729,7 @@ func (h *SalesHandler) GetSalesPriceHistory(c *gin.Context) {
 		query = query.Where("sales.date >= ?", startDate)
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("sales.date <= ?", endDate)
+		query = query.Where("sales.date <= ?", inclusiveEndDate(endDate))
 	}
 
 	var results []struct {
@@ -4633,7 +4777,7 @@ func (h *SalesHandler) GetCustomerPayments(c *gin.Context) {
 		query = query.Where("customer_payments.date >= ?", startDate)
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("customer_payments.date <= ?", endDate)
+		query = query.Where("customer_payments.date <= ?", inclusiveEndDate(endDate))
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
@@ -4770,6 +4914,7 @@ func (h *SalesHandler) CreateCustomerPayment(c *gin.Context) {
 		PaymentMethod string     `json:"payment_method" binding:"required"`
 		BGCheckNo     string     `json:"bg_check_no"`
 		Notes         string     `json:"notes"`
+		Date          string     `json:"date"` // tanggal terima (YYYY-MM-DD), kosong = hari ini
 		Allocations   []struct {
 			SourceType   string     `json:"source_type"` // "SALE" or "SALES_ORDER"
 			SaleID       *uuid.UUID `json:"sale_id"`
@@ -4802,6 +4947,35 @@ func (h *SalesHandler) CreateCustomerPayment(c *gin.Context) {
 	if !hasAllocation && len(req.Returns) == 0 {
 		utils.SendError(c, http.StatusBadRequest, "Pilih setidaknya satu faktur piutang atau retur yang akan diproses", nil)
 		return
+	}
+
+	// Tanggal terima: boleh mundur, tidak boleh ke depan, tidak boleh sebelum tanggal faktur
+	payDate := time.Now()
+	if strings.TrimSpace(req.Date) != "" {
+		d, errD := time.ParseInLocation("2006-01-02", strings.TrimSpace(req.Date), time.Local)
+		if errD != nil {
+			utils.SendError(c, http.StatusBadRequest, "Tanggal terima pembayaran tidak valid", nil)
+			return
+		}
+		if d.After(payDate) {
+			utils.SendError(c, http.StatusBadRequest, "Tanggal terima pembayaran tidak boleh melebihi hari ini", nil)
+			return
+		}
+		if d.Format("2006-01-02") != payDate.Format("2006-01-02") {
+			payDate = time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, time.Local)
+		}
+	}
+	for _, al := range req.Allocations {
+		if al.SaleID == nil || *al.SaleID == uuid.Nil || (al.AmountPaid <= 0 && al.Discount <= 0) {
+			continue
+		}
+		var sd models.Sale
+		if errS := database.DB.Select("invoice_no, date").Where("id = ? AND company_id = ?", *al.SaleID, companyID).First(&sd).Error; errS == nil &&
+			payDate.Format("2006-01-02") < sd.Date.Format("2006-01-02") {
+			utils.SendError(c, http.StatusBadRequest,
+				fmt.Sprintf("Tanggal terima (%s) tidak boleh sebelum tanggal faktur %s (%s)", payDate.Format("02/01/2006"), sd.InvoiceNo, sd.Date.Format("02/01/2006")), nil)
+			return
+		}
 	}
 
 	tx := database.DB.Begin()
@@ -4841,7 +5015,7 @@ func (h *SalesHandler) CreateCustomerPayment(c *gin.Context) {
 		BranchID:      branchID,
 		CustomerID:    req.CustomerID,
 		PaymentNo:     payNo,
-		Date:          time.Now(),
+		Date:          payDate,
 		BankID:        req.BankID,
 		AccountID:     req.AccountID,
 		PaymentMethod: req.PaymentMethod,
@@ -5029,7 +5203,7 @@ func (h *SalesHandler) CreateCustomerPayment(c *gin.Context) {
 	_, err = services.PostDoubleEntryJournal(tx, services.JournalPostParams{
 		CompanyID:   companyID,
 		BranchID:    branchID,
-		Date:        time.Now(),
+		Date:        payDate,
 		RefType:     "PAYMENT_IN",
 		RefNo:       payment.PaymentNo,
 		Description: fmt.Sprintf("Penerimaan Pelunasan Piutang (%s)", payment.PaymentNo),
@@ -5074,25 +5248,14 @@ func (h *SalesHandler) CreateCustomerPayment(c *gin.Context) {
 	utils.SendCreated(c, "Pelunasan piutang pelanggan berhasil diproses", payment)
 }
 
-func (h *SalesHandler) DeleteCustomerPayment(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		utils.SendError(c, http.StatusBadRequest, "ID tidak valid", nil)
-		return
+// reverseCustomerPaymentTx membalik seluruh efek pembayaran piutang: retur yang ikut
+// diselesaikan, alokasi ke faktur/SO, jurnal PAYMENT_IN, dan transaksi kas masuk.
+// Dipakai saat pembayaran dihapus maupun saat BG/Cek pelanggan ditolak bank.
+func reverseCustomerPaymentTx(tx *gorm.DB, payment *models.CustomerPayment, companyID, userID uuid.UUID) {
+	if len(payment.Details) == 0 {
+		tx.Where("customer_payment_id = ?", payment.ID).Find(&payment.Details)
 	}
-
-	tx := database.DB.Begin()
-	var payment models.CustomerPayment
-	if err := tx.Where("id = ? AND company_id = ?", id, companyID).
-		Preload("Details").First(&payment).Error; err != nil {
-		tx.Rollback()
-		utils.SendError(c, http.StatusNotFound, "Pembayaran piutang tidak ditemukan", nil)
-		return
-	}
-
 	// Batalkan penyelesaian retur yang ikut dalam pembayaran ini (sisa piutang & kas dikembalikan)
-	userID := c.MustGet("user_id").(uuid.UUID)
 	var linkedReturns []models.SalesReturn
 	tx.Where("company_id = ? AND (customer_payment_id = ? OR id IN (SELECT sales_return_id FROM sales_return_debt_cuts WHERE customer_payment_id = ? AND deleted_at IS NULL))", companyID, payment.ID, payment.ID).Find(&linkedReturns)
 	for i := range linkedReturns {
@@ -5136,6 +5299,40 @@ func (h *SalesHandler) DeleteCustomerPayment(c *gin.Context) {
 	}
 
 	tx.Where("customer_payment_id = ?", payment.ID).Delete(&models.CustomerPaymentDetail{})
+
+	// Jurnal penerimaan piutang & transaksi kas masuk ikut dibatalkan
+	deleteExistingJournal(tx, companyID, "PAYMENT_IN", payment.PaymentNo)
+	var cashTrxs []models.CashTransaction
+	tx.Where("company_id = ? AND type = 'IN' AND (trx_no = ? OR description LIKE ?)", companyID, payment.PaymentNo, "%"+payment.PaymentNo+"%").Find(&cashTrxs)
+	for _, ct := range cashTrxs {
+		tx.Where("transaction_id = ?", ct.ID).Delete(&models.CashTransactionItem{})
+		tx.Delete(&ct)
+	}
+	_ = services.SyncAllAccountBalances(tx, companyID)
+}
+
+func (h *SalesHandler) DeleteCustomerPayment(c *gin.Context) {
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		utils.SendError(c, http.StatusBadRequest, "ID tidak valid", nil)
+		return
+	}
+
+	tx := database.DB.Begin()
+	var payment models.CustomerPayment
+	if err := tx.Where("id = ? AND company_id = ?", id, companyID).
+		Preload("Details").First(&payment).Error; err != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusNotFound, "Pembayaran piutang tidak ditemukan", nil)
+		return
+	}
+
+	userID := c.MustGet("user_id").(uuid.UUID)
+	// BG yang sudah dibatalkan sudah dibalik saat statusnya diubah ke BATAL
+	if payment.CheckStatus != "BATAL" {
+		reverseCustomerPaymentTx(tx, &payment, companyID, userID)
+	}
 	if err := tx.Delete(&payment).Error; err != nil {
 		tx.Rollback()
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus pembayaran piutang", err.Error())
@@ -5176,6 +5373,7 @@ func (h *SalesHandler) GetCustomerBGChecks(c *gin.Context) {
 
 func (h *SalesHandler) UpdateCustomerBGCheckStatus(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
+	userID := c.MustGet("user_id").(uuid.UUID)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		utils.SendError(c, http.StatusBadRequest, "ID tidak valid", nil)
@@ -5185,6 +5383,7 @@ func (h *SalesHandler) UpdateCustomerBGCheckStatus(c *gin.Context) {
 	var req struct {
 		IsCleared   bool       `json:"is_cleared"`
 		ClearedDate *time.Time `json:"cleared_date"`
+		CheckStatus string     `json:"check_status"` // kosong / BATAL (ditolak bank)
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data status tidak valid", err.Error())
@@ -5197,27 +5396,55 @@ func (h *SalesHandler) UpdateCustomerBGCheckStatus(c *gin.Context) {
 		return
 	}
 
-	payment.IsCleared = req.IsCleared
-	if req.ClearedDate != nil {
-		payment.ClearedDate = req.ClearedDate
-	} else if req.IsCleared {
-		now := time.Now()
-		payment.ClearedDate = &now
-	} else {
-		payment.ClearedDate = nil
+	cancel := strings.EqualFold(strings.TrimSpace(req.CheckStatus), "BATAL")
+	if payment.CheckStatus == "BATAL" {
+		if cancel {
+			utils.SendSuccess(c, "BG/Cek sudah berstatus ditolak", payment)
+			return
+		}
+		utils.SendError(c, http.StatusBadRequest, "BG/Cek ini sudah ditolak dan pembayarannya sudah dibalik. Catat pembayaran baru bila pelanggan membayar ulang.", nil)
+		return
 	}
 
-	if err := database.DB.Save(&payment).Error; err != nil {
+	tx := database.DB.Begin()
+	msg := "Status lunas BG/Cek berhasil diperbarui"
+	if cancel {
+		// BG pelanggan ditolak bank: piutang dibuka kembali, jurnal & kas masuk dibalik
+		reverseCustomerPaymentTx(tx, &payment, companyID, userID)
+		payment.CheckStatus = "BATAL"
+		payment.IsCleared = false
+		payment.ClearedDate = nil
+		note := fmt.Sprintf("BG/Cek ditolak %s, pembayaran dibalik (piutang dibuka kembali)", time.Now().Format("02/01/2006 15:04"))
+		if strings.TrimSpace(payment.Notes) != "" {
+			payment.Notes = payment.Notes + " | " + note
+		} else {
+			payment.Notes = note
+		}
+		msg = "BG/Cek ditolak. Piutang pada faktur terkait dibuka kembali dan jurnal penerimaan dibatalkan."
+	} else {
+		payment.IsCleared = req.IsCleared
+		if req.ClearedDate != nil {
+			payment.ClearedDate = req.ClearedDate
+		} else if req.IsCleared {
+			now := time.Now()
+			payment.ClearedDate = &now
+		} else {
+			payment.ClearedDate = nil
+		}
+	}
+
+	if err := tx.Omit(clause.Associations).Save(&payment).Error; err != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui status lunas", err.Error())
+		return
+	}
+	if err := tx.Commit().Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui status lunas", err.Error())
 		return
 	}
 
-	utils.SendSuccess(c, "Status lunas BG/Cek berhasil diperbarui", payment)
+	utils.SendSuccess(c, msg, payment)
 }
-
-// ==========================================
-// 6. SALES COMMISSIONS
-// ==========================================
 
 func (h *SalesHandler) GetSalesCommissions(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
@@ -5233,7 +5460,7 @@ func (h *SalesHandler) GetSalesCommissions(c *gin.Context) {
 		query = query.Where("sales_commission_payments.date >= ?", startDate)
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("sales_commission_payments.date <= ?", endDate)
+		query = query.Where("sales_commission_payments.date <= ?", inclusiveEndDate(endDate))
 	}
 
 	var commissions []models.SalesCommissionPayment
@@ -5253,10 +5480,11 @@ func (h *SalesHandler) CreateSalesCommission(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 
 	var req struct {
-		SalesRepID    uuid.UUID `json:"sales_rep_id" binding:"required"`
-		PaymentMethod string    `json:"payment_method"`
-		TotalAmount   float64   `json:"total_amount" binding:"required"`
-		Notes         string    `json:"notes"`
+		SalesRepID    uuid.UUID  `json:"sales_rep_id" binding:"required"`
+		PaymentMethod string     `json:"payment_method"`
+		TotalAmount   float64    `json:"total_amount" binding:"required"`
+		Notes         string     `json:"notes"`
+		AccountID     *uuid.UUID `json:"account_id"` // akun kas/bank sumber pembayaran (opsional)
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data komisi tidak lengkap", err.Error())
@@ -5286,9 +5514,50 @@ func (h *SalesHandler) CreateSalesCommission(c *gin.Context) {
 		comm.PaymentMethod = "KAS"
 	}
 
+	if req.TotalAmount <= 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Total komisi harus lebih dari 0", nil)
+		return
+	}
+
 	if err := tx.Create(&comm).Error; err != nil {
 		tx.Rollback()
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan komisi sales", err.Error())
+		return
+	}
+
+	// Jurnal: Debit Biaya Komisi, Kredit Kas/Bank
+	creditCode := "1-1121" // Kas Besar
+	if strings.Contains(strings.ToUpper(comm.PaymentMethod), "BANK") || strings.Contains(strings.ToUpper(comm.PaymentMethod), "TRANSFER") {
+		creditCode = "1-1120"
+	}
+	if req.AccountID != nil && *req.AccountID != uuid.Nil {
+		var acc models.Account
+		if errA := tx.Where("id = ? AND company_id = ?", *req.AccountID, companyID).First(&acc).Error; errA == nil && acc.Code != "" {
+			creditCode = acc.Code
+		}
+	}
+	expenseCode := services.ResolveSettingAccountCode(tx, companyID, "sales_commission_expense", "6-3020", "BIAYA KOMISI", "EXPENSE", "OPERATING_EXPENSE", "DEBIT")
+	var repName string
+	var rep models.SalesRepresentative
+	if errR := tx.Select("name").First(&rep, comm.SalesRepID).Error; errR == nil {
+		repName = rep.Name
+	}
+	if _, errJ := services.PostDoubleEntryJournal(tx, services.JournalPostParams{
+		CompanyID:   companyID,
+		BranchID:    branchID,
+		Date:        comm.Date,
+		RefType:     "SALES_COMMISSION",
+		RefNo:       comm.PaymentNo,
+		Description: fmt.Sprintf("Pembayaran Komisi Sales %s (%s)", repName, comm.PaymentNo),
+		CreatedBy:   userID,
+		Entries: []services.JournalEntryParam{
+			{AccountCode: expenseCode, Debit: comm.TotalAmount, Description: "Biaya Komisi Sales " + repName},
+			{AccountCode: creditCode, Credit: comm.TotalAmount, Description: "Pembayaran Komisi " + comm.PaymentNo},
+		},
+	}); errJ != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal komisi: "+errJ.Error(), nil)
 		return
 	}
 
@@ -5304,11 +5573,20 @@ func (h *SalesHandler) DeleteSalesCommission(c *gin.Context) {
 		return
 	}
 
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).
-		Delete(&models.SalesCommissionPayment{}).Error; err != nil {
+	var comm models.SalesCommissionPayment
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&comm).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Komisi sales tidak ditemukan", nil)
+		return
+	}
+	tx := database.DB.Begin()
+	deleteExistingJournal(tx, companyID, "SALES_COMMISSION", comm.PaymentNo)
+	if err := tx.Delete(&comm).Error; err != nil {
+		tx.Rollback()
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus komisi sales", err.Error())
 		return
 	}
+	_ = services.SyncAllAccountBalances(tx, companyID)
+	tx.Commit()
 
 	utils.SendSuccess(c, "Komisi sales berhasil dihapus", nil)
 }
@@ -5540,36 +5818,116 @@ func (h *SalesHandler) GetCustomerPoints(c *gin.Context) {
 		Notes           string    `json:"notes"`
 	}
 
-	var pointTx []PointTransaction
-	totalPointsEarned := 0.0
+	pointTx := []PointTransaction{}
+	var openingBalance, totalEarned, totalRedeemed, balance float64
 
-	if customerIDStr != "" && customerIDStr != "all" {
-		custID, err := uuid.Parse(customerIDStr)
-		if err == nil {
-			var sales []models.Sale
-			database.DB.Where("company_id = ? AND customer_id = ?", companyID, custID).
-				Order("date ASC").Find(&sales)
+	custID, err := uuid.Parse(customerIDStr)
+	if err == nil && custID != uuid.Nil {
+		var start, end *time.Time
+		if t, err := time.ParseInLocation("2006-01-02", c.Query("start_date"), time.Local); err == nil {
+			start = &t
+		}
+		if t, err := time.ParseInLocation("2006-01-02", c.Query("end_date"), time.Local); err == nil {
+			e := t.Add(24*time.Hour - time.Nanosecond)
+			end = &e
+		}
 
-			for _, s := range sales {
-				// E.g., Rp 100.000 spent = 1 point
-				pts := float64(int(s.TotalAmount / 100000))
-				totalPointsEarned += pts
+		base := database.DB.Model(&models.Sale{}).
+			Where("company_id = ? AND customer_id = ? AND status <> 'CANCELLED'", companyID, custID)
 
+		balance = customerPointBalance(database.DB, companyID, custID, uuid.Nil)
+		if start != nil {
+			base.Session(&gorm.Session{}).Where("date < ?", *start).
+				Select("COALESCE(SUM(points_earned - points_redeemed), 0)").Scan(&openingBalance)
+			var adjBefore float64
+			database.DB.Model(&models.CustomerPointAdjustment{}).
+				Select("COALESCE(SUM(points), 0)").
+				Where("company_id = ? AND customer_id = ? AND date < ?", companyID, custID, *start).
+				Scan(&adjBefore)
+			openingBalance += adjBefore
+		}
+
+		// Saldo awal point & tutup point dalam periode
+		adjQ := database.DB.Where("company_id = ? AND customer_id = ?", companyID, custID)
+		if start != nil {
+			adjQ = adjQ.Where("date >= ?", *start)
+		}
+		if end != nil {
+			adjQ = adjQ.Where("date <= ?", *end)
+		}
+		var adjs []models.CustomerPointAdjustment
+		adjQ.Order("date ASC").Find(&adjs)
+		for _, a := range adjs {
+			code, label := "SA", "Saldo awal point"
+			if a.Type == pointAdjClosing {
+				code, label = "TP", "Tutup point (hangus)"
+			}
+			if a.Points >= 0 {
+				totalEarned += a.Points
+			} else {
+				totalRedeemed += -a.Points
+			}
+			no := a.BatchNo
+			if no == "" {
+				no = label
+			}
+			notes := a.Notes
+			if notes == "" {
+				notes = label
+			}
+			pointTx = append(pointTx, PointTransaction{
+				TransactionNo:   no,
+				TransactionType: code,
+				Date:            a.Date,
+				PointAmount:     a.Points,
+				Notes:           notes,
+			})
+		}
+
+		q := base.Session(&gorm.Session{}).Where("points_earned <> 0 OR points_redeemed <> 0")
+		if start != nil {
+			q = q.Where("date >= ?", *start)
+		}
+		if end != nil {
+			q = q.Where("date <= ?", *end)
+		}
+		var sales []models.Sale
+		q.Order("date ASC").Find(&sales)
+
+		for _, s := range sales {
+			if s.PointsEarned != 0 {
+				totalEarned += s.PointsEarned
 				pointTx = append(pointTx, PointTransaction{
 					TransactionNo:   s.InvoiceNo,
 					TransactionType: "JL",
 					Date:            s.Date,
 					TotalAmount:     s.TotalAmount,
-					PointAmount:     pts,
-					Notes:           "Penjualan Faktur: " + s.InvoiceNo,
+					PointAmount:     s.PointsEarned,
+					Notes:           "Point dari penjualan " + s.InvoiceNo,
+				})
+			}
+			if s.PointsRedeemed != 0 {
+				totalRedeemed += s.PointsRedeemed
+				pointTx = append(pointTx, PointTransaction{
+					TransactionNo:   s.InvoiceNo,
+					TransactionType: "TK",
+					Date:            s.Date,
+					TotalAmount:     s.PointDiscount,
+					PointAmount:     -s.PointsRedeemed,
+					Notes:           fmt.Sprintf("Tukar point jadi potongan %s", formatRupiah(s.PointDiscount)),
 				})
 			}
 		}
 	}
 
+	sort.SliceStable(pointTx, func(i, j int) bool { return pointTx[i].Date.Before(pointTx[j].Date) })
+
 	utils.SendSuccess(c, "Data point penjualan pelanggan", gin.H{
-		"total_points_earned": totalPointsEarned,
-		"transactions":        pointTx,
+		"opening_balance":       openingBalance,
+		"total_points_earned":   totalEarned,
+		"total_points_redeemed": totalRedeemed,
+		"balance":               balance,
+		"transactions":          pointTx,
 	})
 }
 
@@ -5584,18 +5942,59 @@ func (h *SalesHandler) ProcessCustomerPointsFix(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Data perbaikan point tidak valid", err.Error())
 		return
 	}
-
-	query := database.DB.Where("company_id = ?", companyID)
-	if !req.ProcessAll && req.CustomerID != nil {
-		query = query.Where("id = ?", *req.CustomerID)
+	if !req.ProcessAll && (req.CustomerID == nil || *req.CustomerID == uuid.Nil) {
+		utils.SendError(c, http.StatusBadRequest, "Pilih pelanggan atau centang proses semua pelanggan", nil)
+		return
 	}
 
-	var customers []models.Customer
-	query.Find(&customers)
+	setting, enabled := loadPointSetting(database.DB, companyID)
+	if !enabled {
+		utils.SendError(c, http.StatusBadRequest, "Point pelanggan belum diaktifkan. Atur tipe point & kelipatan belanja di Master > Point Pelanggan terlebih dahulu.", nil)
+		return
+	}
 
-	processedCount := len(customers)
-	utils.SendSuccess(c, fmt.Sprintf("Berhasil melakukan perbaikan point untuk %d pelanggan", processedCount), gin.H{
-		"processed_count": processedCount,
+	// Hitung ulang point yang DIDAPAT setiap penjualan sesuai pengaturan saat ini.
+	// Point yang sudah DITUKAR tidak diubah.
+	query := database.DB.Where("company_id = ? AND status <> 'CANCELLED'", companyID)
+	if !req.ProcessAll {
+		query = query.Where("customer_id = ?", *req.CustomerID)
+	}
+	var sales []models.Sale
+	query.Select("id, customer_id, date, total_amount, shipping_fee, points_earned").Find(&sales)
+
+	generalCache := map[uuid.UUID]bool{}
+	customers := map[uuid.UUID]bool{}
+	changed := 0
+	tx := database.DB.Begin()
+	for _, s := range sales {
+		customers[s.CustomerID] = true
+		general, ok := generalCache[s.CustomerID]
+		if !ok {
+			general = isGeneralCustomer(tx, companyID, s.CustomerID, setting)
+			generalCache[s.CustomerID] = general
+		}
+		pts := 0.0
+		if (!general || setting.NonMemberEarnPoints) && isPeriodActive(setting.CollectStartDate, setting.CollectEndDate, s.Date) {
+			pts = math.Floor((s.TotalAmount - s.ShippingFee) / setting.InvoiceMultipleAmount)
+			if pts < 0 {
+				pts = 0
+			}
+		}
+		if pts != s.PointsEarned {
+			if err := tx.Model(&models.Sale{}).Where("id = ?", s.ID).Update("points_earned", pts).Error; err != nil {
+				tx.Rollback()
+				utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui point penjualan", err.Error())
+				return
+			}
+			changed++
+		}
+	}
+	tx.Commit()
+
+	utils.SendSuccess(c, fmt.Sprintf("Perbaikan point selesai: %d pelanggan, %d transaksi diperbarui", len(customers), changed), gin.H{
+		"processed_count": len(customers),
+		"sales_count":     len(sales),
+		"updated_count":   changed,
 	})
 }
 
@@ -6178,6 +6577,20 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 	syncSaleCashTransaction(tx, sale, companyID, branchID, userID, "", 0)
 
 	// 2) Hitung ulang nilai transaksi (sama seperti simpan baru)
+	var newCustID uuid.UUID
+	if req.CustomerID != nil && *req.CustomerID != uuid.Nil {
+		newCustID = *req.CustomerID
+	} else {
+		newCustID = resolveKasirCustomer(tx, companyID)
+	}
+	// Promo dihitung ulang; saldo point tanpa transaksi ini sendiri
+	promo, promoStatus, promoMsg := applySalePromotions(tx, companyID, &req, "POS", newCustID, sale.ID, time.Now())
+	if promoStatus != 0 {
+		tx.Rollback()
+		utils.SendError(c, promoStatus, promoMsg, nil)
+		return
+	}
+
 	var subtotal float64
 	for _, it := range req.Items {
 		subtotal += (it.Qty * it.UnitPrice) - it.Discount
@@ -6196,6 +6609,20 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 		}
 		req.Payments = append(req.Payments, CheckoutPayment{Method: method, Amount: req.PaidAmount, ReferenceNo: "TUNAI"})
 	}
+	if sale.Channel == "KASIR" || strings.EqualFold(strings.TrimSpace(req.Channel), "KASIR") {
+		// Transaksi kasir yang sudah lunas tidak bisa dibayar ulang: hanya metode bayar yang boleh berubah
+		if sale.Channel == "KASIR" && sale.PaymentStatus == "PAID" && math.Abs(totalAmount-sale.TotalAmount) > 0.5 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Transaksi kasir sudah dibayar: barang & nominal tidak bisa diubah, hanya metode bayar.", nil)
+			return
+		}
+		if msg := validateKasirPayment(req.Payments, totalPaid, totalAmount); msg != "" {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
+		sale.Channel = "KASIR"
+	}
 	var changeAmount, remainingAmount float64
 	paymentStatus := "UNPAID"
 	if totalPaid >= totalAmount {
@@ -6211,11 +6638,7 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 	if req.WarehouseID != uuid.Nil {
 		sale.WarehouseID = req.WarehouseID
 	}
-	if req.CustomerID != nil && *req.CustomerID != uuid.Nil {
-		sale.CustomerID = *req.CustomerID
-	} else {
-		sale.CustomerID = resolveKasirCustomer(tx, companyID)
-	}
+	sale.CustomerID = newCustID
 	sale.SalesRepID = req.SalesRepID
 	if req.InvoiceDate != nil {
 		sale.Date = *req.InvoiceDate
@@ -6224,6 +6647,8 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 	sale.TaxPercent = req.TaxPercent
 	sale.TaxAmount = taxAmount
 	sale.Discount = req.Discount
+	sale.DiscountPercent = req.DiscountPercent
+	sale.NotaDiscountPercent = req.NotaDiscountPercent
 	sale.ShippingFee = req.ShippingFee
 	sale.Subtotal = subtotal
 	sale.TotalAmount = totalAmount
@@ -6231,6 +6656,13 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 	sale.ChangeAmount = changeAmount
 	sale.RemainingAmount = remainingAmount
 	sale.PaymentStatus = paymentStatus
+	sale.PromoCode = promo.PromoCode
+	sale.PromoPercent = promo.PromoPercent
+	sale.PromoDiscount = promo.PromoDiscount
+	sale.PointsRedeemed = promo.PointsRedeemed
+	sale.PointDiscount = promo.PointDiscount
+	pointSetting, pointEnabled := loadPointSetting(tx, companyID)
+	sale.PointsEarned = pointsEarnedFor(tx, companyID, sale.CustomerID, pointSetting, pointEnabled, totalAmount-req.ShippingFee, sale.Date)
 	sale.UpdatedBy = &userID
 	sale.ComputerName = getComputerName(c, req.ComputerName)
 	if err := tx.Omit(clause.Associations).Save(sale).Error; err != nil {
@@ -6337,18 +6769,19 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 					itemCost = db.CostPrice
 				}
 				saleItem := models.SaleItem{
-					SaleID:      sale.ID,
-					ProductID:   it.ProductID,
-					UnitID:      it.UnitID,
-					Qty:         db.Qty,
-					UnitPrice:   it.UnitPrice,
-					CostPrice:   itemCost,
-					Discount:    itemDisc,
-					TotalAmount: itemTotal,
-					BatchNumber: db.BatchNumber,
-					ExpiredDate: db.ExpiredDate,
+					SaleID:       sale.ID,
+					ProductID:    it.ProductID,
+					UnitID:       it.UnitID,
+					Qty:          db.Qty,
+					UnitPrice:    it.UnitPrice,
+					CostPrice:    itemCost,
+					Discount:     itemDisc,
+					TotalAmount:  itemTotal,
+					BatchNumber:  db.BatchNumber,
+					ExpiredDate:  db.ExpiredDate,
+					TebusMurahID: it.TebusMurahID,
 				}
-				if err := tx.Create(saleItem).Error; err != nil {
+				if err := tx.Create(&saleItem).Error; err != nil {
 					return http.StatusInternalServerError, "Gagal menyimpan item penjualan"
 				}
 			}
@@ -6361,18 +6794,19 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 			}
 
 			saleItem := models.SaleItem{
-				SaleID:      sale.ID,
-				ProductID:   it.ProductID,
-				UnitID:      it.UnitID,
-				Qty:         it.Qty,
-				UnitPrice:   it.UnitPrice,
-				CostPrice:   costPrice,
-				Discount:    it.Discount,
-				TotalAmount: (it.Qty * it.UnitPrice) - it.Discount,
-				BatchNumber: batchNo,
-				ExpiredDate: expDate,
+				SaleID:       sale.ID,
+				ProductID:    it.ProductID,
+				UnitID:       it.UnitID,
+				Qty:          it.Qty,
+				UnitPrice:    it.UnitPrice,
+				CostPrice:    costPrice,
+				Discount:     it.Discount,
+				TotalAmount:  (it.Qty * it.UnitPrice) - it.Discount,
+				BatchNumber:  batchNo,
+				ExpiredDate:  expDate,
+				TebusMurahID: it.TebusMurahID,
 			}
-			if err := tx.Create(saleItem).Error; err != nil {
+			if err := tx.Create(&saleItem).Error; err != nil {
 				return http.StatusInternalServerError, "Gagal menyimpan item penjualan"
 			}
 		}
@@ -6384,6 +6818,7 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 			SaleID:      sale.ID,
 			Method:      pay.Method,
 			BankID:      pay.BankID,
+			EMoneyID:    pay.EMoneyID,
 			Amount:      pay.Amount,
 			ReferenceNo: pay.ReferenceNo,
 		}
@@ -6399,7 +6834,7 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 		}
 	} else if len(req.Payments) > 0 {
 		firstPay := req.Payments[0]
-		if firstPay.Method == "TRANSFER" || firstPay.Method == "BANK" || firstPay.BankID != nil {
+		if firstPay.Method == "TRANSFER" || firstPay.Method == "BANK" || firstPay.Method == "CARD" || firstPay.Method == "EMONEY" || firstPay.Method == "QRIS" || firstPay.BankID != nil || firstPay.EMoneyID != nil {
 			cashAccountCode = "1-1120" // Bank BCA
 		} else if firstPay.Method == "CASH" && saleType != "POS" {
 			cashAccountCode = "1-1121" // Kas Besar untuk transaksi B2B/PBF
@@ -6492,7 +6927,7 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 		Entries:     journalEntries,
 	})
 	if err != nil {
-		return http.StatusInternalServerError, "Gagal membuat jurnal transaksi penjualan: "+err.Error()
+		return http.StatusInternalServerError, "Gagal membuat jurnal transaksi penjualan: " + err.Error()
 	}
 
 	if effectivePaid > 0 {
@@ -6542,4 +6977,44 @@ func (h *SalesHandler) UpdateSaleTaxInvoice(c *gin.Context) {
 		return
 	}
 	utils.SendSuccess(c, "No. Faktur Pajak berhasil disimpan", gin.H{"id": id, "invoice_no": sale.InvoiceNo, "tax_invoice_no": no})
+}
+
+func kasirChannel(isKasir bool) string {
+	if isKasir {
+		return "KASIR"
+	}
+	return ""
+}
+
+// validateKasirPayment: pembayaran kasir wajib ada dan nominalnya pas dengan total (tidak kurang, tidak lebih).
+func validateKasirPayment(payments []CheckoutPayment, totalPaid, totalAmount float64) string {
+	if len(payments) == 0 || totalPaid <= 0 {
+		return "Transaksi kasir wajib dibayar."
+	}
+	for _, p := range payments {
+		if strings.EqualFold(p.Method, "EMONEY") && p.EMoneyID == nil {
+			return "Pilih jenis E-Money / QRIS untuk pembayaran."
+		}
+	}
+	diff := totalPaid - totalAmount
+	if diff < -0.5 {
+		return fmt.Sprintf("Pembayaran kurang Rp %s. Nominal bayar kasir harus sama dengan total.", formatRupiahPlain(-diff))
+	}
+	if diff > 0.5 {
+		return fmt.Sprintf("Pembayaran lebih Rp %s. Nominal bayar kasir harus sama dengan total.", formatRupiahPlain(diff))
+	}
+	return ""
+}
+
+func formatRupiahPlain(v float64) string {
+	n := int64(math.Round(v))
+	str := fmt.Sprintf("%d", n)
+	var out []byte
+	for i := range str {
+		if i > 0 && (len(str)-i)%3 == 0 {
+			out = append(out, '.')
+		}
+		out = append(out, str[i])
+	}
+	return string(out)
 }

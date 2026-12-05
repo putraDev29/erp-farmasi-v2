@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,24 +19,26 @@ import {
   ChevronLeft as BackIcon,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { KasLaciButton } from "@/components/sales/KasLaciModal";
 import { StrukKasirThermalModal } from "@/components/sales/StrukKasirThermalModal";
+import { KASIR_METHOD_LABEL, kasirMethodFromPayment } from "@/components/sales/KasirPayment";
 
 export default function CashierListPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
   // Filters matching Ketoko Spec (Image 8)
-  const [keyword, setKeyword] = useState("");
-  const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
-  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
-  const [sortBy, setSortBy] = useState("Tanggal");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [keyword, setKeyword] = usePersistedState("sales/cashier:keyword", "");
+  const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("sales/cashier:selectedWarehouse", "all");
+  const [startDate, setStartDate] = usePersistedState("sales/cashier:startDate", () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = usePersistedState("sales/cashier:endDate", () => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
+  const [sortBy, setSortBy] = usePersistedState("sales/cashier:sortBy", "Tanggal");
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("sales/cashier:sortDir", "desc");
   const [showPending, setShowPending] = useState(false);
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("sales/cashier:page", 1);
   const pageSize = 15;
 
   // Modals
@@ -58,9 +61,10 @@ export default function CashierListPage() {
     queryFn: async () => {
       const params = new URLSearchParams();
       if (keyword) params.append("search", keyword);
+      if (selectedWarehouse && selectedWarehouse !== "all") params.append("warehouse_id", selectedWarehouse);
       if (startDate) params.append("start_date", startDate);
       if (endDate) params.append("end_date", endDate);
-      params.append("type", "POS");
+      params.append("channel", "KASIR");
       params.append("sort_by", sortBy);
       params.append("sort_dir", sortDir);
 
@@ -186,14 +190,7 @@ export default function CashierListPage() {
       </Link>
 
       {/* Kas Laci button */}
-      <button
-        type="button"
-        onClick={() => alert("Informasi Kas Laci Kasir (1-1110 KAS KECIL):\nSemua transaksi kasir otomatis masuk ke Akun Kas Kecil.")}
-        className="h-6 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition"
-      >
-        <Wallet className="w-3.5 h-3.5 text-amber-600" />
-        <span>Kas Laci (Kas Kecil)</span>
-      </button>
+      <KasLaciButton label="Kas Laci (Kas Kecil)" />
     </div>
   );
 
@@ -413,7 +410,7 @@ export default function CashierListPage() {
                       {formatCurrency(s.total_amount)}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100">
-                      {s.payments?.[0]?.method || "Tunai"}
+                      {(() => { const p = s.payments?.[0]; if (!p) return "-"; const m = kasirMethodFromPayment(p); return m === "EMONEY" && p.e_money ? `E-Money: ${p.e_money.code}` : KASIR_METHOD_LABEL[m]; })()}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-center">
                       <span className="px-2 py-0.5 bg-[#00c875] text-white rounded font-bold text-[10px]">

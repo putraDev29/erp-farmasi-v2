@@ -262,24 +262,20 @@ func (h *MasterHandler) CreateProduct(c *gin.Context) {
 	product.CompanyID = companyID
 
 	// Auto generate code if empty or "Auto"
-	if product.Code == "" || product.Code == "Auto" || product.Code == "AUTO" {
-		var count int64
-		database.DB.Model(&models.Product{}).Where("company_id = ?", companyID).Count(&count)
-		product.Code = fmt.Sprintf("ITM-%04d", count+1)
-		var existingCount int64
-		for {
-			database.DB.Model(&models.Product{}).Where("company_id = ? AND code = ?", companyID, product.Code).Count(&existingCount)
-			if existingCount == 0 {
-				break
-			}
-			count++
-			product.Code = fmt.Sprintf("ITM-%04d", count+1)
-		}
+	if isAutoCode(product.Code) {
+		product.Code = nextAutoCode(&models.Product{}, companyID, "ITM-%04d")
 	}
+	product.Code = strings.TrimSpace(product.Code)
 
 	// Barcode default = kode item yang digenerate
-	if strings.TrimSpace(product.Barcode) == "" {
+	product.Barcode = strings.TrimSpace(product.Barcode)
+	if product.Barcode == "" {
 		product.Barcode = product.Code
+	}
+
+	if rejectDuplicateCode(c, &models.Product{}, companyID, product.Code, uuid.Nil, "item") ||
+		rejectDuplicateBarcode(c, companyID, product.Barcode, uuid.Nil) {
+		return
 	}
 
 	tx := database.DB.Begin()
@@ -301,8 +297,9 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 		return
 	}
 
+	companyID := c.MustGet("company_id").(uuid.UUID)
 	var existing models.Product
-	if err := database.DB.First(&existing, id).Error; err != nil {
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&existing).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Produk tidak ditemukan", err.Error())
 		return
 	}
@@ -315,12 +312,18 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 
 	payload.ID = id
 	payload.CompanyID = existing.CompanyID
-	if strings.TrimSpace(payload.Barcode) == "" {
-		if strings.TrimSpace(payload.Code) != "" {
-			payload.Barcode = payload.Code
-		} else {
-			payload.Barcode = existing.Code
-		}
+	payload.CreatedAt = existing.CreatedAt
+	payload.Code = strings.TrimSpace(payload.Code)
+	if payload.Code == "" {
+		payload.Code = existing.Code
+	}
+	payload.Barcode = strings.TrimSpace(payload.Barcode)
+	if payload.Barcode == "" {
+		payload.Barcode = payload.Code
+	}
+	if rejectDuplicateCode(c, &models.Product{}, companyID, payload.Code, id, "item") ||
+		rejectDuplicateBarcode(c, companyID, payload.Barcode, id) {
+		return
 	}
 
 	tx := database.DB.Begin()
@@ -373,12 +376,37 @@ func (h *MasterHandler) DeleteProduct(c *gin.Context) {
 		return
 	}
 
-	if err := database.DB.Delete(&models.Product{}, id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus produk", err.Error())
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	var product models.Product
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&product).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Item tidak ditemukan", err.Error())
+		return
+	}
+	if rejectIfInUse(c, id, "Item", productRefs) {
+		return
+	}
+	var stockLeft float64
+	database.DB.Model(&models.StockBalance{}).Where("product_id = ?", id).Select("COALESCE(SUM(ABS(qty)), 0)").Scan(&stockLeft)
+	if stockLeft > 0 {
+		utils.SendError(c, http.StatusConflict, "Item tidak dapat dihapus karena masih memiliki saldo stok. Nonaktifkan saja bila tidak dipakai lagi.", "in use")
 		return
 	}
 
-	utils.SendSuccess(c, "Produk berhasil dihapus", nil)
+	// Item belum pernah ditransaksikan: hapus beserta data turunannya (harga, konversi, gambar, diskon, saldo stok kosong)
+	tx := database.DB.Begin()
+	tx.Where("product_id = ?", id).Delete(&models.UnitConversion{})
+	tx.Where("product_id = ?", id).Delete(&models.ProductPrice{})
+	tx.Where("product_id = ?", id).Delete(&models.ProductImage{})
+	tx.Where("product_id = ?", id).Delete(&models.ItemDiscount{})
+	tx.Where("product_id = ?", id).Delete(&models.StockBalance{})
+	if err := tx.Delete(&product).Error; err != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus item", err.Error())
+		return
+	}
+	tx.Commit()
+
+	utils.SendSuccess(c, "Item berhasil dihapus", nil)
 }
 
 // Categories
@@ -408,10 +436,12 @@ func (h *MasterHandler) CreateCategory(c *gin.Context) {
 		return
 	}
 	cat.CompanyID = companyID
-	if strings.TrimSpace(cat.Code) == "" || strings.EqualFold(cat.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.Category{}).Where("company_id = ?", companyID).Count(&count)
-		cat.Code = fmt.Sprintf("KAT-%03d", count+1)
+	if isAutoCode(cat.Code) {
+		cat.Code = nextAutoCode(&models.Category{}, companyID, "KAT-%03d")
+	}
+	cat.Code = strings.TrimSpace(cat.Code)
+	if rejectDuplicateCode(c, &models.Category{}, companyID, cat.Code, uuid.Nil, "jenis") {
+		return
 	}
 	if err := database.DB.Create(&cat).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat kategori", err.Error())
@@ -421,27 +451,11 @@ func (h *MasterHandler) CreateCategory(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateCategory(c *gin.Context) {
-	id := c.Param("id")
-	var cat models.Category
-	if err := database.DB.First(&cat, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Kategori tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&cat); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&cat)
-	utils.SendSuccess(c, "Kategori berhasil diperbarui", cat)
+	updateMasterRecord[models.Category](c, "Kategori", "jenis")
 }
 
 func (h *MasterHandler) DeleteCategory(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.Category{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus kategori", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Kategori berhasil dihapus", nil)
+	deleteMasterRecord[models.Category](c, "Jenis", categoryRefs)
 }
 
 // Brands
@@ -471,10 +485,12 @@ func (h *MasterHandler) CreateBrand(c *gin.Context) {
 		return
 	}
 	brand.CompanyID = companyID
-	if strings.TrimSpace(brand.Code) == "" || strings.EqualFold(brand.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.Brand{}).Where("company_id = ?", companyID).Count(&count)
-		brand.Code = fmt.Sprintf("MRK-%03d", count+1)
+	if isAutoCode(brand.Code) {
+		brand.Code = nextAutoCode(&models.Brand{}, companyID, "MRK-%03d")
+	}
+	brand.Code = strings.TrimSpace(brand.Code)
+	if rejectDuplicateCode(c, &models.Brand{}, companyID, brand.Code, uuid.Nil, "merek") {
+		return
 	}
 	if err := database.DB.Create(&brand).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat merek", err.Error())
@@ -484,27 +500,11 @@ func (h *MasterHandler) CreateBrand(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateBrand(c *gin.Context) {
-	id := c.Param("id")
-	var brand models.Brand
-	if err := database.DB.First(&brand, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Merek tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&brand); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&brand)
-	utils.SendSuccess(c, "Merek berhasil diperbarui", brand)
+	updateMasterRecord[models.Brand](c, "Merek", "merek")
 }
 
 func (h *MasterHandler) DeleteBrand(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.Brand{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus merek", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Merek berhasil dihapus", nil)
+	deleteMasterRecord[models.Brand](c, "Merek", brandRefs)
 }
 
 // Units
@@ -541,13 +541,15 @@ func (h *MasterHandler) CreateUnit(c *gin.Context) {
 				unit.Code = unit.Code[:15]
 			}
 		} else {
-			var count int64
-			database.DB.Model(&models.Unit{}).Where("company_id = ?", companyID).Count(&count)
-			unit.Code = fmt.Sprintf("STN-%02d", count+1)
+			unit.Code = nextAutoCode(&models.Unit{}, companyID, "STN-%02d")
 		}
 	}
+	unit.Code = strings.TrimSpace(unit.Code)
 	if strings.TrimSpace(unit.Name) == "" {
 		unit.Name = unit.Code
+	}
+	if rejectDuplicateCode(c, &models.Unit{}, companyID, unit.Code, uuid.Nil, "satuan") {
+		return
 	}
 	if err := database.DB.Create(&unit).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat satuan", err.Error())
@@ -557,27 +559,11 @@ func (h *MasterHandler) CreateUnit(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateUnit(c *gin.Context) {
-	id := c.Param("id")
-	var unit models.Unit
-	if err := database.DB.First(&unit, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Satuan tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&unit); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&unit)
-	utils.SendSuccess(c, "Satuan berhasil diperbarui", unit)
+	updateMasterRecord[models.Unit](c, "Satuan", "satuan")
 }
 
 func (h *MasterHandler) DeleteUnit(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.Unit{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus satuan", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Satuan berhasil dihapus", nil)
+	deleteMasterRecord[models.Unit](c, "Satuan", unitRefs)
 }
 
 // Suppliers
@@ -626,10 +612,12 @@ func (h *MasterHandler) CreateSupplier(c *gin.Context) {
 		return
 	}
 	sup.CompanyID = companyID
-	if strings.TrimSpace(sup.Code) == "" || strings.EqualFold(sup.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.Supplier{}).Where("company_id = ?", companyID).Count(&count)
-		sup.Code = fmt.Sprintf("SUP-%04d", count+1)
+	if isAutoCode(sup.Code) {
+		sup.Code = nextAutoCode(&models.Supplier{}, companyID, "SUP-%04d")
+	}
+	sup.Code = strings.TrimSpace(sup.Code)
+	if rejectDuplicateCode(c, &models.Supplier{}, companyID, sup.Code, uuid.Nil, "supplier") {
+		return
 	}
 	if err := database.DB.Create(&sup).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat pemasok", err.Error())
@@ -639,27 +627,11 @@ func (h *MasterHandler) CreateSupplier(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateSupplier(c *gin.Context) {
-	id := c.Param("id")
-	var sup models.Supplier
-	if err := database.DB.First(&sup, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Pemasok tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&sup); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&sup)
-	utils.SendSuccess(c, "Pemasok berhasil diperbarui", sup)
+	updateMasterRecord[models.Supplier](c, "Pemasok", "supplier")
 }
 
 func (h *MasterHandler) DeleteSupplier(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.Supplier{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus pemasok", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Pemasok berhasil dihapus", nil)
+	deleteMasterRecord[models.Supplier](c, "Supplier", supplierRefs)
 }
 
 // SyncCompanyCustomersSpending updates all customers' total_spent and total_orders based on active sales
@@ -839,10 +811,12 @@ func (h *MasterHandler) CreateCustomer(c *gin.Context) {
 		cust.IsActive = true
 	}
 
-	if strings.TrimSpace(cust.Code) == "" || strings.EqualFold(cust.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.Customer{}).Where("company_id = ?", companyID).Count(&count)
-		cust.Code = fmt.Sprintf("CUST-%04d", count+1)
+	if isAutoCode(cust.Code) {
+		cust.Code = nextAutoCode(&models.Customer{}, companyID, "CUST-%04d")
+	}
+	cust.Code = strings.TrimSpace(cust.Code)
+	if rejectDuplicateCode(c, &models.Customer{}, companyID, cust.Code, uuid.Nil, "pelanggan") {
+		return
 	}
 	if err := database.DB.Create(&cust).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat pelanggan", err.Error())
@@ -865,8 +839,9 @@ func (h *MasterHandler) GetCustomerByID(c *gin.Context) {
 
 func (h *MasterHandler) UpdateCustomer(c *gin.Context) {
 	id := c.Param("id")
+	companyID := c.MustGet("company_id").(uuid.UUID)
 	var cust models.Customer
-	if err := database.DB.First(&cust, "id = ?", id).Error; err != nil {
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&cust).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Pelanggan tidak ditemukan", err.Error())
 		return
 	}
@@ -877,8 +852,11 @@ func (h *MasterHandler) UpdateCustomer(c *gin.Context) {
 		return
 	}
 
-	if req.Code != "" {
+	if strings.TrimSpace(req.Code) != "" {
 		cust.Code = strings.TrimSpace(req.Code)
+		if rejectDuplicateCode(c, &models.Customer{}, companyID, cust.Code, cust.ID, "pelanggan") {
+			return
+		}
 	}
 	if req.Name != "" {
 		cust.Name = strings.TrimSpace(req.Name)
@@ -924,18 +902,14 @@ func (h *MasterHandler) UpdateCustomer(c *gin.Context) {
 }
 
 func (h *MasterHandler) DeleteCustomer(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.Customer{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus pelanggan", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Pelanggan berhasil dihapus", nil)
+	deleteMasterRecord[models.Customer](c, "Pelanggan", customerRefs)
 }
 
 func (h *MasterHandler) VerifyCustomer(c *gin.Context) {
 	id := c.Param("id")
+	companyID := c.MustGet("company_id").(uuid.UUID)
 	var cust models.Customer
-	if err := database.DB.First(&cust, "id = ?", id).Error; err != nil {
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&cust).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Pelanggan tidak ditemukan", err.Error())
 		return
 	}
@@ -1019,10 +993,12 @@ func (h *MasterHandler) CreateSalesRep(c *gin.Context) {
 		return
 	}
 	rep.CompanyID = companyID
-	if strings.TrimSpace(rep.Code) == "" || strings.EqualFold(rep.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.SalesRepresentative{}).Where("company_id = ?", companyID).Count(&count)
-		rep.Code = fmt.Sprintf("SLS-%03d", count+1)
+	if isAutoCode(rep.Code) {
+		rep.Code = nextAutoCode(&models.SalesRepresentative{}, companyID, "SLS-%03d")
+	}
+	rep.Code = strings.TrimSpace(rep.Code)
+	if rejectDuplicateCode(c, &models.SalesRepresentative{}, companyID, rep.Code, uuid.Nil, "sales") {
+		return
 	}
 	if err := database.DB.Create(&rep).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat data sales", err.Error())
@@ -1032,27 +1008,11 @@ func (h *MasterHandler) CreateSalesRep(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateSalesRep(c *gin.Context) {
-	id := c.Param("id")
-	var rep models.SalesRepresentative
-	if err := database.DB.First(&rep, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Sales tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&rep); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&rep)
-	utils.SendSuccess(c, "Sales berhasil diperbarui", rep)
+	updateMasterRecord[models.SalesRepresentative](c, "Sales", "sales")
 }
 
 func (h *MasterHandler) DeleteSalesRep(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.SalesRepresentative{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus sales", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Sales berhasil dihapus", nil)
+	deleteMasterRecord[models.SalesRepresentative](c, "Sales", salesRepRefs)
 }
 
 // Customer Groups
@@ -1082,10 +1042,12 @@ func (h *MasterHandler) CreateCustomerGroup(c *gin.Context) {
 		return
 	}
 	group.CompanyID = companyID
-	if strings.TrimSpace(group.Code) == "" || strings.EqualFold(group.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.CustomerGroup{}).Where("company_id = ?", companyID).Count(&count)
-		group.Code = fmt.Sprintf("GRP-%02d", count+1)
+	if isAutoCode(group.Code) {
+		group.Code = nextAutoCode(&models.CustomerGroup{}, companyID, "GRP-%02d")
+	}
+	group.Code = strings.TrimSpace(group.Code)
+	if rejectDuplicateCode(c, &models.CustomerGroup{}, companyID, group.Code, uuid.Nil, "grup pelanggan") {
+		return
 	}
 	if err := database.DB.Create(&group).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat grup pelanggan", err.Error())
@@ -1095,27 +1057,11 @@ func (h *MasterHandler) CreateCustomerGroup(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateCustomerGroup(c *gin.Context) {
-	id := c.Param("id")
-	var group models.CustomerGroup
-	if err := database.DB.First(&group, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Grup pelanggan tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&group); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&group)
-	utils.SendSuccess(c, "Grup pelanggan berhasil diperbarui", group)
+	updateMasterRecord[models.CustomerGroup](c, "Grup pelanggan", "grup pelanggan")
 }
 
 func (h *MasterHandler) DeleteCustomerGroup(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.CustomerGroup{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus grup pelanggan", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Grup pelanggan berhasil dihapus", nil)
+	deleteMasterRecord[models.CustomerGroup](c, "Grup pelanggan", customerGroupRefs)
 }
 
 // Territories
@@ -1145,10 +1091,12 @@ func (h *MasterHandler) CreateTerritory(c *gin.Context) {
 		return
 	}
 	t.CompanyID = companyID
-	if strings.TrimSpace(t.Code) == "" || strings.EqualFold(t.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.Territory{}).Where("company_id = ?", companyID).Count(&count)
-		t.Code = fmt.Sprintf("WIL-%03d", count+1)
+	if isAutoCode(t.Code) {
+		t.Code = nextAutoCode(&models.Territory{}, companyID, "WIL-%03d")
+	}
+	t.Code = strings.TrimSpace(t.Code)
+	if rejectDuplicateCode(c, &models.Territory{}, companyID, t.Code, uuid.Nil, "wilayah") {
+		return
 	}
 	if err := database.DB.Create(&t).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat wilayah", err.Error())
@@ -1158,27 +1106,11 @@ func (h *MasterHandler) CreateTerritory(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateTerritory(c *gin.Context) {
-	id := c.Param("id")
-	var t models.Territory
-	if err := database.DB.First(&t, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Wilayah tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&t); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&t)
-	utils.SendSuccess(c, "Wilayah berhasil diperbarui", t)
+	updateMasterRecord[models.Territory](c, "Wilayah", "wilayah")
 }
 
 func (h *MasterHandler) DeleteTerritory(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.Territory{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus wilayah", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Wilayah berhasil dihapus", nil)
+	deleteMasterRecord[models.Territory](c, "Wilayah", territoryRefs)
 }
 
 // Sub Territories
@@ -1208,10 +1140,12 @@ func (h *MasterHandler) CreateSubTerritory(c *gin.Context) {
 		return
 	}
 	st.CompanyID = companyID
-	if strings.TrimSpace(st.Code) == "" || strings.EqualFold(st.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.SubTerritory{}).Where("company_id = ?", companyID).Count(&count)
-		st.Code = fmt.Sprintf("SWIL-%03d", count+1)
+	if isAutoCode(st.Code) {
+		st.Code = nextAutoCode(&models.SubTerritory{}, companyID, "SWIL-%03d")
+	}
+	st.Code = strings.TrimSpace(st.Code)
+	if rejectDuplicateCode(c, &models.SubTerritory{}, companyID, st.Code, uuid.Nil, "sub wilayah") {
+		return
 	}
 	if err := database.DB.Create(&st).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat sub wilayah", err.Error())
@@ -1221,27 +1155,11 @@ func (h *MasterHandler) CreateSubTerritory(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateSubTerritory(c *gin.Context) {
-	id := c.Param("id")
-	var st models.SubTerritory
-	if err := database.DB.First(&st, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Sub wilayah tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&st); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&st)
-	utils.SendSuccess(c, "Sub wilayah berhasil diperbarui", st)
+	updateMasterRecord[models.SubTerritory](c, "Sub wilayah", "sub wilayah")
 }
 
 func (h *MasterHandler) DeleteSubTerritory(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.SubTerritory{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus sub wilayah", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Sub wilayah berhasil dihapus", nil)
+	deleteMasterRecord[models.SubTerritory](c, "Sub wilayah", nil)
 }
 
 // Periodic Discounts
@@ -1260,6 +1178,13 @@ func (h *MasterHandler) CreatePeriodicDiscount(c *gin.Context) {
 		return
 	}
 	item.CompanyID = companyID
+	if isAutoCode(item.Code) {
+		item.Code = nextAutoCode(&models.PeriodicDiscount{}, companyID, "DSK-%03d")
+	}
+	item.Code = strings.TrimSpace(item.Code)
+	if rejectDuplicateCode(c, &models.PeriodicDiscount{}, companyID, item.Code, uuid.Nil, "diskon periode") {
+		return
+	}
 	if err := database.DB.Create(&item).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat diskon", err.Error())
 		return
@@ -1268,27 +1193,11 @@ func (h *MasterHandler) CreatePeriodicDiscount(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdatePeriodicDiscount(c *gin.Context) {
-	id := c.Param("id")
-	var item models.PeriodicDiscount
-	if err := database.DB.First(&item, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Diskon tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&item); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&item)
-	utils.SendSuccess(c, "Diskon periode berhasil diperbarui", item)
+	updateMasterRecord[models.PeriodicDiscount](c, "Diskon periode", "diskon periode")
 }
 
 func (h *MasterHandler) DeletePeriodicDiscount(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.PeriodicDiscount{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus diskon", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Diskon periode berhasil dihapus", nil)
+	deleteMasterRecord[models.PeriodicDiscount](c, "Diskon periode", nil)
 }
 
 // Periodic Promotions
@@ -1307,6 +1216,13 @@ func (h *MasterHandler) CreatePeriodicPromotion(c *gin.Context) {
 		return
 	}
 	item.CompanyID = companyID
+	if isAutoCode(item.Code) {
+		item.Code = nextAutoCode(&models.PeriodicPromotion{}, companyID, "PRM-%03d")
+	}
+	item.Code = strings.TrimSpace(item.Code)
+	if rejectDuplicateCode(c, &models.PeriodicPromotion{}, companyID, item.Code, uuid.Nil, "promosi") {
+		return
+	}
 	if err := database.DB.Create(&item).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat promosi", err.Error())
 		return
@@ -1315,34 +1231,18 @@ func (h *MasterHandler) CreatePeriodicPromotion(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdatePeriodicPromotion(c *gin.Context) {
-	id := c.Param("id")
-	var item models.PeriodicPromotion
-	if err := database.DB.First(&item, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Promosi tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&item); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&item)
-	utils.SendSuccess(c, "Periode promosi berhasil diperbarui", item)
+	updateMasterRecord[models.PeriodicPromotion](c, "Periode promosi", "promosi")
 }
 
 func (h *MasterHandler) DeletePeriodicPromotion(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.PeriodicPromotion{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus promosi", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Periode promosi berhasil dihapus", nil)
+	deleteMasterRecord[models.PeriodicPromotion](c, "Periode promosi", nil)
 }
 
 // Tebus Murah Promotions
 func (h *MasterHandler) GetTebusMurahPromotions(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	var list []models.TebusMurahPromotion
-	database.DB.Where("company_id = ?", companyID).Order("priority ASC").Find(&list)
+	database.DB.Where("company_id = ?", companyID).Preload("Product").Preload("Unit").Order("priority ASC").Find(&list)
 	utils.SendSuccess(c, "Daftar periode tebus murah", list)
 }
 
@@ -1354,6 +1254,13 @@ func (h *MasterHandler) CreateTebusMurahPromotion(c *gin.Context) {
 		return
 	}
 	item.CompanyID = companyID
+	if isAutoCode(item.Code) {
+		item.Code = nextAutoCode(&models.TebusMurahPromotion{}, companyID, "TBM-%03d")
+	}
+	item.Code = strings.TrimSpace(item.Code)
+	if rejectDuplicateCode(c, &models.TebusMurahPromotion{}, companyID, item.Code, uuid.Nil, "tebus murah") {
+		return
+	}
 	if err := database.DB.Create(&item).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat tebus murah", err.Error())
 		return
@@ -1362,27 +1269,11 @@ func (h *MasterHandler) CreateTebusMurahPromotion(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateTebusMurahPromotion(c *gin.Context) {
-	id := c.Param("id")
-	var item models.TebusMurahPromotion
-	if err := database.DB.First(&item, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Tebus murah tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&item); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&item)
-	utils.SendSuccess(c, "Periode tebus murah berhasil diperbarui", item)
+	updateMasterRecord[models.TebusMurahPromotion](c, "Periode tebus murah", "tebus murah")
 }
 
 func (h *MasterHandler) DeleteTebusMurahPromotion(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.TebusMurahPromotion{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus tebus murah", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Periode tebus murah berhasil dihapus", nil)
+	deleteMasterRecord[models.TebusMurahPromotion](c, "Periode tebus murah", nil)
 }
 
 // Customer Point Settings
@@ -1457,10 +1348,12 @@ func (h *MasterHandler) CreateBank(c *gin.Context) {
 		return
 	}
 	bank.CompanyID = companyID
-	if strings.TrimSpace(bank.Code) == "" || strings.EqualFold(bank.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.Bank{}).Where("company_id = ?", companyID).Count(&count)
-		bank.Code = fmt.Sprintf("BNK-%02d", count+1)
+	if isAutoCode(bank.Code) {
+		bank.Code = nextAutoCode(&models.Bank{}, companyID, "BNK-%02d")
+	}
+	bank.Code = strings.TrimSpace(bank.Code)
+	if rejectDuplicateCode(c, &models.Bank{}, companyID, bank.Code, uuid.Nil, "bank") {
+		return
 	}
 	if err := database.DB.Create(&bank).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat bank", err.Error())
@@ -1470,27 +1363,11 @@ func (h *MasterHandler) CreateBank(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateBank(c *gin.Context) {
-	id := c.Param("id")
-	var bank models.Bank
-	if err := database.DB.First(&bank, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Bank tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&bank); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&bank)
-	utils.SendSuccess(c, "Bank berhasil diperbarui", bank)
+	updateMasterRecord[models.Bank](c, "Bank", "bank")
 }
 
 func (h *MasterHandler) DeleteBank(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.Bank{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus bank", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Bank berhasil dihapus", nil)
+	deleteMasterRecord[models.Bank](c, "Bank", bankRefs)
 }
 
 // Variants
@@ -1520,6 +1397,13 @@ func (h *MasterHandler) CreateVariant(c *gin.Context) {
 		return
 	}
 	v.CompanyID = companyID
+	if isAutoCode(v.Code) {
+		v.Code = nextAutoCode(&models.Variant{}, companyID, "VAR-%03d")
+	}
+	v.Code = strings.TrimSpace(v.Code)
+	if rejectDuplicateCode(c, &models.Variant{}, companyID, v.Code, uuid.Nil, "varian") {
+		return
+	}
 	if err := database.DB.Create(&v).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat varian", err.Error())
 		return
@@ -1528,27 +1412,11 @@ func (h *MasterHandler) CreateVariant(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateVariant(c *gin.Context) {
-	id := c.Param("id")
-	var v models.Variant
-	if err := database.DB.First(&v, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Varian tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&v); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&v)
-	utils.SendSuccess(c, "Varian berhasil diperbarui", v)
+	updateMasterRecord[models.Variant](c, "Varian", "varian")
 }
 
 func (h *MasterHandler) DeleteVariant(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.Variant{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus varian", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Varian berhasil dihapus", nil)
+	deleteMasterRecord[models.Variant](c, "Varian", nil)
 }
 
 // E-Money
@@ -1578,10 +1446,12 @@ func (h *MasterHandler) CreateEMoney(c *gin.Context) {
 		return
 	}
 	em.CompanyID = companyID
-	if strings.TrimSpace(em.Code) == "" || strings.EqualFold(em.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.EMoney{}).Where("company_id = ?", companyID).Count(&count)
-		em.Code = fmt.Sprintf("EMN-%02d", count+1)
+	if isAutoCode(em.Code) {
+		em.Code = nextAutoCode(&models.EMoney{}, companyID, "EMN-%02d")
+	}
+	em.Code = strings.TrimSpace(em.Code)
+	if rejectDuplicateCode(c, &models.EMoney{}, companyID, em.Code, uuid.Nil, "e-money") {
+		return
 	}
 	if err := database.DB.Create(&em).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat e-money", err.Error())
@@ -1591,27 +1461,11 @@ func (h *MasterHandler) CreateEMoney(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateEMoney(c *gin.Context) {
-	id := c.Param("id")
-	var em models.EMoney
-	if err := database.DB.First(&em, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "E-Money tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&em); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&em)
-	utils.SendSuccess(c, "E-Money berhasil diperbarui", em)
+	updateMasterRecord[models.EMoney](c, "E-Money", "e-money")
 }
 
 func (h *MasterHandler) DeleteEMoney(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.EMoney{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus e-money", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "E-Money berhasil dihapus", nil)
+	deleteMasterRecord[models.EMoney](c, "E-Money", nil)
 }
 
 // Shipping Fees / Ongkir
@@ -1668,27 +1522,11 @@ func (h *MasterHandler) CreateShippingFee(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateShippingFee(c *gin.Context) {
-	id := c.Param("id")
-	var fee models.ShippingFee
-	if err := database.DB.First(&fee, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Ongkir tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&fee); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&fee)
-	utils.SendSuccess(c, "Ongkir berhasil diperbarui", fee)
+	updateMasterRecord[models.ShippingFee](c, "Ongkir", "")
 }
 
 func (h *MasterHandler) DeleteShippingFee(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.ShippingFee{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus ongkir", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Ongkir berhasil dihapus", nil)
+	deleteMasterRecord[models.ShippingFee](c, "Ongkir", nil)
 }
 
 // Sub Categories
@@ -1718,10 +1556,12 @@ func (h *MasterHandler) CreateSubCategory(c *gin.Context) {
 		return
 	}
 	subCat.CompanyID = companyID
-	if strings.TrimSpace(subCat.Code) == "" || strings.EqualFold(subCat.Code, "auto") {
-		var count int64
-		database.DB.Model(&models.SubCategory{}).Where("company_id = ?", companyID).Count(&count)
-		subCat.Code = fmt.Sprintf("SKAT-%03d", count+1)
+	if isAutoCode(subCat.Code) {
+		subCat.Code = nextAutoCode(&models.SubCategory{}, companyID, "SKAT-%03d")
+	}
+	subCat.Code = strings.TrimSpace(subCat.Code)
+	if rejectDuplicateCode(c, &models.SubCategory{}, companyID, subCat.Code, uuid.Nil, "sub jenis") {
+		return
 	}
 	if err := database.DB.Create(&subCat).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat sub jenis", err.Error())
@@ -1731,27 +1571,11 @@ func (h *MasterHandler) CreateSubCategory(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateSubCategory(c *gin.Context) {
-	id := c.Param("id")
-	var subCat models.SubCategory
-	if err := database.DB.First(&subCat, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Sub jenis tidak ditemukan", err.Error())
-		return
-	}
-	if err := c.ShouldBindJSON(&subCat); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
-		return
-	}
-	database.DB.Save(&subCat)
-	utils.SendSuccess(c, "Sub jenis berhasil diperbarui", subCat)
+	updateMasterRecord[models.SubCategory](c, "Sub jenis", "sub jenis")
 }
 
 func (h *MasterHandler) DeleteSubCategory(c *gin.Context) {
-	id := c.Param("id")
-	if err := database.DB.Delete(&models.SubCategory{}, "id = ?", id).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus sub jenis", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Sub jenis berhasil dihapus", nil)
+	deleteMasterRecord[models.SubCategory](c, "Sub jenis", subCategoryRefs)
 }
 
 // Payment Methods

@@ -1,5 +1,6 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
 import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -54,6 +55,7 @@ interface UnifiedReturnItemRow {
 
 export default function PurchaseReturnNewPage() {
   const router = useRouter();
+  const goBack = useGoBack("/purchasing/returns");
   const queryClient = useQueryClient();
 
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
@@ -345,7 +347,7 @@ export default function PurchaseReturnNewPage() {
       {/* Header */}
       <div className="shrink-0 flex items-center justify-between border-b border-slate-200 pb-1">
         <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => router.push("/purchasing/returns")}
+          <button type="button" onClick={goBack}
             className="w-5 h-5 flex items-center justify-center rounded hover:bg-slate-100 text-slate-500 transition">
             <ChevronLeft className="w-4 h-4" />
           </button>

@@ -41,6 +41,7 @@ import { api, formatCurrency, formatDate, resolveAssetUrl , formatDateOnly } fro
 import { useRouter } from "next/navigation";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { DokumenSPViewer } from "@/components/purchasing/DokumenSPModal";
+import RequiredSupplierInvoiceModal from "@/components/common/RequiredSupplierInvoiceModal";
 
 interface AlurPembelianModalProps {
   isOpen: boolean;
@@ -235,8 +236,20 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
   });
 
   // Admin Approval Mutation (Direct from Step 3)
+  // Modal validasi: No. Faktur Supplier wajib sebelum verifikasi admin
+  const [askPbfInvoice, setAskPbfInvoice] = useState(false);
+  const startApprove = () => {
+    if (!pbfInvoiceNo.trim()) {
+      setAskPbfInvoice(true);
+      return;
+    }
+    approveMutation.mutate(undefined);
+  };
+
   const approveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (pbfOverride?: string) => {
+      const pbfNo = (pbfOverride ?? pbfInvoiceNo).trim();
+      if (!pbfNo) throw new Error("No. Faktur PBF / Supplier wajib diisi sebelum verifikasi.");
       if (!inv?.id) throw new Error("ID Faktur tidak valid");
 
       // Validasi No Batch dan Expired Date wajib diisi Admin
@@ -252,7 +265,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
       }
 
       return await api.put(`/purchases/${inv.id}/admin-approve`, {
-        pbf_invoice_no: pbfInvoiceNo || undefined,
+        pbf_invoice_no: pbfNo,
         pbf_delivery_order_no: pbfDeliveryOrderNo || undefined,
         tax_invoice_no: taxInvoiceNo || undefined,
         warehouse_id: warehouseId || undefined,
@@ -877,7 +890,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 pt-1">
                         <div>
                           <label className="block text-slate-700 font-semibold text-[10.5px] mb-1">
-                            No. Faktur PBF / Supplier :
+                            No. Faktur PBF / Supplier <span className="text-rose-500">*</span> :
                           </label>
                           <input
                             type="text"
@@ -1107,7 +1120,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
                             <button
                               type="button"
                               disabled={!canEditStep3 || approveMutation.isPending}
-                              onClick={() => approveMutation.mutate()}
+                              onClick={startApprove}
                               className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg flex items-center gap-2 shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-40"
                             >
                               <ShieldCheck className="w-4 h-4" />
@@ -1540,6 +1553,16 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
           </div>
         </div>
       )}
+      <RequiredSupplierInvoiceModal
+        isOpen={askPbfInvoice}
+        invoiceNo={inv?.invoice_no}
+        onClose={() => setAskPbfInvoice(false)}
+        onSubmit={(no) => {
+          setPbfInvoiceNo(no);
+          setAskPbfInvoice(false);
+          approveMutation.mutate(no);
+        }}
+      />
     </div>
   );
 };

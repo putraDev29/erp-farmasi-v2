@@ -1,5 +1,6 @@
 "use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,22 +19,23 @@ import {
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { sortTableData } from "@/components/common/TableSortSelect";
 import { PaymentViewer, type PaymentOverlay } from "@/components/common/PaymentDetailModal";
+import { ImportPembayaranHutangModal } from "@/components/purchasing/ImportPembayaranHutangModal";
 
 export default function SupplierPaymentsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
   // Filters state matching Screenshot 6
-  const [keyword, setKeyword] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [keyword, setKeyword] = usePersistedState("purchasing/payments:keyword", "");
+  const [startDate, setStartDate] = usePersistedState("purchasing/payments:startDate", "");
+  const [endDate, setEndDate] = usePersistedState("purchasing/payments:endDate", "");
+  const [sortOption, setSortOption] = usePersistedState<string>("purchasing/payments:sortOption", "created_at_desc");
+  const [sortBy, setSortBy] = usePersistedState("purchasing/payments:sortBy", "created_at");
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("purchasing/payments:sortDir", "desc");
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("purchasing/payments:page", 1);
   const pageSize = 15;
 
   // Modals state
@@ -359,6 +361,9 @@ export default function SupplierPaymentsPage() {
                           {p.payment_method === "CEK_BG"
                             ? `BG/Cek (${p.check_no || "-"})`
                             : p.payment_method}
+                          {p.check_status === "BATAL" && (
+                            <span className="ml-1 px-1 rounded bg-rose-100 text-rose-700 font-bold text-[10px]" title="BG/Cek dibatalkan, pembayaran sudah dibalik">BATAL</span>
+                          )}
                         </span>
                       )}
                     </td>
@@ -453,55 +458,7 @@ export default function SupplierPaymentsPage() {
       )}
 
       {/* 8. MODAL IMPORT EXCEL */}
-      {excelImportOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-xl shadow-xl p-5 max-w-md w-full space-y-3">
-            <div className="flex items-center justify-between border-b pb-2">
-              <h3 className="font-bold text-sm text-slate-800 flex items-center gap-1.5">
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                Import Data Pembayaran Excel
-              </h3>
-              <button
-                type="button"
-                onClick={() => setExcelImportOpen(false)}
-                className="p-1 hover:bg-slate-100 rounded"
-              >
-                <X className="w-4 h-4 text-slate-500" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-600">
-              Unggah berkas spreadsheet Excel (.xlsx / .csv) yang berisi rekap pembayaran hutang supplier.
-            </p>
-
-            <div className="border-2 border-dashed border-slate-300 rounded p-4 text-center hover:border-teal-500 transition cursor-pointer bg-slate-50">
-              <FileSpreadsheet className="w-8 h-8 text-slate-400 mx-auto mb-1" />
-              <p className="text-xs text-slate-600 font-semibold">Pilih file Excel atau drag ke sini</p>
-              <p className="text-[10px] text-slate-400 mt-0.5">Format: .XLSX, .XLS, .CSV (Maks. 5MB)</p>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setExcelImportOpen(false)}
-                className="px-3 h-6 border border-slate-300 rounded text-xs font-semibold text-slate-600 hover:bg-slate-100"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  alert("Fitur upload template excel pembayaran hutang siap digunakan.");
-                  setExcelImportOpen(false);
-                }}
-                className="px-4 h-6 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs font-bold"
-              >
-                Upload & Proses
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {excelImportOpen && <ImportPembayaranHutangModal onClose={() => setExcelImportOpen(false)} />}
     </div>
   );
 }

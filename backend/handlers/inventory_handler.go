@@ -118,8 +118,8 @@ func (h *InventoryHandler) GetStockCard(c *gin.Context) {
 	}
 	type returnPartyRow struct {
 		ID        uuid.UUID `gorm:"column:id"`
-		ReturnNo  string `gorm:"column:return_no"`
-		PartyName string `gorm:"column:party_name"`
+		ReturnNo  string    `gorm:"column:return_no"`
+		PartyName string    `gorm:"column:party_name"`
 	}
 
 	invoiceMap := make(map[string]docInfo)
@@ -220,16 +220,40 @@ func (h *InventoryHandler) GetStockCard(c *gin.Context) {
 
 	type StockMovementDetail struct {
 		models.StockMovement
-		PurchaseID   *uuid.UUID `json:"purchase_id,omitempty"`
-		SaleID       *uuid.UUID `json:"sale_id,omitempty"`
-		SalesOrderID *uuid.UUID `json:"sales_order_id,omitempty"`
-		TargetURL    string     `json:"target_url,omitempty"`
-		PartyName    string     `json:"party_name,omitempty"`
+		PurchaseID    *uuid.UUID `json:"purchase_id,omitempty"`
+		SaleID        *uuid.UUID `json:"sale_id,omitempty"`
+		SalesOrderID  *uuid.UUID `json:"sales_order_id,omitempty"`
+		TargetURL     string     `json:"target_url,omitempty"`
+		PartyName     string     `json:"party_name,omitempty"`
+		ExpiryBarcode string     `json:"expiry_barcode,omitempty"`
+	}
+
+	// Barcode expired per batch (dibuat saat verifikasi Admin faktur pembelian)
+	type batchBarcodeRow struct {
+		WarehouseID   uuid.UUID
+		BatchNumber   string
+		ExpiryBarcode string
+	}
+	var bbRows []batchBarcodeRow
+	database.DB.Model(&models.ProductBatch{}).
+		Select("warehouse_id, batch_number, expiry_barcode").
+		Where("company_id = ? AND product_id = ? AND COALESCE(expiry_barcode, '') <> ''", companyID, productID).
+		Scan(&bbRows)
+	barcodeByWhBatch := make(map[string]string)
+	barcodeByBatch := make(map[string]string)
+	for _, r := range bbRows {
+		barcodeByWhBatch[r.WarehouseID.String()+"|"+r.BatchNumber] = r.ExpiryBarcode
+		barcodeByBatch[r.BatchNumber] = r.ExpiryBarcode
 	}
 
 	result := make([]StockMovementDetail, len(movements))
 	for i, m := range movements {
 		result[i].StockMovement = m
+		if bc, ok := barcodeByWhBatch[m.WarehouseID.String()+"|"+m.BatchNumber]; ok {
+			result[i].ExpiryBarcode = bc
+		} else if bc, ok := barcodeByBatch[m.BatchNumber]; ok && m.BatchNumber != "" {
+			result[i].ExpiryBarcode = bc
+		}
 		var targetURL, partyName string
 
 		isPurchReturn := strings.Contains(m.DocType, "PURCHASE_RETURN") || strings.HasPrefix(m.DocNo, "RB/")
@@ -1897,24 +1921,24 @@ func (h *InventoryHandler) FixStockBalances(c *gin.Context) {
 // ==========================================
 
 type ExpiredDrugItem struct {
-	ID            uuid.UUID  `json:"id"`
-	Code          string     `json:"code"`
-	Barcode       string     `json:"barcode"`
-	Name          string     `json:"name"`
-	BatchNumber   string     `json:"batch_number"`
-	ExpiredDate   *time.Time `json:"expired_date"`
-	ExpiredDateStr string    `json:"expired_date_str"`
-	DaysRemaining int        `json:"days_remaining"`
-	Status        string     `json:"status"`
-	StatusLabel   string     `json:"status_label"`
-	CategoryName  string     `json:"category_name"`
-	BrandName     string     `json:"brand_name"`
-	UnitName      string     `json:"unit_name"`
-	Rack          string     `json:"rack"`
-	CurrentStock  float64    `json:"current_stock"`
-	PurchasePrice float64    `json:"purchase_price"`
-	SellingPrice  float64    `json:"selling_price"`
-	RiskValue     float64    `json:"risk_value"`
+	ID             uuid.UUID  `json:"id"`
+	Code           string     `json:"code"`
+	Barcode        string     `json:"barcode"`
+	Name           string     `json:"name"`
+	BatchNumber    string     `json:"batch_number"`
+	ExpiredDate    *time.Time `json:"expired_date"`
+	ExpiredDateStr string     `json:"expired_date_str"`
+	DaysRemaining  int        `json:"days_remaining"`
+	Status         string     `json:"status"`
+	StatusLabel    string     `json:"status_label"`
+	CategoryName   string     `json:"category_name"`
+	BrandName      string     `json:"brand_name"`
+	UnitName       string     `json:"unit_name"`
+	Rack           string     `json:"rack"`
+	CurrentStock   float64    `json:"current_stock"`
+	PurchasePrice  float64    `json:"purchase_price"`
+	SellingPrice   float64    `json:"selling_price"`
+	RiskValue      float64    `json:"risk_value"`
 }
 
 func (h *InventoryHandler) GetExpiredDrugs(c *gin.Context) {

@@ -1,5 +1,7 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
+import ItemDiscountBreakdown from "@/components/common/ItemDiscountBreakdown";
 import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 
 import React, { useState, useEffect, useMemo } from "react";
@@ -30,6 +32,7 @@ import {
   Truck,
 } from "lucide-react";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
+import { printSalesOrderDocument } from "./printSalesOrder";
 import { useAuthStore } from "@/lib/auth-store";
 import { CariObatSalesModal } from "./CariObatSalesModal";
 import { CariPelangganModal } from "./CariPelangganModal";
@@ -37,6 +40,8 @@ import { DetailItemSalesModal } from "./DetailItemSalesModal";
 import { PilihBatchEDModal } from "./PilihBatchEDModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
+import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
+import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
 
 export interface SalesOrderItemRow {
   product_id: string;
@@ -73,6 +78,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   orderId,
 }) => {
   const router = useRouter();
+  const goBack = useGoBack("/sales/orders");
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
 
@@ -177,6 +183,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
 
   // PBF Surat Pesanan (SP) & BPOM Compliance Fields
   const [spType, setSpType] = useState("REGULER");
+  const { data: spTypeList } = useSPTypes();
   const [spNumber, setSpNumber] = useState("");
   const [apjName, setApjName] = useState("apt. Rahmat Hidayat, S.Farm.");
   const [apjSipaNo, setApjSipaNo] = useState("19920101/SIPA_61.71/2022/2048");
@@ -184,6 +191,8 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
 
   // Items table
   const [items, setItems] = useState<SalesOrderItemRow[]>([]);
+  // Urutan tampilan item terpilih (klik kolom Kode / Nama)
+  const { order: itemOrder, sort: itemSort, toggle: toggleItemSort } = useItemSortOrder(items);
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
 
   // Bottom form fields matching Screenshot
@@ -383,6 +392,9 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
       if (existingSO.discount !== undefined) {
         setNominalDiscount(existingSO.discount);
       }
+      // Pot % & Pot Nota % tersimpan: tampilkan lagi saat ubah / lihat detail
+      setDiscountPercent(Number(existingSO.discount_percent) || 0);
+      setNotaDiscountPercent(Number(existingSO.nota_discount_percent) || 0);
 
       if (Array.isArray(existingSO.items)) {
         const mappedItems: SalesOrderItemRow[] = existingSO.items.map((it: any) => {
@@ -672,6 +684,36 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   };
 
   // Save Mutation
+  // Cetak Surat Pesanan: dicatat dulu di server (aturan PBF: SP hanya boleh dicetak 1 kali)
+  const [isPrintingSO, setIsPrintingSO] = useState(false);
+  const handlePrintSO = async () => {
+    if (!orderId) {
+      alert("Simpan Pesanan Penjualan terlebih dahulu sebelum dicetak.");
+      return;
+    }
+    if (!confirm("Cetak Surat Pesanan Penjualan?\n\nSesuai aturan PBF, SP hanya dapat dicetak 1 kali.")) return;
+    setIsPrintingSO(true);
+    try {
+      await api.post(`/sales/orders/${orderId}/print`);
+      const [soRes, compRes] = await Promise.all([
+        api.get(`/sales/orders/${orderId}`),
+        api.get("/companies").catch(() => null),
+      ]);
+      const so = soRes.data?.data;
+      const companies = compRes?.data?.data;
+      const company = Array.isArray(companies) ? companies[0] : companies;
+      if (!printSalesOrderDocument(so, company)) {
+        alert("Jendela cetak diblokir browser. Izinkan pop-up untuk aplikasi ini lalu hubungi admin untuk cetak ulang.");
+      }
+      queryClient.invalidateQueries({ queryKey: ["sales-order-detail", orderId] });
+      queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
+    } catch (err: any) {
+      alert("Gagal mencetak: " + (err?.response?.data?.message || err?.message));
+    } finally {
+      setIsPrintingSO(false);
+    }
+  };
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!selectedCustomer?.id) {
@@ -702,6 +744,8 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         notes: notes,
         tax_percent: ppnType === "Non" ? 0 : taxPercent,
         discount: calculatedNominalDiscount,
+        discount_percent: Number(discountPercent) || 0,
+        nota_discount_percent: Number(notaDiscountPercent) || 0,
         shipping_fee: extraFeeCheckbox ? extraFee : 0,
         paid_amount: dpAmount > 0 ? dpAmount : bayarTunai,
         cash_account_id: cashAccountId || undefined,
@@ -794,7 +838,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => router.push("/sales/orders")}
+            onClick={goBack}
             className="p-1 hover:bg-slate-100 rounded text-slate-700 transition"
             title="Kembali ke Daftar Pesanan Penjualan"
           >
@@ -1006,9 +1050,11 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                   : "text-emerald-800 bg-emerald-50/40 cursor-pointer"
               }`}
             >
-              <option value="REGULER">SP REGULER</option>
-              <option value="PREKURSOR">SP PREKURSOR</option>
-              <option value="OOT">SP OOT</option>
+              {spTypeOptions(spTypeList, "sales", spType).map((t) => (
+                <option key={t.code} value={t.code}>
+                  {t.name}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1097,8 +1143,8 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             <thead className="bg-[#f8fafc] text-slate-700 font-bold border-b border-slate-300 sticky top-0 z-10 shadow-2xs h-6">
               <tr>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-center w-8">No</th>
-                <th className="py-0.5 px-2.5 border-r border-slate-200 w-24">Kode</th>
-                <th className="py-0.5 px-2.5 border-r border-slate-200">Nama</th>
+                <ItemSortHeader label="Kode" sortKey="code" sort={itemSort} onToggle={toggleItemSort} className="py-0.5 px-2.5 border-r border-slate-200 w-24" />
+                <ItemSortHeader label="Nama" sortKey="name" sort={itemSort} onToggle={toggleItemSort} className="py-0.5 px-2.5 border-r border-slate-200" />
                 <th className="py-0.5 px-2 border-r border-slate-200 w-24">Merek</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-right w-16">Jumlah</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-right w-16">Jml Teri...</th>
@@ -1117,7 +1163,8 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                   </td>
                 </tr>
               ) : (
-                items.map((row, idx) => {
+                itemOrder.map((idx) => {
+                  const row = items[idx];
                   const isSelected = selectedRowIndex === idx;
                   return (
                     <tr
@@ -1271,6 +1318,17 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                     {formatCurrency(selectedItem.unit_price)}
                   </div>
                 </div>
+                <ItemDiscountBreakdown
+                  qty={Number(selectedItem.qty) || 0}
+                  unitPrice={Number(selectedItem.unit_price) || 0}
+                  discountPercent={Number(selectedItem.discount_percent) || 0}
+                  lineTotal={Number(selectedItem.line_total) || 0}
+                  subtotal={subTotal}
+                  notaDiscount={calculatedNominalDiscount}
+                  notaPotPercent={Number(discountPercent) || 0}
+                  notaDiscountPercent={Number(notaDiscountPercent) || 0}
+                  unitName={selectedItem.unit_name}
+                />
               </div>
             ) : (
               <div className="text-slate-400 italic text-[10.5px] leading-relaxed pt-2">
@@ -1644,7 +1702,8 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
           {/* 🖨 Cetak */}
           <button
             type="button"
-            onClick={() => alert("Mencetak Surat Pesanan Penjualan...")}
+            onClick={handlePrintSO}
+            disabled={isPrintingSO}
             className="h-6 px-3 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition cursor-pointer"
           >
             <Printer className="w-3 h-3" />

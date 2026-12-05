@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useAuthStore } from "@/lib/auth-store";
+import { useGoBack } from "@/lib/navigation";
 
 export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSidebar }) => {
   const pathname = usePathname();
@@ -95,6 +96,9 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
     pageCategory = "Master Data Depo";
   } else if (pathname.includes("/master/banks") || pathname === "/listbank") {
     pageTitle = "Daftar Rekening Bank";
+    pageCategory = "Master Data Depo";
+  } else if (pathname.includes("/master/sp-types")) {
+    pageTitle = "Daftar Jenis SP (BPOM)";
     pageCategory = "Master Data Depo";
   } else if (pathname.includes("/master/e-money") || pathname === "/listemoney") {
     pageTitle = "Daftar E-Money & QRIS";
@@ -184,6 +188,8 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
 
   const initialLetter = (user?.full_name || user?.username || "David").charAt(0).toUpperCase();
 
+  const goBackHeader = useGoBack(backHref);
+
   return (
     <header className="h-13 sm:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 flex items-center justify-between px-3 sm:px-6 select-none shadow-[0_1px_3px_rgba(0,0,0,0.02)] shrink-0 py-1.5">
       {/* Left: Hamburger + Modern Breadcrumb Title */}
@@ -199,13 +205,14 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
 
         {hasBack ? (
           <div className="flex items-center gap-2">
-            <Link
-              href={backHref}
+            <button
+              type="button"
+              onClick={goBackHeader}
               className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition shrink-0"
-              title="Kembali"
+              title="Kembali ke halaman sebelumnya"
             >
               <ChevronLeft className="w-5 h-5" />
-            </Link>
+            </button>
             <div className="min-w-0 flex flex-col justify-center py-0.5">
               <Link
                 href={backHref}

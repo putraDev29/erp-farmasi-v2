@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { useGoBack } from "@/lib/navigation";
 import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 
 import React, { useState, useEffect, useMemo } from "react";
@@ -41,6 +42,7 @@ export interface ReturnItemMode2Row {
 
 export default function PurchaseReturnMode2Page() {
   const router = useRouter();
+  const goBack = useGoBack("/purchasing/returns");
   const queryClient = useQueryClient();
 
   // Modals
@@ -349,7 +351,7 @@ export default function PurchaseReturnMode2Page() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => router.push("/purchasing/returns")}
+            onClick={goBack}
             className="w-5 h-5 flex items-center justify-center rounded hover:bg-slate-100 text-slate-500 transition"
             title="Kembali ke Daftar Retur"
           >

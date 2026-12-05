@@ -38,6 +38,7 @@ export default function ItemSearchModal({
     queryKey: [
       "products-modal-search",
       keyword,
+      selectedWarehouse,
       selectedCategory,
       selectedBrand,
       shelf,
@@ -47,6 +48,7 @@ export default function ItemSearchModal({
     queryFn: async () => {
       const params = new URLSearchParams();
       if (keyword) params.append("search", keyword);
+      if (selectedWarehouse && selectedWarehouse !== "all") params.append("warehouse_id", selectedWarehouse);
       if (selectedCategory && selectedCategory !== "all") params.append("category_id", selectedCategory);
       if (selectedBrand && selectedBrand !== "all") params.append("brand_id", selectedBrand);
       params.append("page_size", "200");

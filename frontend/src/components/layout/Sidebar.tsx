@@ -94,6 +94,7 @@ const menuItems: MenuItem[] = [
           { title: "Daftar Varian", href: "/master/variants" },
           { title: "Daftar Bank", href: "/master/banks" },
           { title: "Daftar E-Money", href: "/master/e-money" },
+          { title: "Daftar Jenis SP", href: "/master/sp-types" },
           { title: "Daftar Ongkir", href: "/master/shipping-fees" },
           { title: "Dept / Gudang", href: "/master/warehouses" },
         ],
@@ -164,7 +165,7 @@ const menuItems: MenuItem[] = [
         ],
       },
       { title: "Faktur Pajak Keluaran", href: "/sales/tax-invoices" },
-      { title: "Ekspor CSV/XML Faktur Pajak", href: "/sales/tax-export" },
+      // { title: "Ekspor CSV/XML Faktur Pajak", href: "/sales/tax-export" },
       { title: "Terminal Harga", href: "/sales/price-terminal" },
     ],
   },
@@ -417,6 +418,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
       pathname.includes("/variants") ||
       pathname.includes("/banks") ||
       pathname.includes("/e-money") ||
+      pathname.includes("/sp-types") ||
       pathname.includes("/shipping-fees") ||
       pathname.includes("/warehouses"),
     "Retur Pembelian":

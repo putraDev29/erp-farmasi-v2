@@ -190,6 +190,10 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.POST("/e-moneys", masterHandler.CreateEMoney)
 			protected.PUT("/e-moneys/:id", masterHandler.UpdateEMoney)
 			protected.DELETE("/e-moneys/:id", masterHandler.DeleteEMoney)
+			protected.GET("/sp-types", masterHandler.GetSPTypes)
+			protected.POST("/sp-types", masterHandler.CreateSPType)
+			protected.PUT("/sp-types/:id", masterHandler.UpdateSPType)
+			protected.DELETE("/sp-types/:id", masterHandler.DeleteSPType)
 
 			protected.GET("/shipping-fees", masterHandler.GetShippingFees)
 			protected.POST("/shipping-fees", masterHandler.CreateShippingFee)
@@ -296,6 +300,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/purchases/payments", purchaseHandler.GetSupplierPayments)
 			protected.GET("/purchases/payments/:id", purchaseHandler.GetSupplierPaymentByID)
 			protected.POST("/purchases/payments", purchaseHandler.CreateSupplierPayment)
+			protected.POST("/purchases/payments/import/parse", purchaseHandler.ParseSupplierPaymentImport)
 			protected.DELETE("/purchases/payments/:id", purchaseHandler.DeleteSupplierPayment)
 			protected.GET("/purchases/bg-checks", purchaseHandler.GetBGChecks)
 			protected.PUT("/purchases/bg-checks/:id", purchaseHandler.UpdateBGCheckStatus)
@@ -352,6 +357,8 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/sales/payments", salesHandler.GetCustomerPayments)
 			protected.GET("/sales/payments/:id", salesHandler.GetCustomerPaymentByID)
 			protected.POST("/sales/payments", salesHandler.CreateCustomerPayment)
+			protected.POST("/sales/payments/import/parse", salesHandler.ParseCustomerPaymentImport)
+			protected.GET("/sales/cash-drawer", salesHandler.GetCashDrawer)
 			protected.DELETE("/sales/payments/:id", salesHandler.DeleteCustomerPayment)
 			protected.GET("/sales/bg-checks", salesHandler.GetCustomerBGChecks)
 			protected.PUT("/sales/bg-checks/:id", salesHandler.UpdateCustomerBGCheckStatus)
@@ -370,7 +377,15 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Customer Points
 			protected.GET("/sales/points", salesHandler.GetCustomerPoints)
+			protected.GET("/sales/promotions/active", salesHandler.GetActiveSalesPromotions)
 			protected.POST("/sales/points/fix", salesHandler.ProcessCustomerPointsFix)
+			protected.GET("/customer-points/opening", salesHandler.GetPointOpeningBalances)
+			protected.POST("/customer-points/opening", salesHandler.SavePointOpeningBalance)
+			protected.DELETE("/customer-points/opening/:id", salesHandler.DeletePointOpeningBalance)
+			protected.GET("/customer-points/close/preview", salesHandler.PreviewPointClosing)
+			protected.POST("/customer-points/close", salesHandler.ProcessPointClosing)
+			protected.GET("/customer-points/close/history", salesHandler.GetPointClosingHistory)
+			protected.DELETE("/customer-points/close/:batch", salesHandler.CancelPointClosing)
 
 			// Assembly / Production
 			protected.GET("/assembly/boms", assemblyHandler.GetBOMs)

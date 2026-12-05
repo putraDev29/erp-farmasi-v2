@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -20,16 +21,16 @@ export default function ItemInListPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [keyword, setKeyword] = useState("");
-  const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
-  const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [keyword, setKeyword] = usePersistedState("inventory/in:keyword", "");
+  const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("inventory/in:selectedWarehouse", "all");
+  const [startDate, setStartDate] = usePersistedState("inventory/in:startDate", () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
+  const [endDate, setEndDate] = usePersistedState("inventory/in:endDate", () => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
+  const [sortOption, setSortOption] = usePersistedState<string>("inventory/in:sortOption", "created_at_desc");
+  const [sortBy, setSortBy] = usePersistedState("inventory/in:sortBy", "created_at");
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("inventory/in:sortDir", "desc");
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("inventory/in:page", 1);
   const pageSize = 15;
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 

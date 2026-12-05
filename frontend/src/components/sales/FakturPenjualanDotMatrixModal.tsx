@@ -392,7 +392,7 @@ export const FakturPenjualanDotMatrixModal: React.FC<FakturPenjualanDotMatrixMod
                   </div>
 
                   <div className="flex justify-between">
-                    <span>Potongan</span>
+                    <span>Potongan{[sale.discount_percent, sale.nota_discount_percent].some((v: any) => Number(v) > 0) ? ` (${[sale.discount_percent, sale.nota_discount_percent].filter((v: any) => Number(v) > 0).map((v: any) => `${Number(v)}%`).join(" + ")})` : ""}</span>
                     <span>:</span>
                     <span className="font-medium text-right w-28">
                       {formatDotMatrixNum(sale.discount || 0)}

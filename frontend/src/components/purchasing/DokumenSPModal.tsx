@@ -4,6 +4,7 @@ import React, { useRef, useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { X, Printer, FileText, Layers, CheckCircle2 } from "lucide-react";
 import { api, formatDate, resolveAssetUrl } from "@/lib/api";
+import { useSPTypes, spFormTemplate } from "@/lib/spTypes";
 
 interface DokumenSPModalProps {
   isOpen: boolean;
@@ -102,7 +103,8 @@ export function SingleSPSheet({
 }: SingleSPSheetProps) {
   const minRows = 8;
   const fillerCount = Math.max(0, minRows - items.length);
-  const normalizedSpType = (spType || "REGULER").toUpperCase();
+  const { data: spTypeList } = useSPTypes();
+  const normalizedSpType = spFormTemplate(spTypeList, spType);
 
   if (normalizedSpType === "PREKURSOR") {
     return (

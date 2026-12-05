@@ -1,5 +1,6 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
 import React, { useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import { api } from "@/lib/api";
 export default function SalesInvoicePrintPage() {
   const params = useParams();
   const router = useRouter();
+  const goBack = useGoBack("/sales/invoices");
   const queryClient = useQueryClient();
   const saleId = params?.id as string;
 
@@ -108,7 +110,7 @@ export default function SalesInvoicePrintPage() {
       <div className="flex flex-col items-center justify-center min-h-screen gap-3 font-mono">
         <p className="text-red-600 font-bold">Faktur Penjualan tidak ditemukan.</p>
         <button
-          onClick={() => router.push("/sales/invoices")}
+          onClick={goBack}
           className="px-3 py-1 bg-slate-200 hover:bg-slate-300 rounded text-xs flex items-center gap-1"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
@@ -123,7 +125,7 @@ export default function SalesInvoicePrintPage() {
       {/* Top Controls (Screen Only) */}
       <div className="w-full max-w-[215mm] mb-4 flex items-center justify-between bg-white p-2.5 rounded-lg border border-slate-300 shadow-sm print:hidden">
         <button
-          onClick={() => router.push("/sales/invoices")}
+          onClick={goBack}
           className="px-3 py-1.5 border border-slate-300 rounded hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
@@ -334,7 +336,7 @@ export default function SalesInvoicePrintPage() {
               </span>
             </div>
             <div className="flex justify-between">
-              <span>Potongan</span>
+              <span>Potongan{[sale.discount_percent, sale.nota_discount_percent].some((v: any) => Number(v) > 0) ? ` (${[sale.discount_percent, sale.nota_discount_percent].filter((v: any) => Number(v) > 0).map((v: any) => `${Number(v)}%`).join(" + ")})` : ""}</span>
               <span>:</span>
               <span className="font-medium text-right w-28">
                 {formatDotMatrixNum(sale.discount || 0)}

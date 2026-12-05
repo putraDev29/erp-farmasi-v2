@@ -74,6 +74,17 @@ export function ReturnDetailView({ mode, id }: { mode: ReturnMode; id: string })
     else router.push(mode === "purchase" ? "/purchasing/returns" : "/sales/returns");
   };
 
+  const BackChevron = (
+    <button
+      type="button"
+      onClick={goBack}
+      className="p-1 -ml-1 hover:bg-slate-200 rounded text-slate-600 transition shrink-0"
+      title="Kembali"
+    >
+      <ChevronLeft className="w-4 h-4" />
+    </button>
+  );
+
   const BackBtn = (
     <button
       type="button"
@@ -89,9 +100,12 @@ export function ReturnDetailView({ mode, id }: { mode: ReturnMode; id: string })
     return (
       <div className="flex flex-col h-full min-h-0 bg-white text-slate-900">
         <div className="shrink-0 flex items-center justify-between px-4 py-2 bg-slate-100 border-b border-slate-300">
-          <div>
-            <div className="text-[9.5px] text-slate-400 font-semibold uppercase tracking-widest">{cfg.crumb}</div>
-            <div className="font-bold text-sm text-slate-800">{cfg.title}</div>
+          <div className="flex items-center gap-1.5">
+            {BackChevron}
+            <div>
+              <div className="text-[9.5px] text-slate-400 font-semibold uppercase tracking-widest">{cfg.crumb}</div>
+              <div className="font-bold text-sm text-slate-800">{cfg.title}</div>
+            </div>
           </div>
           {BackBtn}
         </div>
@@ -175,11 +189,14 @@ export function ReturnDetailView({ mode, id }: { mode: ReturnMode; id: string })
     <div className="flex flex-col h-full min-h-0 bg-white text-slate-900 text-xs">
       {/* Header */}
       <div className="shrink-0 flex items-center justify-between px-4 py-2 bg-slate-100 border-b border-slate-300">
-        <div>
-          <div className="text-[9.5px] text-slate-400 font-semibold uppercase tracking-widest">{cfg.crumb}</div>
-          <div className="font-bold text-sm text-slate-800 flex items-center gap-2">
-            {cfg.title}
-            <span className="font-mono text-emerald-700 text-sm">{ret.return_no}</span>
+        <div className="flex items-center gap-1.5">
+          {BackChevron}
+          <div>
+            <div className="text-[9.5px] text-slate-400 font-semibold uppercase tracking-widest">{cfg.crumb}</div>
+            <div className="font-bold text-sm text-slate-800 flex items-center gap-2">
+              {cfg.title}
+              <span className="font-mono text-emerald-700 text-sm">{ret.return_no}</span>
+            </div>
           </div>
         </div>
         {BackBtn}

@@ -1,5 +1,7 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
+import ItemDiscountBreakdown from "@/components/common/ItemDiscountBreakdown";
 import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 
 import React, { useState, useEffect, useMemo } from "react";
@@ -44,6 +46,9 @@ import { TerimaBarangPOModal } from "./TerimaBarangPOModal";
 import { DokumenSPModal } from "./DokumenSPModal";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { UploadDokumenPBFModal } from "./UploadDokumenPBFModal";
+import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
+import { NotaDiscountModeToggle, NotaDiscountMode, inferNotaDiscountMode } from "@/components/common/NotaDiscountModeToggle";
+import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
 
 interface POItemRow {
   id?: string;
@@ -77,6 +82,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
   orderId,
 }) => {
   const router = useRouter();
+  const goBack = useGoBack("/purchasing/orders");
   const queryClient = useQueryClient();
 
   // Modals state
@@ -125,6 +131,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
 
   // PBF Surat Pesanan (SP) Fields
   const [spType, setSpType] = useState("REGULER");
+  const { data: spTypeList } = useSPTypes();
   const [spNumber, setSpNumber] = useState("");
   const [apjName, setApjName] = useState("apt. Rahmat Hidayat, S.Farm.");
   const [apjSipaNo, setApjSipaNo] = useState("19920101/SIPA_61.71/2022/2048");
@@ -158,6 +165,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
 
   // Items table
   const [items, setItems] = useState<POItemRow[]>([]);
+  // Urutan tampilan item terpilih (klik kolom Kode / Nama)
+  const { order: itemOrder, sort: itemSort, toggle: toggleItemSort } = useItemSortOrder(items);
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
 
   // Bottom calculation fields
@@ -400,6 +409,9 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       if (existingPO.discount !== undefined) {
         setNominalDiscount(Number(existingPO.discount) || 0);
       }
+      // Pot % & Pot Nota % tersimpan: tampilkan lagi saat ubah / lihat detail
+      setDiscountPercent(Number(existingPO.discount_percent) || 0);
+      setNotaDiscountPercent(Number(existingPO.nota_discount_percent) || 0);
       if (existingPO.shipping_fee !== undefined) {
         const sf = Number(existingPO.shipping_fee) || 0;
         setExtraFee(sf);
@@ -460,12 +472,30 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
     return ((subtotal - pot1Amount) * (Number(notaDiscountPercent) || 0)) / 100;
   }, [subtotal, pot1Amount, notaDiscountPercent]);
 
+  // Potongan nota: checklist Persen (Pot % + Pot Nota %) atau Nominal (Nom Potongan)
+  const [notaModeChoice, setNotaModeChoice] = useState<NotaDiscountMode | null>(null);
+  const notaMode: NotaDiscountMode =
+    notaModeChoice ?? inferNotaDiscountMode(discountPercent, notaDiscountPercent, nominalDiscount);
+
   const calculatedNominalDiscount = useMemo(() => {
-    if (discountPercent > 0 || notaDiscountPercent > 0) {
+    if (notaMode === "PERSEN") {
       return Math.round(pot1Amount + potNotaAmount);
     }
     return nominalDiscount;
-  }, [discountPercent, notaDiscountPercent, pot1Amount, potNotaAmount, nominalDiscount]);
+  }, [notaMode, pot1Amount, potNotaAmount, nominalDiscount]);
+
+  const changeNotaMode = (next: NotaDiscountMode) => {
+    if (next === notaMode) return;
+    if (next === "NOMINAL") {
+      // bawa nilai potongan yang sedang tampil, lalu kosongkan persen
+      setNominalDiscount(Math.round(pot1Amount + potNotaAmount) || nominalDiscount);
+      setDiscountPercent(0);
+      setNotaDiscountPercent(0);
+    } else {
+      setNominalDiscount(0);
+    }
+    setNotaModeChoice(next);
+  };
 
   const afterDiscount = useMemo(() => {
     return Math.max(0, subtotal - calculatedNominalDiscount);
@@ -733,6 +763,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
     setNominalDiscount(0);
     setDiscountPercent(0);
     setNotaDiscountPercent(0);
+    setNotaModeChoice(null);
     setExtraFee(0);
     setExtraFeeCheckbox(false);
     setDpAmount(0);
@@ -800,6 +831,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
         notes: notes,
         tax_percent: taxPercent,
         discount: calculatedNominalDiscount,
+        discount_percent: Number(discountPercent) || 0,
+        nota_discount_percent: Number(notaDiscountPercent) || 0,
         shipping_fee: Number(extraFee) || 0,
         status: orderStatus !== "Select..." ? orderStatus : "PENDING",
         sp_type: spType,
@@ -940,6 +973,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
         notes: notes,
         tax_percent: taxPercent,
         discount: calculatedNominalDiscount,
+        discount_percent: Number(discountPercent) || 0,
+        nota_discount_percent: Number(notaDiscountPercent) || 0,
         shipping_fee: Number(extraFee) || 0,
         status: orderStatus !== "Select..." ? orderStatus : "PENDING",
         sp_type: spType,
@@ -1114,7 +1149,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => router.push("/purchasing/orders")}
+            onClick={goBack}
             className="p-1 hover:bg-slate-100 rounded text-slate-700 transition"
             title="Kembali ke Daftar Pesanan Pembelian"
           >
@@ -1308,9 +1343,11 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                   : "text-emerald-800 bg-emerald-50/40 cursor-pointer"
               }`}
             >
-              <option value="REGULER">SP REGULER</option>
-              <option value="OOT">SP OOT</option>
-              <option value="PREKURSOR">SP PREKURSOR</option>
+              {spTypeOptions(spTypeList, "purchase", spType).map((t) => (
+                <option key={t.code} value={t.code}>
+                  {t.name}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1409,8 +1446,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                     />
                   </th>
                   <th className="py-1 px-2 border-r border-slate-300 w-8 text-center">No</th>
-                  <th className="py-1 px-2 border-r border-slate-300 w-24">Kode</th>
-                  <th className="py-1 px-2.5 border-r border-slate-300 min-w-[180px]">Nama</th>
+                  <ItemSortHeader label="Kode" sortKey="code" sort={itemSort} onToggle={toggleItemSort} className="py-1 px-2 border-r border-slate-300 w-24" />
+                  <ItemSortHeader label="Nama" sortKey="name" sort={itemSort} onToggle={toggleItemSort} className="py-1 px-2.5 border-r border-slate-300 min-w-[180px]" />
                   <th className="py-1 px-2 border-r border-slate-300 w-24">Merek</th>
                   <th className="py-1 px-2 border-r border-slate-300 w-16 text-right">Jumlah</th>
                   <th className="py-1 px-2 border-r border-slate-300 w-16 text-right">Jml Teri...</th>
@@ -1429,7 +1466,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  items.map((it, idx) => {
+                  itemOrder.map((idx) => {
+                    const it = items[idx];
                     const isSelected = selectedRowIndex === idx;
                     const isChecked = Boolean(it.is_fulfilled || selectedItemIndices.includes(idx));
                     return (
@@ -1582,6 +1620,17 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                     {formatCurrency(selectedItemRow.selling_price || 0)}
                   </strong>
                 </div>
+                <ItemDiscountBreakdown
+                  qty={Number(selectedItemRow.qty) || 0}
+                  unitPrice={Number(selectedItemRow.unit_price) || 0}
+                  discountPercent={Number(selectedItemRow.discount_percent) || 0}
+                  lineTotal={Number(selectedItemRow.line_total) || 0}
+                  subtotal={subtotal}
+                  notaDiscount={calculatedNominalDiscount}
+                  notaPotPercent={Number(discountPercent) || 0}
+                  notaDiscountPercent={Number(notaDiscountPercent) || 0}
+                  unitName={selectedItemRow.unit_name}
+                />
               </div>
             ) : (
               <p className="text-slate-400 italic text-[10px] py-4 text-center">
@@ -1781,7 +1830,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
         {/* ROW 2: Keterangan | Pot % | Pot Nota % | Nom Potongan | Biaya | Total Akhir */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-1.5 items-end">
           {/* Keterangan */}
-          <div className="md:col-span-4">
+          <div className="md:col-span-3">
             <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
               Keterangan :
             </label>
@@ -1794,6 +1843,14 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
             />
           </div>
 
+          {/* Potongan Nota: Persen / Nominal */}
+          <div className="md:col-span-1 min-w-[110px]">
+            <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
+              Pot Nota :
+            </label>
+            <NotaDiscountModeToggle mode={notaMode} onChange={changeNotaMode} />
+          </div>
+
           {/* Pot % */}
           <div className="md:col-span-1">
             <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
@@ -1802,12 +1859,13 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
             <input
               type="number"
               step="0.01"
+              disabled={notaMode === "NOMINAL"}
               value={discountPercent || ""}
               placeholder="0"
               onChange={(e) => {
                 setDiscountPercent(Number(e.target.value) || 0);
               }}
-              className="w-full h-6 px-1 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white text-right font-mono focus:outline-none focus:border-sky-500"
+              className="w-full h-6 px-1 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white text-right font-mono focus:outline-none focus:border-sky-500 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
             />
           </div>
 
@@ -1819,12 +1877,13 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
             <input
               type="number"
               step="0.01"
+              disabled={notaMode === "NOMINAL"}
               value={notaDiscountPercent || ""}
               placeholder="0"
               onChange={(e) => {
                 setNotaDiscountPercent(Number(e.target.value) || 0);
               }}
-              className="w-full h-6 px-1 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white text-right font-mono focus:outline-none focus:border-sky-500"
+              className="w-full h-6 px-1 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white text-right font-mono focus:outline-none focus:border-sky-500 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
             />
           </div>
 
@@ -1835,6 +1894,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
             </label>
             <input
               type="text"
+              readOnly={notaMode === "PERSEN"}
+              title={notaMode === "PERSEN" ? "Dihitung dari Pot % dan Pot Nota %. Centang Nominal untuk mengisi manual." : undefined}
               value={
                 calculatedNominalDiscount > 0
                   ? calculatedNominalDiscount.toLocaleString("id-ID")
@@ -1844,10 +1905,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                 const raw = e.target.value.replace(/[^0-9]/g, "");
                 const val = Number(raw) || 0;
                 setNominalDiscount(val);
-                setDiscountPercent(0);
-                setNotaDiscountPercent(0);
               }}
-              className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white text-right font-mono focus:outline-none focus:border-sky-500"
+              className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white text-right font-mono read-only:bg-slate-50 read-only:text-slate-600 focus:outline-none focus:border-sky-500"
             />
           </div>
 

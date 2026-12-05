@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api, formatCurrency, formatDate, resolveAssetUrl } from "@/lib/api";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
+import RequiredSupplierInvoiceModal from "@/components/common/RequiredSupplierInvoiceModal";
 
 interface AdminApprovalModalProps {
   isOpen: boolean;
@@ -87,8 +88,20 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
   }, [purchase, warehouses]);
 
   // Approve Mutation
+  // Modal validasi: No. Faktur Supplier wajib sebelum verifikasi admin
+  const [askPbfInvoice, setAskPbfInvoice] = useState(false);
+  const startApprove = () => {
+    if (!pbfInvoiceNo.trim()) {
+      setAskPbfInvoice(true);
+      return;
+    }
+    approveMutation.mutate(undefined);
+  };
+
   const approveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (pbfOverride?: string) => {
+      const pbfNo = (pbfOverride ?? pbfInvoiceNo).trim();
+      if (!pbfNo) throw new Error("No. Faktur PBF / Supplier wajib diisi sebelum verifikasi.");
       if (!purchase?.id) throw new Error("ID Faktur tidak valid");
 
       // Validasi No Batch dan Expired Date wajib diisi Admin
@@ -104,7 +117,7 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
       }
 
       return await api.put(`/purchases/${purchase.id}/admin-approve`, {
-        pbf_invoice_no: pbfInvoiceNo || undefined,
+        pbf_invoice_no: pbfNo,
         pbf_delivery_order_no: pbfDeliveryOrderNo || undefined,
         tax_invoice_no: taxInvoiceNo || undefined,
         warehouse_id: warehouseId || undefined,
@@ -213,7 +226,7 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
               <div>
                 <label className="block text-slate-600 font-semibold text-[10.5px] mb-1">
-                  No. Faktur PBF / Supplier :
+                  No. Faktur PBF / Supplier <span className="text-rose-500">*</span> :
                 </label>
                 <input
                   type="text"
@@ -483,7 +496,7 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
               <button
                 type="button"
                 disabled={approveMutation.isPending}
-                onClick={() => approveMutation.mutate()}
+                onClick={startApprove}
                 className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-xs flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50 cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
@@ -514,6 +527,16 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
           </div>
         </div>
       </div>
+      <RequiredSupplierInvoiceModal
+        isOpen={askPbfInvoice}
+        invoiceNo={purchase?.invoice_no}
+        onClose={() => setAskPbfInvoice(false)}
+        onSubmit={(no) => {
+          setPbfInvoiceNo(no);
+          setAskPbfInvoice(false);
+          approveMutation.mutate(no);
+        }}
+      />
     </div>
   );
 };

@@ -208,9 +208,23 @@ export default function PosPage() {
     setCart([]);
   };
 
+  // Diskon Periode aktif (backend menerapkannya otomatis untuk transaksi POS)
+  const { data: activePromo } = useQuery({
+    queryKey: ["active-sales-promotions", customerID || ""],
+    queryFn: async () => {
+      const res = await api.get(`/sales/promotions/active${customerID ? `?customer_id=${customerID}` : ""}`);
+      return res.data?.data || null;
+    },
+    staleTime: 60_000,
+  });
+  const periodicDisc = activePromo?.periodic_discount || null;
+
   const subtotal = cart.reduce((acc, it) => acc + it.total_amount, 0);
-  const tax = subtotal * 0.11; // 11% PPN standard
-  const grandTotal = subtotal + tax;
+  const promoDiscount = periodicDisc
+    ? Math.round((subtotal * (Number(periodicDisc.discount_percent) || 0)) / 100)
+    : 0;
+  const tax = (subtotal - promoDiscount) * 0.11; // 11% PPN standard
+  const grandTotal = subtotal - promoDiscount + tax;
   const change = Math.max(0, cashGiven - grandTotal);
 
   const openPaymentModal = () => {
@@ -284,6 +298,7 @@ export default function PosPage() {
       type: "POS",
       tax_percent: 11,
       discount: 0,
+      apply_periodic_discount: true,
       shipping_fee: 0,
       notes: "Transaksi Kasir POS Standar",
       items: cart.map((it) => ({
@@ -492,6 +507,14 @@ export default function PosPage() {
             <span>Subtotal Produk</span>
             <span className="font-semibold text-slate-800">{formatCurrency(subtotal)}</span>
           </div>
+          {promoDiscount > 0 && (
+            <div className="flex justify-between text-rose-600">
+              <span>
+                Diskon Periode {periodicDisc?.code} ({Number(periodicDisc?.discount_percent)}%)
+              </span>
+              <span className="font-semibold">-{formatCurrency(promoDiscount)}</span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span>PPN (11%)</span>
             <span className="font-semibold text-slate-800">{formatCurrency(tax)}</span>

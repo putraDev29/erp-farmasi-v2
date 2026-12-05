@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -31,16 +32,16 @@ export default function PurchaseReturnsPage() {
   const queryClient = useQueryClient();
 
   // Filters state
-  const [keyword, setKeyword] = useState("");
-  const [selectedWarehouse, setSelectedWarehouse] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
+  const [keyword, setKeyword] = usePersistedState("purchasing/returns:keyword", "");
+  const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("purchasing/returns:selectedWarehouse", "all");
+  const [statusFilter, setStatusFilter] = usePersistedState("purchasing/returns:statusFilter", "all");
+  const [startDate, setStartDate] = usePersistedState("purchasing/returns:startDate", "");
+  const [endDate, setEndDate] = usePersistedState("purchasing/returns:endDate", "");
+  const [sortOption, setSortOption] = usePersistedState<string>("purchasing/returns:sortOption", "created_at_desc");
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("purchasing/returns:page", 1);
   const pageSize = 15;
 
   // Modals state
@@ -386,7 +387,6 @@ export default function PurchaseReturnsPage() {
               <th className="py-0.5 px-2 text-right border-r border-slate-200">Pajak</th>
               <th className="py-0.5 px-2 text-right border-r border-slate-200">Total</th>
               <th className="py-0.5 px-2 border-r border-slate-200">Keterangan</th>
-              <th className="py-0.5 px-1.5 text-center border-r border-slate-200">Mode</th>
               <th className="py-0.5 px-2 border-r border-slate-200">User Buat</th>
               <th className="py-0.5 px-2 border-r border-slate-200">User Ubah</th>
               <th className="py-0.5 px-2">Komputer</th>
@@ -395,13 +395,13 @@ export default function PurchaseReturnsPage() {
           <tbody className="divide-y divide-slate-100 text-slate-700">
             {isLoading ? (
               <tr>
-                <td colSpan={14} className="text-center py-8 text-slate-400">
+                <td colSpan={13} className="text-center py-8 text-slate-400">
                   Memuat data retur pembelian...
                 </td>
               </tr>
             ) : paginatedReturns.length === 0 ? (
               <tr>
-                <td colSpan={14} className="text-center py-8 text-slate-400">
+                <td colSpan={13} className="text-center py-8 text-slate-400">
                   Tidak ada data retur pembelian.
                 </td>
               </tr>
@@ -485,17 +485,6 @@ export default function PurchaseReturnsPage() {
                     </td>
                     <td className="py-0.5 px-2 text-slate-500 max-w-xs truncate border-r border-slate-100">
                       {r.reason || "-"}
-                    </td>
-                    <td className="py-0.5 px-1.5 text-center border-r border-slate-100">
-                      <span
-                        className={`inline-block px-1.5 py-0.2 rounded text-[9.5px] font-semibold ${
-                          r.return_mode === "MODE_1"
-                            ? "bg-blue-100 text-blue-800"
-                            : "bg-purple-100 text-purple-800"
-                        }`}
-                      >
-                        {r.return_mode === "MODE_1" ? "Mode 1" : "Mode 2"}
-                      </span>
                     </td>
                     <td className="py-0.5 px-2 text-slate-600 border-r border-slate-100">
                       {r.user?.username || "-"}

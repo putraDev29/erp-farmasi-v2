@@ -23,7 +23,6 @@ export default function SalesCommissionsPage() {
 
   // Filters matching Ketoko Spec (Image 15)
   const [keyword, setKeyword] = useState("");
-  const [selectedWarehouse, setSelectedWarehouse] = useState("all");
   const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
   const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
   const [sortBy, setSortBy] = useState("Tanggal");
@@ -44,13 +43,25 @@ export default function SalesCommissionsPage() {
   const [formPaymentMethod, setFormPaymentMethod] = useState("KAS");
   const [formTotalAmount, setFormTotalAmount] = useState<number>(0);
   const [formNotes, setFormNotes] = useState("");
+  const [formAccountId, setFormAccountId] = useState("");
+
+  // Akun kas/bank sumber pembayaran komisi (untuk jurnal)
+  const { data: cashAccounts = [] } = useQuery({
+    queryKey: ["cash-bank-accounts"],
+    queryFn: async () => {
+      const res = await api.get("/accounting/accounts");
+      const list = res.data?.data || [];
+      return list.filter(
+        (a: any) => !a.is_header && (a.subtype === "CASH_BANK" || (a.code && a.code.startsWith("1-11")))
+      );
+    },
+  });
 
   // Queries
   const { data: commissions = [], isLoading } = useQuery({
     queryKey: [
       "sales-commissions",
       keyword,
-      selectedWarehouse,
       startDate,
       endDate,
       sortBy,
@@ -71,14 +82,6 @@ export default function SalesCommissionsPage() {
     queryKey: ["sales-reps"],
     queryFn: async () => {
       const res = await api.get("/sales-reps");
-      return res.data?.data || [];
-    },
-  });
-
-  const { data: warehouses = [] } = useQuery({
-    queryKey: ["warehouses"],
-    queryFn: async () => {
-      const res = await api.get("/warehouses");
       return res.data?.data || [];
     },
   });
@@ -117,6 +120,7 @@ export default function SalesCommissionsPage() {
     setFormPaymentMethod("KAS");
     setFormTotalAmount(0);
     setFormNotes("");
+    setFormAccountId("");
     setErrorMsg(null);
   };
 
@@ -233,21 +237,6 @@ export default function SalesCommissionsPage() {
               onChange={(e) => setKeyword(e.target.value)}
               className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-emerald-500"
             />
-          </div>
-          <div>
-            <label className="block text-slate-600 font-semibold mb-0.5">Dept/Gudang :</label>
-            <select
-              value={selectedWarehouse}
-              onChange={(e) => setSelectedWarehouse(e.target.value)}
-              className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500"
-            >
-              <option value="all">Semua Gudang</option>
-              {warehouses.map((w: any) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
           </div>
           <div>
             <label className="block text-slate-600 font-semibold mb-0.5">Tanggal Dari :</label>
@@ -426,6 +415,25 @@ export default function SalesCommissionsPage() {
               </div>
 
               <div>
+                <label className="block font-semibold mb-1">Dibayar dari Akun</label>
+                <select
+                  value={formAccountId}
+                  onChange={(e) => setFormAccountId(e.target.value)}
+                  className="w-full h-7 px-2 border rounded"
+                >
+                  <option value="">
+                    Otomatis ({formPaymentMethod === "KAS" ? "1-1121 Kas" : "1-1120 Bank"})
+                  </option>
+                  {(cashAccounts as any[]).map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.code} - {a.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-slate-500 mt-0.5">Dijurnal: Debit 6-3020 Biaya Komisi, Kredit akun ini.</p>
+              </div>
+
+              <div>
                 <label className="block font-semibold mb-1">Total Komisi (Rp)</label>
                 <input
                   type="number"
@@ -463,6 +471,7 @@ export default function SalesCommissionsPage() {
                     payment_method: formPaymentMethod,
                     total_amount: formTotalAmount,
                     notes: formNotes,
+                    account_id: formAccountId || undefined,
                   })
                 }
                 disabled={createMutation.isPending || !formSalesRepId || formTotalAmount <= 0}

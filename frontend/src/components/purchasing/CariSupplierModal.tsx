@@ -21,7 +21,7 @@ export const CariSupplierModal: React.FC<CariSupplierModalProps> = ({
   const [keyword, setKeyword] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(selectedId || null);
 
-  const { data: suppliers = [], isLoading } = useQuery({
+  const { data: suppliers = [], isLoading, refetch, isFetching } = useQuery({
     queryKey: ["suppliers-search", keyword],
     queryFn: async () => {
       const res = await api.get(`/suppliers?search=${encodeURIComponent(keyword)}`);
@@ -71,7 +71,8 @@ export const CariSupplierModal: React.FC<CariSupplierModalProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => {}}
+              onClick={() => refetch()}
+              disabled={isFetching}
               className="h-6 px-3.5 bg-[#3b82f6] hover:bg-[#2563eb] text-white rounded text-xs font-semibold flex items-center gap-1 shadow-2xs transition"
             >
               <Search className="w-3.5 h-3.5" />

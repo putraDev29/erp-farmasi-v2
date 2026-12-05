@@ -1,5 +1,6 @@
 "use client";
 
+import { usePersistedState } from "@/lib/navigation";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -19,22 +20,24 @@ import { api, formatCurrency, formatDate } from "@/lib/api";
 import { sortTableData } from "@/components/common/TableSortSelect";
 import { RiwayatPembayaranSalesModal } from "@/components/sales/RiwayatPembayaranSalesModal";
 import { PaymentViewer, type PaymentOverlay } from "@/components/common/PaymentDetailModal";
+import { ImportPembayaranPiutangModal } from "@/components/sales/ImportPembayaranPiutangModal";
 
 export default function CustomerPaymentsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
   // Filters matching Ketoko Spec
-  const [keyword, setKeyword] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [sortOption, setSortOption] = useState<string>("created_at_desc");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [keyword, setKeyword] = usePersistedState("sales/payments:keyword", "");
+  const [startDate, setStartDate] = usePersistedState("sales/payments:startDate", "");
+  const [endDate, setEndDate] = usePersistedState("sales/payments:endDate", "");
+  const [sortOption, setSortOption] = usePersistedState<string>("sales/payments:sortOption", "created_at_desc");
+  const [sortBy, setSortBy] = usePersistedState("sales/payments:sortBy", "created_at");
+  const [importOpen, setImportOpen] = useState(false);
+  const [sortDir, setSortDir] = usePersistedState<"asc" | "desc">("sales/payments:sortDir", "desc");
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState("sales/payments:page", 1);
   const pageSize = 15;
 
   // Modals state
@@ -190,7 +193,7 @@ export default function CustomerPaymentsPage() {
         {/* Import Data Excel button */}
         <button
           type="button"
-          onClick={() => alert("Fitur Import Data Excel")}
+          onClick={() => setImportOpen(true)}
           className="h-6 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition"
         >
           <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
@@ -383,7 +386,12 @@ export default function CustomerPaymentsPage() {
                           RETUR
                         </span>
                       ) : (
-                        p.payment_method
+                        <>
+                          {p.payment_method}
+                          {p.check_status === "BATAL" && (
+                            <span className="ml-1 px-1 rounded bg-rose-100 text-rose-700 font-bold text-[10px]" title="BG/Cek ditolak bank, pembayaran sudah dibalik">DITOLAK</span>
+                          )}
+                        </>
                       )}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 font-mono text-slate-600">
@@ -487,6 +495,7 @@ export default function CustomerPaymentsPage() {
         );
       })()}
 
+      {importOpen && <ImportPembayaranPiutangModal onClose={() => setImportOpen(false)} />}
     </div>
   );
 }

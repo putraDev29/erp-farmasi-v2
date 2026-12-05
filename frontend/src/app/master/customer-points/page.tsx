@@ -14,6 +14,7 @@ import {
   Info
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { PointOpeningBalanceModal, PointClosingModal } from "@/components/common/CustomerPointTools";
 
 export default function CustomerPointsPage() {
   const queryClient = useQueryClient();
@@ -36,6 +37,8 @@ export default function CustomerPointsPage() {
   });
 
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [openingOpen, setOpeningOpen] = useState(false);
+  const [closingOpen, setClosingOpen] = useState(false);
 
   // Fetch Point Settings
   const { data: serverSetting, isLoading } = useQuery({
@@ -313,7 +316,7 @@ export default function CustomerPointsPage() {
         <div className="shrink-0 flex flex-wrap items-center gap-2 p-2.5 border-t border-slate-200 bg-slate-50">
           <button
             type="button"
-            onClick={() => alert("Fitur Saldo Awal Point terbuka")}
+            onClick={() => setOpeningOpen(true)}
             className="h-8 px-4 bg-rose-500 hover:bg-rose-600 text-white font-medium rounded shadow-xs transition"
           >
             Saldo Awal Point
@@ -321,7 +324,7 @@ export default function CustomerPointsPage() {
 
           <button
             type="button"
-            onClick={() => alert("Fitur Tutup Point periode berhasil dijalankan")}
+            onClick={() => setClosingOpen(true)}
             className="h-8 px-4 bg-rose-500 hover:bg-rose-600 text-white font-medium rounded shadow-xs transition"
           >
             Tutup Point
@@ -346,6 +349,13 @@ export default function CustomerPointsPage() {
           </button>
         </div>
       </form>
+
+      {openingOpen && (
+        <PointOpeningBalanceModal defaultDate={formData.collect_start_date} onClose={() => setOpeningOpen(false)} />
+      )}
+      {closingOpen && (
+        <PointClosingModal defaultDate={formData.collect_end_date} onClose={() => setClosingOpen(false)} />
+      )}
 
       {/* Preview Modal */}
       {previewOpen && (

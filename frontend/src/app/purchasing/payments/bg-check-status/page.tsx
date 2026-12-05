@@ -1,5 +1,6 @@
 "use client";
 
+import { useGoBack } from "@/lib/navigation";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -17,6 +18,7 @@ import { CariSupplierModal } from "@/components/purchasing/CariSupplierModal";
 
 export default function BGCheckStatusPage() {
   const router = useRouter();
+  const goBack = useGoBack("/purchasing/payments");
   const queryClient = useQueryClient();
 
   // Filters matching Screenshot 8
@@ -61,6 +63,8 @@ export default function BGCheckStatusPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["bg-checks"] });
       setSuccessMsg("Status pencairan BG/Cek berhasil disimpan!");
+      queryClient.invalidateQueries({ queryKey: ["supplier-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["purchases"] });
       setErrorMsg(null);
       setTimeout(() => setSuccessMsg(null), 3000);
     },
@@ -104,6 +108,28 @@ export default function BGCheckStatusPage() {
       return;
     }
 
+    const toCancel = entries.filter(([id, row]) => {
+      const orig = checks.find((c: any) => c.id === id);
+      return row.check_status === "BATAL" && orig?.check_status !== "BATAL";
+    });
+    if (toCancel.length > 0) {
+      const list = toCancel
+        .map(([id]) => {
+          const c = checks.find((x: any) => x.id === id);
+          return `- ${c?.payment_no} / BG ${c?.check_no || "-"} (${formatCurrency(c?.total_amount || 0)})`;
+        })
+        .join("\n");
+      if (
+        !confirm(
+          `Batalkan BG/Cek berikut?
+${list}
+
+Pembayarannya akan dibalik: hutang pada faktur terkait dibuka kembali, jurnal & kas keluar dibatalkan. BG yang sudah batal tidak bisa diaktifkan lagi.`
+        )
+      )
+        return;
+    }
+
     try {
       for (const [id, row] of entries) {
         await updateCheckMutation.mutateAsync({
@@ -132,7 +158,7 @@ export default function BGCheckStatusPage() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => router.push("/purchasing/payments")}
+            onClick={goBack}
             className="p-1 hover:bg-slate-100 rounded text-slate-600 transition"
             title="Kembali ke Pembayaran"
           >
@@ -308,6 +334,8 @@ export default function BGCheckStatusPage() {
                       <td className="py-0.5 px-1 border-r border-slate-200">
                         <select
                           value={currentStatus}
+                          disabled={c.check_status === "BATAL"}
+                          title={c.check_status === "BATAL" ? "BG/Cek sudah dibatalkan, pembayaran sudah dibalik" : undefined}
                           onChange={(e) => handleStatusChange(c.id, c, e.target.value)}
                           className={`w-full h-5 px-1 py-0 rounded text-[11px] font-semibold border ${
                             currentStatus === "LUNAS"

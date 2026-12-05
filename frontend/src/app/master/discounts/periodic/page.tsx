@@ -149,19 +149,21 @@ export default function PeriodicDiscountPage() {
                 <th className="py-2.5 px-4 border-r border-slate-200 w-1/3">Kode Potongan</th>
                 <th className="py-2.5 px-4 border-r border-slate-200 w-1/4">Tipe Periode</th>
                 <th className="py-2.5 px-4 border-r border-slate-200 w-1/4">Aktif</th>
-                <th className="py-2.5 px-4 text-right">Prioritas</th>
+                <th className="py-2.5 px-4 border-r border-slate-200 text-right">Prioritas</th>
+                <th className="py-2.5 px-4 border-r border-slate-200 text-right">Potongan</th>
+                <th className="py-2.5 px-4">Periode</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400">
+                  <td colSpan={6} className="py-12 text-center text-slate-400">
                     Memuat data diskon periode...
                   </td>
                 </tr>
               ) : discounts.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-16 text-center text-slate-400">
+                  <td colSpan={6} className="py-16 text-center text-slate-400">
                     No data
                   </td>
                 </tr>
@@ -193,8 +195,14 @@ export default function PeriodicDiscountPage() {
                           {d.is_active ? "Ya / Aktif" : "Tidak"}
                         </span>
                       </td>
-                      <td className="py-2 px-4 text-right font-mono font-semibold text-slate-700">
+                      <td className="py-2 px-4 border-r border-slate-100 text-right font-mono font-semibold text-slate-700">
                         {d.priority}
+                      </td>
+                      <td className="py-2 px-4 border-r border-slate-100 text-right font-mono font-semibold text-emerald-700">
+                        {Number(d.discount_percent || 0)}%
+                      </td>
+                      <td className="py-2 px-4 text-slate-600 whitespace-nowrap">
+                        {d.start_date || d.end_date ? `${d.start_date || "…"} s/d ${d.end_date || "…"}` : "Tanpa batas"}
                       </td>
                     </tr>
                   );
@@ -292,6 +300,28 @@ export default function PeriodicDiscountPage() {
                   />
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Tanggal Mulai</label>
+                  <input
+                    type="date"
+                    value={formData.start_date}
+                    onChange={(e) => setFormData({ ...formData, start_date: e.target.value })}
+                    className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Tanggal Selesai</label>
+                  <input
+                    type="date"
+                    value={formData.end_date}
+                    onChange={(e) => setFormData({ ...formData, end_date: e.target.value })}
+                    className="w-full h-8 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                </div>
+              </div>
+              <p className="text-[10px] text-slate-500 -mt-2">Kosongkan tanggal bila berlaku tanpa batas waktu. Bila ada beberapa yang aktif, dipakai prioritas terkecil.</p>
 
               <div className="flex items-center gap-2 pt-1">
                 <input
