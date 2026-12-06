@@ -58,7 +58,7 @@ func isUserGudang(c *gin.Context) bool {
 
 func (h *SalesHandler) GetSalesOrders(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
-	query := database.DB.Where("sales_orders.company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "sales_orders.branch_id")).Where("sales_orders.company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN customers ON customers.id = sales_orders.customer_id").
@@ -238,6 +238,19 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 	taxAmount := (subtotal - req.Discount) * (req.TaxPercent / 100)
 	totalAmount := subtotal - req.Discount + taxAmount + req.ShippingFee
 	remainingAmount := math.Max(0, totalAmount-req.PaidAmount)
+
+	// Kontrol CDOB PBF: izin sarana, golongan obat, SP khusus, plafon kredit
+	if req.CustomerID != nil && *req.CustomerID != uuid.Nil {
+		lines := make([]saleLine, 0, len(req.Items))
+		for _, it := range req.Items {
+			lines = append(lines, saleLine{ProductID: it.ProductID, Qty: it.Qty, UnitPrice: it.UnitPrice, Discount: it.Discount})
+		}
+		if msg := checkPBFSale(tx, companyID, *req.CustomerID, lines, req.CustomerSPType, req.CustomerSPNumber, remainingAmount, nil); msg != "" {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
+	}
 
 	orderDate := time.Now()
 	if req.Date != nil {
@@ -1138,7 +1151,7 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 	if totalCOGS > 0 {
 		journalEntries = append(journalEntries,
 			services.JournalEntryParam{AccountCode: "5-1000", Debit: totalCOGS, Credit: 0, Description: fmt.Sprintf("HPP Pengiriman SO %s (SJ: %s)", so.OrderNo, delNo)},
-			services.JournalEntryParam{AccountCode: "1-1300", Debit: 0, Credit: totalCOGS, Description: fmt.Sprintf("Pengurangan Persediaan Obat SO %s (SJ: %s)", so.OrderNo, delNo)},
+			services.JournalEntryParam{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: 0, Credit: totalCOGS, Description: fmt.Sprintf("Pengurangan Persediaan Obat SO %s (SJ: %s)", so.OrderNo, delNo)},
 		)
 	}
 
@@ -1217,7 +1230,9 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 		Entries:     journalEntries,
 	})
 	if errJ != nil {
-		log.Printf("[ShipSalesOrder] Warning posting journal: %v", errJ)
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal pengiriman: "+errJ.Error(), nil)
+		return
 	}
 
 	tx.Commit()
@@ -1543,9 +1558,21 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 		}
 	}
 
+	// Faktur yang dibuat langsung (bukan dari SO) sudah mengeluarkan stok & membukukan jurnal
+	// SALE saat disimpan. Pengiriman faktur seperti itu hanya membuat Surat Jalan; stok & jurnal
+	// TIDAK boleh diproses lagi (kalau tidak, stok keluar dua kali dan pendapatan/HPP ganda).
+	var postedMov, postedJrn int64
+	tx.Model(&models.StockMovement{}).Where("company_id = ? AND doc_type = 'SALE_INVOICE' AND doc_no = ?", companyID, sale.InvoiceNo).Count(&postedMov)
+	tx.Model(&models.Journal{}).Where("company_id = ? AND ref_type = 'SALE' AND ref_no = ?", companyID, sale.InvoiceNo).Count(&postedJrn)
+	alreadyPosted := postedMov > 0 || postedJrn > 0
+	shipItems := sale.Items
+	if alreadyPosted {
+		shipItems = nil
+	}
+
 	// Persiapan obat: memeriksa batch dan expired date. STOK BERKURANG KETIKA BARANG BENAR-BENAR DIKIRIM!
 	var totalCOGS float64
-	for _, it := range sale.Items {
+	for _, it := range shipItems {
 		itemBatch := it.BatchNumber
 		itemExp := it.ExpiredDate
 		for _, reqIt := range req.Items {
@@ -1749,6 +1776,14 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 	}
 
 	// Akuntansi: Transaksi Penjualan, HPP, Persediaan, Piutang, PPN Otomatis Terbit Saat Barang Dikirim
+	if alreadyPosted {
+		tx.Commit()
+		utils.SendSuccess(c, "Surat Jalan "+delNo+" berhasil dibuat. Stok & jurnal faktur ini sudah dibukukan saat faktur disimpan.", gin.H{
+			"sale":     sale,
+			"delivery": delivery,
+		})
+		return
+	}
 	effectivePaid := math.Round(math.Min(sale.PaidAmount, sale.TotalAmount)*100) / 100
 	remainingAmount := math.Round(math.Max(0, sale.TotalAmount-effectivePaid)*100) / 100
 	saleTaxCredit := math.Round(math.Max(0, sale.TaxAmount)*100) / 100
@@ -1759,7 +1794,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 	if totalCOGS > 0 {
 		journalEntries = append(journalEntries,
 			services.JournalEntryParam{AccountCode: "5-1000", Debit: totalCOGS, Credit: 0, Description: fmt.Sprintf("HPP Pengiriman Faktur %s (SJ: %s)", sale.InvoiceNo, delNo)},
-			services.JournalEntryParam{AccountCode: "1-1300", Debit: 0, Credit: totalCOGS, Description: fmt.Sprintf("Pengurangan Persediaan Obat Faktur %s (SJ: %s)", sale.InvoiceNo, delNo)},
+			services.JournalEntryParam{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: 0, Credit: totalCOGS, Description: fmt.Sprintf("Pengurangan Persediaan Obat Faktur %s (SJ: %s)", sale.InvoiceNo, delNo)},
 		)
 	}
 
@@ -1838,7 +1873,9 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 		Entries:     journalEntries,
 	})
 	if errJ != nil {
-		log.Printf("[ShipSale] Warning posting journal: %v", errJ)
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal pengiriman: "+errJ.Error(), nil)
+		return
 	}
 
 	tx.Commit()
@@ -1876,6 +1913,12 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 			utils.SendSuccess(c, "Pesanan Penjualan ini sudah memiliki Faktur Penjualan", existingSale)
 			return
 		}
+	}
+	// SO yang sudah dikirim gudang sudah mengeluarkan stok & membukukan jurnal (SALES_DELIVERY);
+	// konversi ulang akan menggandakan stok keluar, pendapatan dan HPP.
+	if so.Status == "DIKIRIM" || so.Status == "SELESAI" || so.Status == "DITERIMA" {
+		utils.SendError(c, http.StatusBadRequest, "Pesanan ini sudah dikirim dari gudang (stok & jurnal sudah dibukukan lewat Surat Jalan), tidak bisa dikonversi menjadi faktur lagi", nil)
+		return
 	}
 
 	tx := database.DB.Begin()
@@ -2151,7 +2194,7 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 				Description: fmt.Sprintf("HPP Penjualan Faktur %s", sale.InvoiceNo),
 			},
 			services.JournalEntryParam{
-				AccountCode: "1-1300", // Persediaan Obat
+				AccountCode: services.InventoryAccountCode(tx, companyID), // Persediaan Obat
 				Debit:       0,
 				Credit:      totalCOGS,
 				Description: fmt.Sprintf("Pengurangan Persediaan Obat Faktur %s", sale.InvoiceNo),
@@ -2274,7 +2317,7 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	saleType := c.Query("type")
 
-	query := database.DB.Where("sales.company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "sales.branch_id")).Where("sales.company_id = ?", companyID)
 
 	// Filter sumber jika diminta (semua, direct, so)
 	if source := c.Query("source"); source == "direct" {
@@ -2640,6 +2683,19 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 	isKasir := strings.EqualFold(strings.TrimSpace(req.Channel), "KASIR")
 	if isKasir {
 		if msg := validateKasirPayment(req.Payments, totalPaid, totalAmount); msg != "" {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
+	}
+
+	// Kontrol CDOB PBF (faktur penjualan non-kasir)
+	if !isKasir && saleType != "POS" && req.SalesOrderID == nil {
+		lines := make([]saleLine, 0, len(req.Items))
+		for _, it := range req.Items {
+			lines = append(lines, saleLine{ProductID: it.ProductID, Qty: it.Qty, UnitPrice: it.UnitPrice, Discount: it.Discount})
+		}
+		if msg := checkPBFSale(tx, companyID, custID, lines, req.CustomerSPType, req.CustomerSPNumber, math.Max(0, totalAmount-totalPaid), nil); msg != "" {
 			tx.Rollback()
 			utils.SendError(c, http.StatusBadRequest, msg, nil)
 			return
@@ -3047,7 +3103,7 @@ func (h *SalesHandler) DeleteSale(c *gin.Context) {
 
 func (h *SalesHandler) GetSalesReturns(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
-	query := database.DB.Where("sales_returns.company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "sales_returns.branch_id")).Where("sales_returns.company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN customers ON customers.id = sales_returns.customer_id").
@@ -3429,12 +3485,12 @@ func (h *SalesHandler) CreateSalesReturn(c *gin.Context) {
 
 		if totalRestockCost > 0 {
 			journalEntries = append(journalEntries,
-				services.JournalEntryParam{AccountCode: "1-1300", Debit: totalRestockCost, Credit: 0, Description: fmt.Sprintf("Pengembalian Persediaan Retur %s", salesReturn.ReturnNo)},
+				services.JournalEntryParam{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: totalRestockCost, Credit: 0, Description: fmt.Sprintf("Pengembalian Persediaan Retur %s", salesReturn.ReturnNo)},
 				services.JournalEntryParam{AccountCode: "5-1000", Debit: 0, Credit: totalRestockCost, Description: fmt.Sprintf("Pengurangan HPP Retur %s", salesReturn.ReturnNo)},
 			)
 		}
 
-		_, _ = services.PostDoubleEntryJournal(tx, services.JournalPostParams{
+		if _, errJ := services.PostDoubleEntryJournal(tx, services.JournalPostParams{
 			CompanyID:   companyID,
 			BranchID:    branchID,
 			Date:        time.Now(),
@@ -3443,7 +3499,11 @@ func (h *SalesHandler) CreateSalesReturn(c *gin.Context) {
 			Description: fmt.Sprintf("Jurnal Retur Penjualan %s", salesReturn.ReturnNo),
 			CreatedBy:   userID,
 			Entries:     journalEntries,
-		})
+		}); errJ != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal: "+errJ.Error(), nil)
+			return
+		}
 	}
 
 	tx.Commit()
@@ -3598,11 +3658,7 @@ func (h *SalesHandler) AdminApproveSalesReturn(c *gin.Context) {
 				qtyToRestock = 0 // Obat rusak atau expired tidak direstock ke penjualan aktif
 			}
 			if qtyToRestock > 0 && !ret.IsStockRestocked {
-				var prod models.Product
-				costPrice := it.UnitPrice
-				if errProd := tx.First(&prod, it.ProductID).Error; errProd == nil && prod.PurchasePrice > 0 {
-					costPrice = prod.PurchasePrice
-				}
+				costPrice := salesReturnUnitCost(tx, companyID, &ret, &it)
 				totalCost += costPrice * qtyToRestock
 				_, _ = services.MutateStock(tx, services.StockMutationParams{
 					CompanyID:    companyID,
@@ -3996,11 +4052,7 @@ func (h *SalesHandler) FinalizeSalesReturn(c *gin.Context) {
 	var totalCost float64
 	for _, it := range ret.Items {
 		if it.Condition == "BAIK" {
-			var prod models.Product
-			cost := it.UnitPrice
-			if errP := tx.First(&prod, it.ProductID).Error; errP == nil && prod.PurchasePrice > 0 {
-				cost = prod.PurchasePrice
-			}
+			cost := salesReturnUnitCost(tx, companyID, &ret, &it)
 			qty := it.Qty
 			if it.AcceptedQty > 0 {
 				qty = it.AcceptedQty
@@ -4011,7 +4063,7 @@ func (h *SalesHandler) FinalizeSalesReturn(c *gin.Context) {
 
 	if totalCost > 0 {
 		journalEntries = append(journalEntries,
-			services.JournalEntryParam{AccountCode: "1-1300", Debit: totalCost, Credit: 0, Description: fmt.Sprintf("Nilai Persediaan Retur Penjualan %s", ret.ReturnNo)},
+			services.JournalEntryParam{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: totalCost, Credit: 0, Description: fmt.Sprintf("Nilai Persediaan Retur Penjualan %s", ret.ReturnNo)},
 			services.JournalEntryParam{AccountCode: "5-1000", Debit: 0, Credit: totalCost, Description: fmt.Sprintf("Koreksi HPP Retur Penjualan %s", ret.ReturnNo)},
 		)
 	}
@@ -4485,7 +4537,7 @@ func (h *SalesHandler) GetReturnableSalesItems(c *gin.Context) {
 	warehouseID := c.Query("warehouse_id")
 	search := strings.TrimSpace(c.Query("search"))
 
-	query := database.DB.Where("sales.company_id = ? AND sales.status != 'CANCELLED'", companyID)
+	query := database.DB.Scopes(branchScope(c, "sales.branch_id")).Where("sales.company_id = ? AND sales.status != 'CANCELLED'", companyID)
 	if saleID != "" {
 		query = query.Where("sales.id = ?", saleID)
 	}
@@ -4653,22 +4705,33 @@ func (h *SalesHandler) DeleteSalesReturn(c *gin.Context) {
 	if !ret.IsStockRestocked {
 		restockedItems = nil
 	}
-	for _, it := range restockedItems {
+	for i := range restockedItems {
+		it := restockedItems[i]
+		qty := it.Qty
+		if it.AcceptedQty > 0 {
+			qty = it.AcceptedQty
+		}
+		if it.Condition == "RUSAK" || it.Condition == "EXPIRED" {
+			continue // barang rusak / ED tidak pernah masuk stok
+		}
 		_, _ = services.MutateStock(tx, services.StockMutationParams{
-			CompanyID:    companyID,
-			BranchID:     branchID,
-			WarehouseID:  ret.WarehouseID,
-			ProductID:    it.ProductID,
-			DocType:      "SALES_RETURN_VOID",
-			DocNo:        ret.ReturnNo,
-			MovementType: "OUT",
-			Qty:          it.Qty,
-			UnitCost:     it.UnitPrice,
+			CompanyID:     companyID,
+			BranchID:      branchID,
+			WarehouseID:   ret.WarehouseID,
+			ProductID:     it.ProductID,
+			DocType:       "SALES_RETURN_VOID",
+			DocNo:         ret.ReturnNo,
+			MovementType:  "OUT",
+			Qty:           qty,
+			UnitCost:      salesReturnUnitCost(tx, companyID, &ret, &it),
+			ReverseAtCost: true,
 			Notes:        fmt.Sprintf("Pembatalan Retur Penjualan: %s", ret.ReturnNo),
 			CreatedBy:    userID,
 		})
 	}
 
+	// Jurnal retur (pendapatan & HPP restock) ikut dibatalkan
+	services.DeleteJournalByRef(tx, companyID, "SALES_RETURN", ret.ReturnNo)
 	tx.Where("sales_return_id = ?", ret.ID).Delete(&models.SalesReturnItem{})
 	if err := tx.Delete(&ret).Error; err != nil {
 		tx.Rollback()
@@ -4765,7 +4828,7 @@ func (h *SalesHandler) GetSalesPriceHistory(c *gin.Context) {
 
 func (h *SalesHandler) GetCustomerPayments(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
-	query := database.DB.Where("customer_payments.company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "customer_payments.branch_id")).Where("customer_payments.company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN customers ON customers.id = customer_payments.customer_id").
@@ -5349,7 +5412,7 @@ func (h *SalesHandler) GetCustomerBGChecks(c *gin.Context) {
 	bgNo := c.Query("bg_no")
 	showAll := c.Query("show_all") == "true"
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 	if !showAll {
 		query = query.Where("payment_method ILIKE ? OR bg_check_no != ''", "%BG%")
 	}
@@ -5448,7 +5511,7 @@ func (h *SalesHandler) UpdateCustomerBGCheckStatus(c *gin.Context) {
 
 func (h *SalesHandler) GetSalesCommissions(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
-	query := database.DB.Where("sales_commission_payments.company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "sales_commission_payments.branch_id")).Where("sales_commission_payments.company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN sales_representatives ON sales_representatives.id = sales_commission_payments.sales_rep_id").
@@ -5597,7 +5660,7 @@ func (h *SalesHandler) GetSalesCommissionBGChecks(c *gin.Context) {
 	bgNo := c.Query("bg_no")
 	showAll := c.Query("show_all") == "true"
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 	if !showAll {
 		query = query.Where("payment_method ILIKE ? OR bg_check_no != ''", "%BG%")
 	}
@@ -5665,7 +5728,7 @@ func (h *SalesHandler) UpdateSalesCommissionBGCheckStatus(c *gin.Context) {
 
 func (h *SalesHandler) GetDeliveries(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		query = query.Where("delivery_no ILIKE ? OR recipient ILIKE ? OR tracking_no ILIKE ? OR courier ILIKE ?",
@@ -7017,4 +7080,31 @@ func formatRupiahPlain(v float64) string {
 		out = append(out, str[i])
 	}
 	return string(out)
+}
+
+// salesReturnUnitCost: HPP per unit barang retur = HPP yang dicatat pada faktur penjualan asalnya,
+// bukan harga beli master / harga jual. Cadangan: rata-rata biaya stok gudang, lalu harga beli master.
+func salesReturnUnitCost(tx *gorm.DB, companyID uuid.UUID, ret *models.SalesReturn, it *models.SalesReturnItem) float64 {
+	var cost float64
+	q := "SELECT COALESCE(SUM(si.qty * si.cost_price) / NULLIF(SUM(si.qty), 0), 0) FROM sale_items si JOIN sales s ON s.id = si.sale_id " +
+		"WHERE s.company_id = ? AND si.product_id = ? AND si.cost_price > 0 AND si.deleted_at IS NULL AND s.deleted_at IS NULL"
+	if inv := strings.TrimSpace(it.OriginalInvoiceNo); inv != "" {
+		tx.Raw(q+" AND s.invoice_no = ?", companyID, it.ProductID, inv).Row().Scan(&cost)
+	}
+	if cost <= 0 && ret.SaleID != nil {
+		tx.Raw(q+" AND s.id = ?", companyID, it.ProductID, *ret.SaleID).Row().Scan(&cost)
+	}
+	if cost <= 0 {
+		var bal models.StockBalance
+		if tx.Where("warehouse_id = ? AND product_id = ?", ret.WarehouseID, it.ProductID).First(&bal).Error == nil && bal.AvgCost > 0 {
+			cost = bal.AvgCost
+		}
+	}
+	if cost <= 0 {
+		var prod models.Product
+		if tx.Select("id, purchase_price").First(&prod, it.ProductID).Error == nil {
+			cost = prod.PurchasePrice
+		}
+	}
+	return cost
 }

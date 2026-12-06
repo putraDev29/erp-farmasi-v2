@@ -24,6 +24,16 @@ export function useGoBack(fallback: string) {
 let appHydrated = false;
 const PREFIX = "ps:";
 
+/** Hapus semua filter daftar yang diingat (dipanggil saat pindah unit / cabang / logout). */
+export function clearPersistedFilters() {
+  if (typeof window === "undefined") return;
+  try {
+    Object.keys(window.sessionStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => window.sessionStorage.removeItem(k));
+  } catch {
+    /* abaikan */
+  }
+}
+
 function readStored<T>(key: string): { ok: boolean; value?: T } {
   if (typeof window === "undefined") return { ok: false };
   try {

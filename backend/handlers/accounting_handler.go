@@ -151,7 +151,7 @@ func (h *AccountingHandler) GetJournals(c *gin.Context) {
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
 
-	query := database.DB.Where("company_id = ?", companyID).
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
 		Preload("Entries.Account").Preload("User").
 		Order("date DESC, created_at DESC")
 
@@ -199,7 +199,7 @@ func (h *AccountingHandler) CreateManualJournal(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 
 	var req struct {
-		Description string `json:"description" binding:"required"`
+		Description string    `json:"description" binding:"required"`
 		Date        time.Time `json:"date"`
 		Entries     []struct {
 			AccountCode string  `json:"account_code" binding:"required"`
@@ -280,21 +280,25 @@ func (h *AccountingHandler) GetGeneralLedger(c *gin.Context) {
 	if startDate != "" {
 		database.DB.Model(&models.JournalEntry{}).
 			Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+			Scopes(branchScope(c, "journals.branch_id")).
 			Where("journal_entries.account_id = ? AND (journals.date < ? OR journals.ref_type = 'INITIAL_BALANCE')", accountID, startDate).
 			Select("COALESCE(SUM(journal_entries.debit), 0)").Scan(&preDebit)
 
 		database.DB.Model(&models.JournalEntry{}).
 			Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+			Scopes(branchScope(c, "journals.branch_id")).
 			Where("journal_entries.account_id = ? AND (journals.date < ? OR journals.ref_type = 'INITIAL_BALANCE')", accountID, startDate).
 			Select("COALESCE(SUM(journal_entries.credit), 0)").Scan(&preCredit)
 	} else {
 		database.DB.Model(&models.JournalEntry{}).
 			Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+			Scopes(branchScope(c, "journals.branch_id")).
 			Where("journal_entries.account_id = ? AND journals.ref_type = 'INITIAL_BALANCE'", accountID).
 			Select("COALESCE(SUM(journal_entries.debit), 0)").Scan(&preDebit)
 
 		database.DB.Model(&models.JournalEntry{}).
 			Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+			Scopes(branchScope(c, "journals.branch_id")).
 			Where("journal_entries.account_id = ? AND journals.ref_type = 'INITIAL_BALANCE'", accountID).
 			Select("COALESCE(SUM(journal_entries.credit), 0)").Scan(&preCredit)
 	}
@@ -308,7 +312,7 @@ func (h *AccountingHandler) GetGeneralLedger(c *gin.Context) {
 	// Also check InitialBalanceEntry if journals didn't yield an initial balance
 	if openingBalance == 0 {
 		var ibEntry models.InitialBalanceEntry
-		if err := database.DB.Where("company_id = ? AND account_id = ? AND type = 'ACCOUNT'", companyID, accountID).First(&ibEntry).Error; err == nil {
+		if err := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ? AND account_id = ? AND type = 'ACCOUNT'", companyID, accountID).First(&ibEntry).Error; err == nil {
 			if account.NormalBalance == "CREDIT" {
 				openingBalance = ibEntry.Credit - ibEntry.Debit
 			} else {
@@ -319,6 +323,7 @@ func (h *AccountingHandler) GetGeneralLedger(c *gin.Context) {
 
 	query := database.DB.Model(&models.JournalEntry{}).
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+		Scopes(branchScope(c, "journals.branch_id")).
 		Where("journal_entries.account_id = ? AND journals.ref_type != 'INITIAL_BALANCE'", accountID).
 		Preload("Account").Preload("Journal")
 
@@ -419,7 +424,7 @@ func (h *AccountingHandler) GetTrialBalance(c *gin.Context) {
 		Credit        float64 `json:"credit"`
 	}
 
-	movMap, initDiff := loadAccountMovements(companyID)
+	movMap, initDiff := loadAccountMovements(companyID, viewBranchIDs(c))
 
 	var rows []TBRow
 	var totalDebit, totalCredit float64
@@ -483,11 +488,12 @@ type accountMovement struct {
 // dua kali (sama seperti Buku Besar). initDiff = total debit - kredit saldo awal yang
 // dipakai; bila ≠ 0 berarti input saldo awal tidak seimbang dan harus diimbangi ke ekuitas.
 // Dipakai bersama oleh Neraca Saldo dan Neraca agar hasilnya selalu konsisten.
-func loadAccountMovements(companyID uuid.UUID) (map[uuid.UUID]accountMovement, float64) {
+func loadAccountMovements(companyID uuid.UUID, branchIDs []uuid.UUID) (map[uuid.UUID]accountMovement, float64) {
 	var movements []accountMovement
 	database.DB.Table("journal_entries").
 		Select("journal_entries.account_id, COALESCE(SUM(journal_entries.debit), 0) as total_debit, COALESCE(SUM(journal_entries.credit), 0) as total_credit").
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+		Where("journals.branch_id IN ?", branchIDs).
 		Where("journals.company_id = ? AND journals.status = 'POSTED' AND journal_entries.deleted_at IS NULL AND journals.deleted_at IS NULL", companyID).
 		Group("journal_entries.account_id").
 		Scan(&movements)
@@ -506,12 +512,14 @@ func loadAccountMovements(companyID uuid.UUID) (map[uuid.UUID]accountMovement, f
 	database.DB.Table("initial_balance_entries").
 		Select("account_id, COALESCE(SUM(debit), 0) as debit, COALESCE(SUM(credit), 0) as credit").
 		Where("company_id = ? AND type = 'ACCOUNT' AND account_id IS NOT NULL AND deleted_at IS NULL", companyID).
+		Where("branch_id IN ?", branchIDs).
 		Group("account_id").
 		Scan(&initBals)
 
 	var saJournalAccIDs []uuid.UUID
 	database.DB.Table("journal_entries").
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+		Where("journals.branch_id IN ?", branchIDs).
 		Where("journals.company_id = ? AND journals.ref_type = 'INITIAL_BALANCE' AND journals.status = 'POSTED' AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL", companyID).
 		Distinct("journal_entries.account_id").
 		Pluck("journal_entries.account_id", &saJournalAccIDs)
@@ -573,6 +581,7 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 	tx := database.DB.Table("journal_entries").
 		Select("journal_entries.account_id, COALESCE(SUM(journal_entries.debit), 0) as total_debit, COALESCE(SUM(journal_entries.credit), 0) as total_credit").
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+		Scopes(branchScope(c, "journals.branch_id")).
 		Where("journals.company_id = ? AND journals.status = 'POSTED'", companyID)
 
 	if startDate != "" {
@@ -724,6 +733,7 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 				ROUND(COALESCE(SUM(CASE WHEN accounts.type = 'REVENUE' THEN (journal_entries.credit - journal_entries.debit) WHEN accounts.type = 'EXPENSE' THEN -(journal_entries.debit - journal_entries.credit) ELSE 0 END), 0)::numeric, 2) as net_profit`).
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id AND journals.status = 'POSTED'").
 		Joins("JOIN accounts ON accounts.id = journal_entries.account_id").
+		Scopes(branchScope(c, "journals.branch_id")).
 		Where("journals.company_id = ?", companyID).
 		Group("to_char(journals.date, 'YYYY-MM'), to_char(journals.date, 'Mon YYYY')").
 		Having("COALESCE(SUM(CASE WHEN accounts.type IN ('REVENUE', 'EXPENSE') THEN ABS(journal_entries.debit) + ABS(journal_entries.credit) ELSE 0 END), 0) > 0").
@@ -744,6 +754,7 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 				ROUND(COALESCE(SUM(CASE WHEN accounts.type = 'REVENUE' THEN (journal_entries.credit - journal_entries.debit) WHEN accounts.type = 'EXPENSE' THEN -(journal_entries.debit - journal_entries.credit) ELSE 0 END), 0)::numeric, 2) as net_profit`).
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id AND journals.status = 'POSTED'").
 		Joins("JOIN accounts ON accounts.id = journal_entries.account_id").
+		Scopes(branchScope(c, "journals.branch_id")).
 		Where("journals.company_id = ?", companyID)
 
 	if startDate != "" {
@@ -790,11 +801,11 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 		"net_profit":                 netProfit,
 		"net_profit_margin":          netProfitMargin,
 		// Legacy compatibility
-		"expense_accounts":           allExpenseAccounts,
-		"total_expense":              totalOperatingExpense + totalOtherExpense,
+		"expense_accounts": allExpenseAccounts,
+		"total_expense":    totalOperatingExpense + totalOtherExpense,
 		// Trends
-		"monthly_trends":             monthlyTrends,
-		"daily_trends":               dailyTrends,
+		"monthly_trends": monthlyTrends,
+		"daily_trends":   dailyTrends,
 	})
 }
 
@@ -808,7 +819,7 @@ func (h *AccountingHandler) GetBalanceSheet(c *gin.Context) {
 	database.DB.Where("company_id = ?", companyID).Order("code ASC").Find(&allAccounts)
 
 	// Mutasi per akun (jurnal + saldo awal tanpa dobel) — helper yang sama dengan Neraca Saldo
-	movMap, initDiff := loadAccountMovements(companyID)
+	movMap, initDiff := loadAccountMovements(companyID, viewBranchIDs(c))
 
 	// Saldo per sisi neraca (bukan per saldo normal akun), supaya akun kontra
 	// (mis. akumulasi penyusutan, potongan penjualan, prive) mengurangi kelompoknya.
@@ -905,7 +916,7 @@ func (h *AccountingHandler) GetBalanceSheet(c *gin.Context) {
 func (h *AccountingHandler) GetFixedAssets(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	var assets []models.FixedAsset
-	database.DB.Where("company_id = ?", companyID).
+	database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
 		Preload("AssetAccount").Preload("DeprecAccount").Preload("AccumDeprecAcc").
 		Find(&assets)
 
@@ -945,7 +956,7 @@ func (h *AccountingHandler) GetCashTransactions(c *gin.Context) {
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 	if trxType != "" {
 		query = query.Where("type = ?", trxType)
 	}
@@ -1256,7 +1267,7 @@ func (h *AccountingHandler) GetDeposits(c *gin.Context) {
 	partyType := c.Query("party_type")
 	search := c.Query("search")
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 	if partyType != "" {
 		query = query.Where("party_type = ?", partyType)
 	}

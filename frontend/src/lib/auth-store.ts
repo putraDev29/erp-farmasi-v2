@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { clearPersistedFilters } from "./navigation";
 
 export interface UserSession {
   id: string;
@@ -11,6 +12,8 @@ export interface UserSession {
   branch_id: string;
   company?: any;
   branch?: any;
+  /** Owner: boleh membuka semua unit usaha (PBF & Apotek) dan semua cabang */
+  is_owner?: boolean;
 }
 
 interface AuthState {
@@ -39,6 +42,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (typeof window !== "undefined") {
       localStorage.removeItem("token");
       localStorage.removeItem("user");
+      localStorage.removeItem("branch_view");
+      clearPersistedFilters();
     }
     set({ token: null, user: null, isAuthenticated: false, isLoading: false });
     if (typeof window !== "undefined") {

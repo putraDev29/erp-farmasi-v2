@@ -27,6 +27,11 @@ type StockMutationParams struct {
 	ExpiredDate  *time.Time
 	Notes        string
 	CreatedBy    uuid.UUID
+	// ReverseAtCost: khusus pembatalan / retur pembelian. Barang keluar senilai UnitCost
+	// (harga masuknya) dan rata-rata HPP dihitung ulang. Selain itu, barang keluar SELALU
+	// dinilai dengan HPP rata-rata bergerak saat itu sehingga kartu stok, item faktur dan
+	// jurnal persediaan memakai angka yang sama.
+	ReverseAtCost bool
 }
 
 type DeductedBatchResult struct {
@@ -51,6 +56,11 @@ func GetAvailableBatchesFEFO(db *gorm.DB, warehouseID, productID uuid.UUID) ([]m
 func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.StockBalance, []DeductedBatchResult, error) {
 	if params.Qty <= 0 {
 		return nil, nil, errors.New("kuantitas mutasi harus lebih besar dari 0")
+	}
+	// Mutasi stok selalu milik cabang pemilik gudang (bukan sekadar cabang user yang login)
+	var whBranch models.Warehouse
+	if err := tx.Select("id", "branch_id").First(&whBranch, "id = ?", params.WarehouseID).Error; err == nil && whBranch.BranchID != uuid.Nil {
+		params.BranchID = whBranch.BranchID
 	}
 
 	var deductedBatches []DeductedBatchResult
@@ -103,6 +113,15 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 		} else if params.MovementType == "OUT" {
 			if balance.AvailableQty < params.Qty {
 				return nil, nil, fmt.Errorf("stok tidak mencukupi (Tersedia: %.2f, Diminta: %.2f)", balance.AvailableQty, params.Qty)
+			}
+			if params.ReverseAtCost && params.UnitCost > 0 {
+				remainingQty := balance.Qty - params.Qty
+				remainingVal := balance.Qty*balance.AvgCost - params.Qty*params.UnitCost
+				if remainingQty > 0.00001 && remainingVal > 0 {
+					balance.AvgCost = remainingVal / remainingQty
+				}
+			} else if balance.AvgCost > 0 {
+				params.UnitCost = balance.AvgCost
 			}
 			balance.Qty -= params.Qty
 			balance.AvailableQty = balance.Qty - balance.ReservedQty
@@ -245,7 +264,7 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 				BatchNumber: b.BatchNumber,
 				ExpiredDate: &expCopy,
 				Qty:         takeQty,
-				CostPrice:   b.CostPrice,
+				CostPrice:   params.UnitCost, // HPP rata-rata (bukan harga beli batch)
 			})
 
 			// Record StockMovement per batch

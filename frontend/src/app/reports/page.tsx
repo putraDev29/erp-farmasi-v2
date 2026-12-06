@@ -21,9 +21,11 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { downloadCSV, downloadExcel } from "@/lib/reportExport";
+import { useAuthStore } from "@/lib/auth-store";
 
 // Report Category Tabs matching Ketoko Screenshots
 const REPORT_TABS = [
+  "Regulasi",
   "Master",
   "Pembelian",
   "Penjualan",
@@ -49,9 +51,92 @@ interface ReportMenuItem {
   title: string;
   description: string;
   subReports: string[];
+  /** Laporan dengan halaman sendiri (mis. laporan regulasi) */
+  href?: string;
+  /** Hanya ditampilkan untuk jenis unit tertentu */
+  only?: "PBF" | "APOTEK";
 }
 
 const REPORT_MENU_CATALOG: ReportMenuItem[] = [
+  // 0. REGULASI (e-Report PBF, e-WAS BPOM, SIPNAP, NPP/OOT)
+  {
+    id: "reg-ereport",
+    tab: "Regulasi",
+    title: "e-Report PBF Kemenkes (Triwulan)",
+    description: "Laporan pengelolaan obat per triwulan: stok awal, penerimaan, penyaluran per jenis sarana, stok akhir. Siap unduh Excel untuk pbf.kemkes.go.id",
+    subReports: ["e-Report Triwulan"],
+    href: "/reports/regulatory?kind=ereport",
+    only: "PBF",
+  },
+  {
+    id: "reg-ewas-in",
+    tab: "Regulasi",
+    title: "e-WAS BPOM — Pemasukan Obat (Bulanan)",
+    description: "Pemasukan obat per transaksi & batch (stok awal, penerimaan, retur, koreksi stok) untuk e-was.pom.go.id",
+    subReports: ["e-WAS Pemasukan"],
+    href: "/reports/regulatory?kind=ewas_in",
+    only: "PBF",
+  },
+  {
+    id: "reg-ewas-out",
+    tab: "Regulasi",
+    title: "e-WAS BPOM — Penyaluran Obat (Bulanan)",
+    description: "Penyaluran obat per transaksi & batch beserta sarana tujuan untuk e-was.pom.go.id",
+    subReports: ["e-WAS Penyaluran"],
+    href: "/reports/regulatory?kind=ewas_out",
+    only: "PBF",
+  },
+  {
+    id: "reg-npp",
+    tab: "Regulasi",
+    title: "Laporan NPP (Narkotika, Psikotropika, Prekursor)",
+    description: "Mutasi bulanan NPP per item beserta penyaluran per jenis sarana",
+    subReports: ["Laporan NPP"],
+    href: "/reports/regulatory?kind=npp",
+    only: "PBF",
+  },
+  {
+    id: "reg-sipnap",
+    tab: "Regulasi",
+    title: "SIPNAP Narkotika & Psikotropika (Bulanan)",
+    description: "Laporan pemakaian narkotika & psikotropika apotek untuk sipnap.kemkes.go.id",
+    subReports: ["SIPNAP"],
+    href: "/reports/regulatory?kind=sipnap",
+    only: "APOTEK",
+  },
+  {
+    id: "reg-oot",
+    tab: "Regulasi",
+    title: "Laporan OOT & Prekursor",
+    description: "Mutasi obat-obat tertentu dan prekursor per item",
+    subReports: ["OOT & Prekursor"],
+    href: "/reports/regulatory?kind=oot",
+  },
+  {
+    id: "reg-golongan",
+    tab: "Regulasi",
+    title: "Rekap per Golongan Obat",
+    description: "Stok awal, masuk, keluar, stok akhir dan nilai persediaan per golongan obat",
+    subReports: ["Per Golongan"],
+    href: "/reports/regulatory?kind=per_golongan",
+  },
+  {
+    id: "reg-mutasi",
+    tab: "Regulasi",
+    title: "Mutasi Persediaan per Item",
+    description: "Stok awal, pembelian, retur, penjualan, pemusnahan dan stok akhir setiap item",
+    subReports: ["Mutasi"],
+    href: "/reports/regulatory?kind=mutasi",
+  },
+  {
+    id: "reg-cabang",
+    tab: "Regulasi",
+    title: "Rekap per Cabang",
+    description: "Penjualan, retur, pembelian, piutang, hutang dan nilai persediaan setiap cabang (Owner: pilih Semua Cabang)",
+    subReports: ["Per Cabang"],
+    href: "/reports/regulatory?kind=per_cabang",
+  },
+
   // 1. MASTER (Screenshot 1)
   {
     id: "item",
@@ -529,7 +614,9 @@ const REPORT_MENU_CATALOG: ReportMenuItem[] = [
 
 export default function MenuLaporanPage() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<ReportTab>("Master");
+  const [activeTab, setActiveTab] = useState<ReportTab>("Regulasi");
+  const { user } = useAuthStore();
+  const businessType: "PBF" | "APOTEK" = user?.company?.business_type === "APOTEK" ? "APOTEK" : "PBF";
   const [selectedReport, setSelectedReport] = useState<ReportMenuItem | null>(null);
   const [activeSubReport, setActiveSubReport] = useState<string>("");
 
@@ -638,7 +725,19 @@ export default function MenuLaporanPage() {
     queryKey: ["purchases-for-reports"],
     queryFn: async () => {
       try {
-        const res = await api.get("/purchasing/invoices");
+        const res = await api.get("/purchases");
+        return res.data?.data || [];
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const { data: salesReps = [] } = useQuery({
+    queryKey: ["sales-reps-for-reports"],
+    queryFn: async () => {
+      try {
+        const res = await api.get("/sales-reps");
         return res.data?.data || [];
       } catch {
         return [];
@@ -647,6 +746,10 @@ export default function MenuLaporanPage() {
   });
 
   const handleOpenReport = (item: ReportMenuItem) => {
+    if (item.href) {
+      router.push(item.href);
+      return;
+    }
     setSelectedReport(item);
     setActiveSubReport(item.subReports[0] || item.title);
   };
@@ -657,8 +760,8 @@ export default function MenuLaporanPage() {
 
   // Filtered Items for active tab
   const itemsInActiveTab = useMemo(() => {
-    return REPORT_MENU_CATALOG.filter((r) => r.tab === activeTab);
-  }, [activeTab]);
+    return REPORT_MENU_CATALOG.filter((r) => r.tab === activeTab && (!r.only || r.only === businessType));
+  }, [activeTab, businessType]);
 
   // Generate real report rows based on selected report
   const reportData = useMemo(() => {
@@ -731,11 +834,13 @@ export default function MenuLaporanPage() {
 
     if (selectedReport.id === "sales") {
       const headers = ["Kode Sales", "Nama Sales", "Telepon", "Wilayah", "Komisi (%)"];
-      const rows = [
-        ["SLS-001", "Budi Santoso", "081234567890", "Pontianak Kota", 2.5],
-        ["SLS-002", "Dewi Lestari", "081987654321", "Pontianak Barat", 2.5],
-        ["SLS-003", "Hendra Wijaya", "085678912345", "Kubu Raya", 3.0],
-      ];
+      const rows = salesReps.map((s: any) => [
+        s.code,
+        s.name,
+        s.phone || "-",
+        s.territory?.name || s.area || "-",
+        s.commission_rate ?? 0,
+      ]);
       return { headers, rows };
     }
 
@@ -759,7 +864,7 @@ export default function MenuLaporanPage() {
       s.invoice_no || "-",
       s.date ? formatDate(s.date) : "-",
       s.customer?.name || "Umum",
-      s.user?.username || "ADMIN2",
+      s.user?.username || "-",
       s.subtotal || 0,
       s.tax_amount || 0,
       s.discount || 0,
@@ -828,15 +933,15 @@ export default function MenuLaporanPage() {
         </div>
 
         <div className="flex items-center gap-3 text-xs text-slate-600">
-          <span className="font-medium">APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-[10px] font-bold">
-            33
+          <span className="font-medium">
+            {user?.company?.name || "-"}
+            {user?.branch?.name ? ` [${user.branch.name}]` : ""}
           </span>
           <div className="flex items-center gap-1 text-emerald-600 font-semibold">
             <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px]">
-              A
+              {(user?.username || "?").charAt(0).toUpperCase()}
             </span>
-            <span>ADMIN2</span>
+            <span>{(user?.username || "").toUpperCase()}</span>
           </div>
         </div>
       </div>

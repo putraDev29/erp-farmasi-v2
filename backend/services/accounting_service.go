@@ -186,7 +186,14 @@ func SyncAllAccountBalances(tx *gorm.DB, companyID uuid.UUID) error {
 			Where("journal_entries.account_id = ? AND journal_entries.deleted_at IS NULL AND journals.status = 'POSTED' AND journals.deleted_at IS NULL", acc.ID).
 			Scan(&res)
 
-		// Tambahkan saldo awal (initial_balance_entries) yang disimpan terpisah
+		// Tambahkan saldo awal (initial_balance_entries) yang disimpan terpisah, KECUALI bila
+		// akun ini sudah punya jurnal INITIAL_BALANCE (jurnal itu adalah posting dari saldo awal
+		// yang sama) — kalau tidak, saldo awal terhitung dua kali (sama seperti Neraca Saldo).
+		var saLines int64
+		tx.Model(&models.JournalEntry{}).
+			Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+			Where("journal_entries.account_id = ? AND journals.ref_type = 'INITIAL_BALANCE' AND journals.status = 'POSTED' AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL", acc.ID).
+			Count(&saLines)
 		var initRes struct {
 			Debit  float64
 			Credit float64
@@ -196,8 +203,10 @@ func SyncAllAccountBalances(tx *gorm.DB, companyID uuid.UUID) error {
 			Where("company_id = ? AND account_id = ? AND type = 'ACCOUNT' AND deleted_at IS NULL", companyID, acc.ID).
 			Scan(&initRes)
 
-		res.Debit += initRes.Debit
-		res.Credit += initRes.Credit
+		if saLines == 0 {
+			res.Debit += initRes.Debit
+			res.Credit += initRes.Credit
+		}
 
 		bal := res.Debit - res.Credit
 		if acc.NormalBalance == "CREDIT" {
@@ -290,3 +299,13 @@ func ResolveSettingAccountCode(tx *gorm.DB, companyID uuid.UUID, settingKey stri
 	return defaultCode
 }
 
+
+// InventoryAccountCode akun persediaan sesuai pengaturan unit (setiap unit bisa punya kode berbeda).
+func InventoryAccountCode(tx *gorm.DB, companyID uuid.UUID) string {
+	return ResolveSettingAccountCode(tx, companyID, "inventory", "1-1300", "Persediaan Barang", "ASSET", "INVENTORY", "DEBIT")
+}
+
+// OtherIncomeAccountCode akun pendapatan lain-lain (barang masuk tanpa pembelian / selisih lebih opname).
+func OtherIncomeAccountCode(tx *gorm.DB, companyID uuid.UUID) string {
+	return ResolveSettingAccountCode(tx, companyID, "item_in_income", "7-1100", "Pendapatan Lain-lain", "REVENUE", "OTHER_INCOME", "CREDIT")
+}

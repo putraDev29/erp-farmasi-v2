@@ -44,6 +44,8 @@ export default function UsersPage() {
   const [aksesGudang, setAksesGudang] = useState("[Semua Gudang]");
   const [loginDenganShift, setLoginDenganShift] = useState(false);
   const [deviceIdWa, setDeviceIdWa] = useState("");
+  const [branchId, setBranchId] = useState("");
+  const [isOwnerUser, setIsOwnerUser] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -87,6 +89,13 @@ export default function UsersPage() {
       return res.data?.data || [];
     },
   });
+
+  // Owner: boleh membuka semua unit usaha (PBF & Apotek) dan semua cabang
+  const { data: unitInfo } = useQuery({
+    queryKey: ["auth-units", "users-page"],
+    queryFn: async () => (await api.get("/auth/units")).data?.data,
+  });
+  const canSetOwner = !!unitInfo?.is_owner;
 
   // Selected User Object
   const selectedUser = useMemo(() => {
@@ -151,6 +160,8 @@ export default function UsersPage() {
     setAksesGudang("[Semua Gudang]");
     setLoginDenganShift(false);
     setDeviceIdWa("");
+    setBranchId(branches[0]?.id || "");
+    setIsOwnerUser(false);
     setErrorMsg(null);
   };
 
@@ -181,6 +192,8 @@ export default function UsersPage() {
     setAksesGudang(selectedUser.warehouse_access_type || "[Semua Gudang]");
     setLoginDenganShift(Boolean(selectedUser.login_with_shift));
     setDeviceIdWa(selectedUser.wa_device_id || "");
+    setBranchId(selectedUser.branch_id || branches[0]?.id || "");
+    setIsOwnerUser(Boolean(selectedUser.is_owner));
     setModalOpen(true);
   };
 
@@ -209,7 +222,7 @@ export default function UsersPage() {
       return;
     }
 
-    const defaultBranchId = branches[0]?.id || "00000000-0000-0000-0000-000000000000";
+    const defaultBranchId = branchId || branches[0]?.id || "00000000-0000-0000-0000-000000000000";
 
     const payload: any = {
       username: userId.trim(),
@@ -224,6 +237,7 @@ export default function UsersPage() {
       wa_device_id: deviceIdWa,
       warehouse_access_type: aksesGudang,
     };
+    if (canSetOwner) payload.is_owner = isOwnerUser;
 
     if (modalMode === "create") {
       if (!password) {
@@ -366,7 +380,9 @@ export default function UsersPage() {
                   pagedUsers.map((u: any) => {
                     const isSelected = selectedUserId === u.id;
                     const roleName = u.roles?.[0]?.name || "ADMINISTRATOR";
-                    const branchName = u.branch?.name || "[Semua Kantor/Gudang]";
+                    const branchName = u.is_owner
+                      ? "Owner (semua unit & cabang)"
+                      : u.branch?.name || "[Semua Kantor/Gudang]";
 
                     return (
                       <tr
@@ -503,6 +519,43 @@ export default function UsersPage() {
                   </select>
                 </div>
               </div>
+
+              {/* Cabang */}
+              <div className="grid grid-cols-3 items-center gap-2">
+                <label className="text-[11px] font-semibold text-slate-700">Cabang :</label>
+                <div className="col-span-2">
+                  <select
+                    value={branchId}
+                    onChange={(e) => setBranchId(e.target.value)}
+                    className="w-full h-7 px-2 text-xs border border-slate-300 rounded font-semibold text-slate-800 focus:outline-none focus:border-cyan-500"
+                  >
+                    {branches.map((b: any) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({b.code})
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    User hanya dapat melihat data unit & cabang ini.
+                  </p>
+                </div>
+              </div>
+
+              {/* Owner */}
+              {canSetOwner && (
+                <div className="grid grid-cols-3 items-center gap-2">
+                  <label className="text-[11px] font-semibold text-slate-700">Owner :</label>
+                  <label className="col-span-2 flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isOwnerUser}
+                      onChange={(e) => setIsOwnerUser(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span className="text-slate-800">Boleh membuka semua unit (PBF & Apotek) dan semua cabang</span>
+                  </label>
+                </div>
+              )}
 
               {/* Login Gudang/Dept */}
               <div className="grid grid-cols-3 items-center gap-2">

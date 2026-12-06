@@ -12,7 +12,7 @@ type PurchaseOrder struct {
 	BranchID            uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID         *uuid.UUID `gorm:"type:uuid;index" json:"warehouse_id"`
 	SupplierID          uuid.UUID  `gorm:"type:uuid;not null;index" json:"supplier_id"`
-	OrderNo             string     `gorm:"size:50;uniqueIndex;not null" json:"order_no"`
+	OrderNo             string     `gorm:"size:50;index;not null" json:"order_no"`
 	Date                time.Time  `gorm:"not null" json:"date"`
 	ExpectedDate        *time.Time `json:"expected_date"`
 	Status              string     `gorm:"size:20;default:'PENDING';not null" json:"status"`              // PENDING, PARTIAL, COMPLETED, CANCELLED
@@ -83,7 +83,7 @@ type Purchase struct {
 	WarehouseID         uuid.UUID  `gorm:"type:uuid;not null;index" json:"warehouse_id"`
 	SupplierID          uuid.UUID  `gorm:"type:uuid;not null;index" json:"supplier_id"`
 	PurchaseOrderID     *uuid.UUID `gorm:"type:uuid;index" json:"purchase_order_id"`
-	InvoiceNo           string     `gorm:"size:50;uniqueIndex;not null" json:"invoice_no"`
+	InvoiceNo           string     `gorm:"size:50;index;not null" json:"invoice_no"`
 	Date                time.Time  `gorm:"not null" json:"date"`
 	DueDate             time.Time  `gorm:"not null" json:"due_date"`
 	Status              string     `gorm:"size:20;default:'DRAFT';not null" json:"status"`          // DRAFT, POSTED, CANCELLED
@@ -158,7 +158,7 @@ type PurchaseReturn struct {
 	WarehouseID    uuid.UUID  `gorm:"type:uuid;not null;index" json:"warehouse_id"`
 	SupplierID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"supplier_id"`
 	PurchaseID     *uuid.UUID `gorm:"type:uuid;index" json:"purchase_id"`
-	ReturnNo       string     `gorm:"size:50;uniqueIndex;not null" json:"return_no"`
+	ReturnNo       string     `gorm:"size:50;index;not null" json:"return_no"`
 	ReturnMode     string     `gorm:"size:20;default:'MODE_1';not null" json:"return_mode"`      // MODE_1, MODE_2
 	DeliveryMethod string     `gorm:"size:20;default:'DIAMBIL';not null" json:"delivery_method"` // DIAMBIL, DIKIRIM
 	Date           time.Time  `gorm:"not null" json:"date"`
@@ -303,7 +303,7 @@ type SupplierPayment struct {
 	CompanyID        uuid.UUID               `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID         uuid.UUID               `gorm:"type:uuid;not null;index" json:"branch_id"`
 	SupplierID       uuid.UUID               `gorm:"type:uuid;not null;index" json:"supplier_id"`
-	PaymentNo        string                  `gorm:"size:50;uniqueIndex;not null" json:"payment_no"`
+	PaymentNo        string                  `gorm:"size:50;index;not null" json:"payment_no"`
 	Date             time.Time               `gorm:"not null" json:"date"`
 	BankID           *uuid.UUID              `gorm:"type:uuid;index" json:"bank_id"`
 	PaymentMethod    string                  `gorm:"size:50;not null" json:"payment_method"`            // TUNAI, TRANSFER, CEK_BG, etc.

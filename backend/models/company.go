@@ -17,7 +17,11 @@ type Company struct {
 	APJName      string `gorm:"size:150" json:"apj_name"`
 	APJSIPA      string `gorm:"size:150" json:"apj_sipa"`
 	APJPhone     string `gorm:"size:50" json:"apj_phone"`
+	// Jenis unit usaha: PBF atau APOTEK. Data tiap unit terpisah (company_id).
+	BusinessType string `gorm:"size:20;default:'PBF';not null" json:"business_type"`
 	IsActive     bool   `gorm:"default:true" json:"is_active"`
+	// Sudah ada transaksi: tidak bisa dihapus, kode & jenis unit dikunci (tidak disimpan di tabel)
+	HasTransactions bool `gorm:"-" json:"has_transactions"`
 
 	Branches []Branch `gorm:"foreignKey:CompanyID" json:"branches,omitempty"`
 }
@@ -30,6 +34,12 @@ type Branch struct {
 	Address     string    `gorm:"type:text" json:"address"`
 	Phone       string    `gorm:"size:30" json:"phone"`
 	IsHeadOffice bool     `gorm:"default:false" json:"is_head_office"`
+	// Data izin per cabang (apotek): SIA & Apoteker Penanggung Jawab
+	LicenseNo      string `gorm:"size:100" json:"license_no"`
+	PharmacistName string `gorm:"size:150" json:"pharmacist_name"`
+	PharmacistSIPA string `gorm:"size:150" json:"pharmacist_sipa"`
+	// Sudah ada transaksi: tidak bisa dihapus & kode dikunci (tidak disimpan di tabel)
+	HasTransactions bool `gorm:"-" json:"has_transactions"`
 	IsActive    bool      `gorm:"default:true" json:"is_active"`
 
 	Company    *Company    `gorm:"foreignKey:CompanyID" json:"company,omitempty"`

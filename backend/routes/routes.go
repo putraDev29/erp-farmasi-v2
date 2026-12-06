@@ -2,6 +2,7 @@ package routes
 
 import (
 	"farmasi/backend/config"
+	"farmasi/backend/database"
 	"farmasi/backend/handlers"
 	"farmasi/backend/middleware"
 
@@ -44,6 +45,9 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	accountingHandler := handlers.NewAccountingHandler()
 	dashboardHandler := handlers.NewDashboardHandler()
 	reportHandler := handlers.NewReportHandler()
+	regulatoryReportHandler := handlers.NewRegulatoryReportHandler()
+	pharmacyHandler := handlers.NewPharmacyHandler()
+	controlHandler := handlers.NewControlHandler()
 	settingHandler := handlers.NewSettingHandler()
 	documentHandler := handlers.NewDocumentHandler()
 
@@ -59,15 +63,24 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 		// Protected routes
 		protected := api.Group("")
 		protected.Use(middleware.AuthMiddleware(cfg))
+		// Pemisahan data PBF / Apotek: record ber-:id harus milik unit usaha aktif
+		protected.Use(middleware.CompanyGuard(database.DB))
 		{
 			// Auth Profile
 			protected.GET("/auth/me", authHandler.Me)
+			protected.GET("/auth/units", authHandler.GetUnits)
+			protected.POST("/auth/switch", authHandler.SwitchUnit)
 
 			// Dashboard
 			protected.GET("/dashboard/summary", dashboardHandler.GetSummary)
 
 			// Company, Branch, Warehouse
 			protected.GET("/companies", companyHandler.GetCompanies)
+			protected.GET("/companies/all", companyHandler.GetAllCompanies)
+			protected.POST("/companies", companyHandler.CreateCompany)
+			protected.DELETE("/companies/:id", companyHandler.DeleteCompany)
+			protected.POST("/companies/:id/seed-drugs", companyHandler.SeedDrugMaster)
+			protected.DELETE("/branches/:id", companyHandler.DeleteBranch)
 			protected.PUT("/companies/:id", companyHandler.UpdateCompany)
 			protected.POST("/companies/upload", companyHandler.UploadAsset)
 			protected.GET("/branches", companyHandler.GetBranches)
@@ -220,6 +233,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/inventory/item-entries/:id", inventoryHandler.GetItemEntryByID)
 			protected.POST("/inventory/item-entries", inventoryHandler.CreateItemEntry)
 			protected.PUT("/inventory/item-entries/:id", inventoryHandler.UpdateItemEntry)
+			protected.POST("/inventory/item-entries/:id/verify", inventoryHandler.VerifyItemEntry)
 			protected.DELETE("/inventory/item-entries/:id", inventoryHandler.DeleteItemEntry)
 
 			// Item Keluar
@@ -458,7 +472,38 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			// Reports & Exports
 			protected.GET("/reports/sales/excel", reportHandler.ExportSalesReportExcel)
 			protected.GET("/reports/inventory/excel", reportHandler.ExportInventoryReportExcel)
+			// Laporan regulasi: e-Report PBF, e-WAS BPOM, SIPNAP, NPP/OOT, mutasi, per golongan, per cabang
+			protected.GET("/reports/regulatory", regulatoryReportHandler.GetRegulatoryReport)
+			protected.GET("/reports/regulatory/xlsx", regulatoryReportHandler.ExportRegulatoryXLSX)
 			protected.GET("/reports/invoices/:id/pdf", reportHandler.ExportInvoicePDF)
+			protected.GET("/reports/aging", controlHandler.Aging)
+			protected.GET("/reports/consolidated", controlHandler.Consolidated)
+
+			// Apotek: Resep
+			protected.GET("/prescriptions", pharmacyHandler.GetPrescriptions)
+			protected.GET("/prescriptions/doctors", pharmacyHandler.GetDoctors)
+			protected.GET("/prescriptions/:id", pharmacyHandler.GetPrescription)
+			protected.POST("/prescriptions", pharmacyHandler.CreatePrescription)
+
+			// Shift kasir
+			protected.GET("/cashier-shifts", pharmacyHandler.GetShifts)
+			protected.GET("/cashier-shifts/current", pharmacyHandler.GetCurrentShift)
+			protected.POST("/cashier-shifts/open", pharmacyHandler.OpenShift)
+			protected.POST("/cashier-shifts/:id/close", pharmacyHandler.CloseShift)
+
+			// CDOB: log suhu, pemusnahan, recall (telusur batch)
+			protected.GET("/inventory/temperature-logs", pharmacyHandler.GetTemperatureLogs)
+			protected.POST("/inventory/temperature-logs", pharmacyHandler.CreateTemperatureLog)
+			protected.DELETE("/inventory/temperature-logs/:id", pharmacyHandler.DeleteTemperatureLog)
+			protected.GET("/inventory/destructions", pharmacyHandler.GetDestructions)
+			protected.GET("/inventory/destructions/:id", pharmacyHandler.GetDestruction)
+			protected.POST("/inventory/destructions", pharmacyHandler.CreateDestruction)
+			protected.GET("/inventory/batch-trace", controlHandler.BatchTrace)
+
+			// Peringatan, usulan pembelian, status kredit pelanggan
+			protected.GET("/dashboard/alerts", controlHandler.Alerts)
+			protected.GET("/purchases/suggestions", controlHandler.PurchaseSuggestions)
+			protected.GET("/customers/:id/credit-status", controlHandler.GetCustomerCreditStatus)
 
 			// Settings, Numbering, Audit Logs, Integrations & System
 			protected.GET("/settings/numbering", settingHandler.GetNumberingFormats)

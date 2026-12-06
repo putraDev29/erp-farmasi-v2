@@ -83,7 +83,7 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	query := database.DB.Model(&models.Product{}).
 		Where("company_id = ?", companyID).
 		Preload("Category").Preload("SubCategory").Preload("Brand").Preload("BaseUnit").
-		Preload("Supplier").Preload("StockBalances")
+		Preload("Supplier").Preload("StockBalances", "warehouse_id IN (?)", viewWarehouseIDs(c))
 
 	if search != "" {
 		query = query.Where("name ILIKE ? OR code ILIKE ? OR barcode ILIKE ? OR sku ILIKE ?", "%"+search+"%", "%"+search+"%", "%"+search+"%", "%"+search+"%")
@@ -230,7 +230,7 @@ func (h *MasterHandler) GetProductByID(c *gin.Context) {
 	var product models.Product
 	if err := database.DB.
 		Preload("Category").Preload("SubCategory").Preload("Brand").Preload("BaseUnit").
-		Preload("Supplier").Preload("ShareWarehouse").Preload("StockBalances").
+		Preload("Supplier").Preload("ShareWarehouse").Preload("StockBalances", "warehouse_id IN (?)", viewWarehouseIDs(c)).
 		Preload("CogsAccount").Preload("SalesAccount").Preload("ServiceRevenueAccount").
 		Preload("InventoryAccount").Preload("NonInventoryAccount").Preload("WipAccount").
 		Preload("AssemblyLaborAccount").Preload("AssemblyOverheadAccount").

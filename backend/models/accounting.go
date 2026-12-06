@@ -9,7 +9,7 @@ import (
 type Account struct {
 	BaseModel
 	CompanyID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
-	Code          string     `gorm:"size:50;not null;uniqueIndex:idx_comp_acc_code" json:"code"`
+	Code          string     `gorm:"size:50;not null;index" json:"code"`
 	Name          string     `gorm:"size:150;not null" json:"name"`
 	Type          string     `gorm:"size:30;not null;index" json:"type"` // ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE
 	Subtype       string     `gorm:"size:50" json:"subtype"`             // CASH_BANK, RECEIVABLE, INVENTORY, CURRENT_ASSET, FIXED_ASSET, PAYABLE, EQUITY, SALES, COGS, OPERATING_EXPENSE
@@ -27,7 +27,7 @@ type Journal struct {
 	BaseModel
 	CompanyID   uuid.UUID      `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID    uuid.UUID      `gorm:"type:uuid;not null;index" json:"branch_id"`
-	DocNo       string         `gorm:"size:50;uniqueIndex;not null" json:"doc_no"`
+	DocNo       string         `gorm:"size:50;index;not null" json:"doc_no"`
 	Date        time.Time      `gorm:"not null;index" json:"date"`
 	RefType     string         `gorm:"size:50;index" json:"ref_type"` // PURCHASE, SALE, PAYMENT, MANUAL, OPNAME, TRANSFER, DEPRECIATION
 	RefNo       string         `gorm:"size:50;index" json:"ref_no"`
@@ -57,7 +57,7 @@ type FixedAsset struct {
 	BaseModel
 	CompanyID          uuid.UUID   `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID           uuid.UUID   `gorm:"type:uuid;not null;index" json:"branch_id"`
-	AssetCode          string      `gorm:"size:50;uniqueIndex;not null" json:"asset_code"`
+	AssetCode          string      `gorm:"size:50;index;not null" json:"asset_code"`
 	Name               string      `gorm:"size:150;not null" json:"name"`
 	AcquisitionDate    time.Time   `gorm:"not null" json:"acquisition_date"`
 	AcquisitionCost    float64     `gorm:"type:numeric(15,2);not null" json:"acquisition_cost"`
@@ -89,8 +89,8 @@ type AssetDepreciation struct {
 type AccountingPeriod struct {
 	BaseModel
 	CompanyID uuid.UUID `gorm:"type:uuid;not null;index" json:"company_id"`
-	Year      int       `gorm:"not null;uniqueIndex:idx_comp_year_month" json:"year"`
-	Month     int       `gorm:"not null;uniqueIndex:idx_comp_year_month" json:"month"`
+	Year      int       `gorm:"not null;index:idx_period_year_month" json:"year"`
+	Month     int       `gorm:"not null;index:idx_period_year_month" json:"month"`
 	IsClosed  bool      `gorm:"default:false" json:"is_closed"`
 	ClosedAt  *time.Time `json:"closed_at"`
 	ClosedBy  *uuid.UUID `gorm:"type:uuid" json:"closed_by"`
@@ -100,7 +100,7 @@ type CashTransaction struct {
 	BaseModel
 	CompanyID        uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID         uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
-	TrxNo            string     `gorm:"size:50;uniqueIndex;not null" json:"trx_no"`
+	TrxNo            string     `gorm:"size:50;index;not null" json:"trx_no"`
 	Date             time.Time  `gorm:"not null;index" json:"date"`
 	Type             string     `gorm:"size:20;not null;index" json:"type"` // "IN", "OUT", "TRANSFER"
 	AccountID        uuid.UUID  `gorm:"type:uuid;not null;index" json:"account_id"` // Kas/Bank Sumber
@@ -133,7 +133,7 @@ type DepositRecord struct {
 	BaseModel
 	CompanyID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID       uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
-	DocNo          string     `gorm:"size:50;uniqueIndex;not null" json:"doc_no"`
+	DocNo          string     `gorm:"size:50;index;not null" json:"doc_no"`
 	Date           time.Time  `gorm:"not null;index" json:"date"`
 	PartyType      string     `gorm:"size:20;not null;index" json:"party_type"` // "SUPPLIER", "CUSTOMER", "BALANCE"
 	DepositType    string     `gorm:"size:50" json:"deposit_type"` // DPIN, DOUT
@@ -159,7 +159,7 @@ type DepositRecord struct {
 type AssetGroup struct {
 	BaseModel
 	CompanyID      uuid.UUID `gorm:"type:uuid;not null;index" json:"company_id"`
-	Code           string    `gorm:"size:50;uniqueIndex;not null" json:"code"`
+	Code           string    `gorm:"size:50;index;not null" json:"code"`
 	Name           string    `gorm:"size:150;not null" json:"name"`
 	UsefulLifeYear int       `gorm:"not null;default:4" json:"useful_life_year"`
 	DeprecRate     float64   `gorm:"type:numeric(5,2);default:25" json:"deprec_rate"` // Persentase tarif
@@ -176,7 +176,7 @@ type AssetGroup struct {
 type AccountSetting struct {
 	BaseModel
 	CompanyID   uuid.UUID `gorm:"type:uuid;not null;index" json:"company_id"`
-	Key         string    `gorm:"size:100;uniqueIndex;not null" json:"key"` // e.g. "sales_income_acc", "cogs_acc", "inventory_acc", "cash_default_acc"
+	Key         string    `gorm:"size:100;index;not null" json:"key"` // e.g. "sales_income_acc", "cogs_acc", "inventory_acc", "cash_default_acc"
 	AccountID   uuid.UUID `gorm:"type:uuid;not null" json:"account_id"`
 	Description string    `gorm:"size:255" json:"description"`
 

@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/lib/auth-store";
 import { useGoBack } from "@/lib/navigation";
+import { UnitSwitcher } from "./UnitSwitcher";
+import AlertBell from "./AlertBell";
 
 export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSidebar }) => {
   const pathname = usePathname();
@@ -109,6 +111,36 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   } else if (pathname.includes("/master/warehouses") || pathname === "/listdept") {
     pageTitle = "Daftar Gudang / Departemen";
     pageCategory = "Master Data Depo";
+  } else if (pathname.includes("/pharmacy/prescriptions")) {
+    pageTitle = "Resep Dokter";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/shifts")) {
+    pageTitle = "Shift Kasir & Setoran";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/purchasing/suggestions")) {
+    pageTitle = "Usulan Pembelian";
+    pageCategory = "Pembelian";
+  } else if (pathname.includes("/inventory/destructions")) {
+    pageTitle = "Pemusnahan & Berita Acara";
+    pageCategory = "Persediaan";
+  } else if (pathname.includes("/inventory/batch-trace")) {
+    pageTitle = "Penelusuran Batch / Recall";
+    pageCategory = "Persediaan";
+  } else if (pathname.includes("/inventory/temperature")) {
+    pageTitle = "Log Suhu Gudang";
+    pageCategory = "Persediaan";
+  } else if (pathname.includes("/reports/aging")) {
+    pageTitle = "Umur Piutang / Hutang";
+    pageCategory = "Laporan";
+  } else if (pathname.includes("/reports/consolidated")) {
+    pageTitle = "Konsolidasi Owner";
+    pageCategory = "Laporan";
+  } else if (pathname.includes("/reports/regulatory")) {
+    pageTitle = "Laporan Regulasi (e-Report / e-WAS / SIPNAP)";
+    pageCategory = "Laporan";
+  } else if (pathname.includes("/settings/business-units")) {
+    pageTitle = "Unit Usaha & Cabang";
+    pageCategory = "Pengaturan";
   } else if (pathname.includes("/pos")) {
     pageTitle = "Kasir POS & Resep";
     pageCategory = "Transaksi Kasir";
@@ -240,20 +272,11 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
 
       {/* Right Controls: Branch Badge, Bell, User Profile */}
       <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
-        {/* Branch / Depo Badge with Live Dot */}
-        <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200/80 text-xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span className="font-semibold text-slate-700">APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200/60 uppercase">
-            Aktif
-          </span>
-        </div>
+        {/* Unit usaha (PBF / Apotek) & cabang aktif */}
+        <UnitSwitcher />
 
         {/* Notification Bell */}
-        <div className="relative cursor-pointer p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition">
-          <Bell className="w-4 h-4" />
-          <span className="absolute top-1 right-1 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-white"></span>
-        </div>
+        <AlertBell />
 
         {/* User Profile Pill & Dropdown */}
         <div className="relative">

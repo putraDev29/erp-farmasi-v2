@@ -51,7 +51,7 @@ func NewPurchaseHandler() *PurchaseHandler {
 func (h *PurchaseHandler) GetPurchaseOrders(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("purchase_orders.company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "purchase_orders.branch_id")).Where("purchase_orders.company_id = ?", companyID)
 
 	// Filter Kata Kunci (search order_no, supplier name, notes, including multi-supplier on items)
 	if search := c.Query("search"); search != "" {
@@ -269,6 +269,18 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data PO tidak lengkap", err.Error())
 		return
+	}
+
+	// Surat Pesanan khusus: obat NPP / OOT wajib SP sesuai golongan, satu golongan per SP
+	{
+		pids := make([]uuid.UUID, 0, len(req.Items))
+		for _, it := range req.Items {
+			pids = append(pids, it.ProductID)
+		}
+		if msg := checkSpecialSP(database.DB, pids, req.SPType); msg != "" {
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
 	}
 
 	tx := database.DB.Begin()
@@ -813,7 +825,7 @@ func (h *PurchaseHandler) DeletePurchaseOrder(c *gin.Context) {
 func (h *PurchaseHandler) GetPurchases(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("purchases.company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "purchases.branch_id")).Where("purchases.company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN suppliers ON suppliers.id = purchases.supplier_id").
@@ -1290,6 +1302,7 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 					WarehouseID:  purchase.WarehouseID,
 					ProductID:    oldIt.ProductID,
 					DocType:      "PURCHASE_CANCEL",
+					ReverseAtCost: true,
 					DocNo:        purchase.InvoiceNo,
 					MovementType: "OUT",
 					Qty:          oldIt.Qty,
@@ -1552,6 +1565,7 @@ func (h *PurchaseHandler) DeletePurchase(c *gin.Context) {
 				WarehouseID:  purchase.WarehouseID,
 				ProductID:    it.ProductID,
 				DocType:      "PURCHASE_CANCEL",
+				ReverseAtCost: true,
 				DocNo:        purchase.InvoiceNo,
 				MovementType: "OUT",
 				Qty:          it.Qty,
@@ -1638,6 +1652,13 @@ func (h *PurchaseHandler) VerifyPurchase(c *gin.Context) {
 	}
 
 	tx := database.DB.Begin()
+	// Kunci baris faktur: cegah verifikasi ganda (klik dobel) yang menggandakan stok & jurnal
+	var lockedPurchase models.Purchase
+	if err := tx.Raw("SELECT id, is_verified, verification_status FROM purchases WHERE id = ? FOR UPDATE", purchase.ID).Scan(&lockedPurchase).Error; err != nil || lockedPurchase.IsVerified || lockedPurchase.VerificationStatus == "APPROVED" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Faktur pembelian sudah diverifikasi sebelumnya", nil)
+		return
+	}
 
 	now := time.Now()
 	purchase.IsVerified = true
@@ -2405,6 +2426,13 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 	}
 
 	tx := database.DB.Begin()
+	// Kunci baris faktur: cegah verifikasi ganda (klik dobel) yang menggandakan stok & jurnal
+	var lockedPurchase models.Purchase
+	if err := tx.Raw("SELECT id, is_verified, verification_status FROM purchases WHERE id = ? FOR UPDATE", purchase.ID).Scan(&lockedPurchase).Error; err != nil || lockedPurchase.IsVerified || lockedPurchase.VerificationStatus == "APPROVED" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Faktur pembelian sudah disetujui sebelumnya", nil)
+		return
+	}
 
 	// Reload fresh purchase items in transaction
 	purchase.Items = nil
@@ -3372,7 +3400,7 @@ func updatePOReceivedStatus(tx *gorm.DB, poID uuid.UUID) error {
 func (h *PurchaseHandler) GetPurchaseReturns(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("purchase_returns.company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "purchase_returns.branch_id")).Where("purchase_returns.company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN suppliers ON suppliers.id = purchase_returns.supplier_id").
@@ -3926,6 +3954,7 @@ func (h *PurchaseHandler) AdminApprovePurchaseReturn(c *gin.Context) {
 				WarehouseID:  ret.WarehouseID,
 				ProductID:    it.ProductID,
 				DocType:      "PURCHASE_RETURN",
+				ReverseAtCost: true,
 				DocNo:        ret.ReturnNo,
 				MovementType: "OUT",
 				Qty:          it.Qty,
@@ -3978,13 +4007,8 @@ func (h *PurchaseHandler) AdminApprovePurchaseReturn(c *gin.Context) {
 				Credit:      0,
 				Description: fmt.Sprintf("Klaim / Piutang Retur Supplier %s", ret.ReturnNo),
 			},
-			{
-				AccountCode: inventoryAcc,
-				Debit:       0,
-				Credit:      netInventory,
-				Description: fmt.Sprintf("Pengurangan Persediaan Barang Retur %s", ret.ReturnNo),
-			},
 		}
+		journalEntries = append(journalEntries, purchaseReturnInventoryEntries(tx, companyID, inventoryAcc, ret.Items, false, netInventory, ret.ReturnNo)...)
 		if taxCredit > 0 {
 			taxAcc := services.ResolveSettingAccountCode(tx, companyID, "purch_tax", "1-1410", "PPN MASUKAN", "ASSET", "TAX", "DEBIT")
 			journalEntries = append(journalEntries, services.JournalEntryParam{
@@ -4131,6 +4155,7 @@ func (h *PurchaseHandler) ShipPurchaseReturn(c *gin.Context) {
 			WarehouseID:  ret.WarehouseID,
 			ProductID:    it.ProductID,
 			DocType:      "PURCHASE_RETURN",
+			ReverseAtCost: true,
 			DocNo:        ret.ReturnNo,
 			MovementType: "OUT",
 			Qty:          it.Qty,
@@ -4517,12 +4542,7 @@ func (h *PurchaseHandler) FinalizePurchaseReturn(c *gin.Context) {
 			netInventory = math.Round(acceptedTotal*100) / 100
 		}
 
-		journalEntries = append(journalEntries, services.JournalEntryParam{
-			AccountCode: inventoryAcc, // Persediaan Obat & Barang Dagang
-			Debit:       0,
-			Credit:      netInventory,
-			Description: fmt.Sprintf("Pengurangan Persediaan Barang Retur %s", ret.ReturnNo),
-		})
+		journalEntries = append(journalEntries, purchaseReturnInventoryEntries(tx, companyID, inventoryAcc, ret.Items, true, netInventory, ret.ReturnNo)...)
 
 		if taxCredit > 0 {
 			taxAcc := services.ResolveSettingAccountCode(tx, companyID, "purch_tax", "1-1410", "PPN MASUKAN", "ASSET", "TAX", "DEBIT")
@@ -5055,7 +5075,7 @@ func (h *PurchaseHandler) GetReturnablePurchaseItems(c *gin.Context) {
 	search := strings.TrimSpace(c.Query("search"))
 
 	// Hanya faktur yang barangnya sudah diterima gudang & stoknya sudah masuk (terverifikasi)
-	query := database.DB.Where("purchases.company_id = ? AND purchases.status != 'CANCELLED' AND purchases.is_verified = true", companyID)
+	query := database.DB.Scopes(branchScope(c, "purchases.branch_id")).Where("purchases.company_id = ? AND purchases.status != 'CANCELLED' AND purchases.is_verified = true", companyID)
 	if purchaseID != "" {
 		query = query.Where("purchases.id = ?", purchaseID)
 	}
@@ -5353,7 +5373,7 @@ func (h *PurchaseHandler) GetPriceHistory(c *gin.Context) {
 func (h *PurchaseHandler) GetSupplierPayments(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("supplier_payments.company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "supplier_payments.branch_id")).Where("supplier_payments.company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN suppliers ON suppliers.id = supplier_payments.supplier_id").
@@ -6319,7 +6339,7 @@ func (h *PurchaseHandler) GetPurchasePaymentHistory(c *gin.Context) {
 func (h *PurchaseHandler) GetBGChecks(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("company_id = ?", companyID).
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
 		Where("payment_method = ? OR check_no != ''", "CEK_BG")
 
 	if supplierID := c.Query("supplier_id"); supplierID != "" && supplierID != "all" {
@@ -6842,4 +6862,46 @@ func rejectDuplicatePBFInvoiceNo(c *gin.Context, companyID, purchaseID uuid.UUID
 		return true
 	}
 	return false
+}
+
+// purchaseReturnInventoryEntries: persediaan dikredit senilai stok yang benar-benar keluar
+// (qty x harga beli kotor, sama seperti saat pembelian didebit), lalu selisihnya dengan nilai
+// bersih retur dibalik ke akun Potongan Pembelian. Dengan begitu akun Persediaan selalu sama
+// dengan nilai kartu stok.
+func purchaseReturnInventoryEntries(tx *gorm.DB, companyID uuid.UUID, inventoryAcc string, items []models.PurchaseReturnItem, acceptedOnly bool, netInventory float64, returnNo string) []services.JournalEntryParam {
+	var gross float64
+	for _, it := range items {
+		qty := it.Qty
+		if acceptedOnly {
+			if it.AcceptedQty > 0 {
+				qty = it.AcceptedQty
+			} else {
+				qty = it.Qty - it.RejectedQty
+			}
+		}
+		if qty > 0 {
+			gross += qty * it.UnitPrice
+		}
+	}
+	gross = math.Round(gross*100) / 100
+	if gross <= 0 {
+		gross = netInventory
+	}
+	entries := []services.JournalEntryParam{{
+		AccountCode: inventoryAcc,
+		Credit:      gross,
+		Description: fmt.Sprintf("Pengurangan Persediaan Barang Retur %s", returnNo),
+	}}
+	diff := math.Round((gross-netInventory)*100) / 100
+	if math.Abs(diff) >= 0.01 {
+		discAcc := services.ResolveSettingAccountCodeWithFallback(tx, companyID, "purch_price_discount", "purch_discount", "5-1100", "POTONGAN PEMBELIAN", "EXPENSE", "COGS", "CREDIT")
+		e := services.JournalEntryParam{AccountCode: discAcc, Description: fmt.Sprintf("Pembalikan Potongan Pembelian Retur %s", returnNo)}
+		if diff > 0 {
+			e.Debit = diff
+		} else {
+			e.Credit = -diff
+		}
+		entries = append(entries, e)
+	}
+	return entries
 }

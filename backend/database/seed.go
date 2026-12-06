@@ -1,6 +1,7 @@
 package database
 
 import (
+	"os"
 	"fmt"
 	"log"
 	"strings"
@@ -759,11 +760,12 @@ func SeedInitialData(db *gorm.DB) error {
 	// 26. Sync existing purchases & supplier payments to CashTransactions (Kas Keluar)
 	SyncExistingPurchasesToCashTransactions(db)
 
-	// 27. Seed Batch Number & Tanggal Kadaluarsa (ED) Farmasi
-	SeedDrugExpiryDates(db)
-
-	// 28. Seed Sample Sales if empty
-	SeedSampleSales(db)
+	// 27-28. Data contoh (batch/ED fiktif & penjualan contoh) hanya untuk demo. Tanpa flag ini
+	// batch fiktif tanpa kartu stok ikut terpakai FEFO dan ED produk ditimpa setiap server start.
+	if os.Getenv("SEED_DEMO_TRANSACTIONS") == "true" {
+		SeedDrugExpiryDates(db)
+		SeedSampleSales(db)
+	}
 
 	// 29. Seed Comprehensive Activity Logs for all categories
 	SeedActivityLogs(db, company.ID, adminUser.ID)
@@ -838,7 +840,7 @@ func SeedDrugExpiryDates(db *gorm.DB) {
 				if count == 0 {
 					db.Create(&models.ProductBatch{
 						CompanyID:   prod.CompanyID,
-						BranchID:    bal.WarehouseID, // default branch fallback
+						BranchID:    seedWarehouseBranch(db, bal.WarehouseID),
 						WarehouseID: bal.WarehouseID,
 						ProductID:   prod.ID,
 						BatchNumber: s.BatchNumber,
@@ -1360,4 +1362,10 @@ func EnsureDiscountAccounts(db *gorm.DB) {
 			upsertSetting("purch_other_cost", accBiayaAngkut.ID, "Akun Biaya Angkut Pembelian (Biaya Angkut Pembelian)")
 		}
 	}
+}
+// seedWarehouseBranch: cabang pemilik gudang.
+func seedWarehouseBranch(db *gorm.DB, warehouseID uuid.UUID) uuid.UUID {
+	var w models.Warehouse
+	db.Select("id", "branch_id").First(&w, "id = ?", warehouseID)
+	return w.BranchID
 }

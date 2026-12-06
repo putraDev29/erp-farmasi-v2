@@ -27,7 +27,7 @@ func (h *ReportHandler) ExportSalesReportExcel(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
 	var sales []models.Sale
-	database.DB.Where("company_id = ?", companyID).
+	database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
 		Preload("Customer").Preload("User").
 		Order("date DESC").Find(&sales)
 
@@ -75,7 +75,8 @@ func (h *ReportHandler) ExportSalesReportExcel(c *gin.Context) {
 // ExportInventoryReportExcel exports stock balance report to Excel
 func (h *ReportHandler) ExportInventoryReportExcel(c *gin.Context) {
 	var balances []models.StockBalance
-	database.DB.Preload("Product.BaseUnit").Preload("Product.Category").Preload("Warehouse").Find(&balances)
+	database.DB.Scopes(warehouseScope(c, "warehouse_id")).
+		Preload("Product.BaseUnit").Preload("Product.Category").Preload("Warehouse").Find(&balances)
 
 	f := excelize.NewFile()
 	sheet := "Laporan Persediaan"

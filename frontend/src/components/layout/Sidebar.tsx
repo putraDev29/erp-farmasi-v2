@@ -35,6 +35,8 @@ interface NestedSubItem {
 interface SubMenuItem {
   title: string;
   href: string;
+  /** hanya tampil pada jenis unit tertentu */
+  only?: "PBF" | "APOTEK";
   children?: NestedSubItem[];
 }
 
@@ -109,6 +111,7 @@ const menuItems: MenuItem[] = [
       { title: "Pesanan Pembelian", href: "/purchasing/orders" },
       { title: "Pembelian", href: "/purchasing/invoices" },
       { title: "Retur Pembelian", href: "/purchasing/returns" },
+      { title: "Usulan Pembelian", href: "/purchasing/suggestions" },
       { title: "History Harga Beli", href: "/purchasing/price-history" },
       {
         title: "Bayar Hutang",
@@ -136,7 +139,9 @@ const menuItems: MenuItem[] = [
         ],
       },
       { title: "Penjualan", href: "/sales/invoices" },
+      { title: "Resep Dokter", href: "/pharmacy/prescriptions", only: "APOTEK" },
       { title: "Kasir", href: "/sales/cashier" },
+      { title: "Shift Kasir & Setoran", href: "/sales/shifts" },
       { title: "Retur Penjualan", href: "/sales/returns" },
       {
         title: "Point",
@@ -198,6 +203,9 @@ const menuItems: MenuItem[] = [
       { title: "Stock Opname", href: "/inventory/opname" },
       { title: "Stock Minimum", href: "/inventory/minimum-stock" },
       { title: "Obat Kadaluarsa (ED)", href: "/inventory/expired" },
+      { title: "Pemusnahan & Berita Acara", href: "/inventory/destructions" },
+      { title: "Penelusuran Batch / Recall", href: "/inventory/batch-trace" },
+      { title: "Log Suhu Gudang (CDOB)", href: "/inventory/temperature" },
       { title: "Proses Perbaikan Saldo", href: "/inventory/fix-balance" },
       { title: "Koreksi Nilai Persediaan", href: "/inventory/cost-correction" },
       { title: "Riwayat Serial", href: "/inventory/serial-history" },
@@ -257,6 +265,9 @@ const menuItems: MenuItem[] = [
       { title: "Menu Laporan", href: "/reports" },
       { title: "Laporan Penjualan (Excel)", href: "/reports/sales" },
       { title: "Laporan Persediaan (Excel)", href: "/reports/inventory" },
+      { title: "Laporan Regulasi (e-Report / e-WAS / SIPNAP)", href: "/reports/regulatory" },
+      { title: "Umur Piutang / Hutang", href: "/reports/aging" },
+      { title: "Konsolidasi Owner (PBF + Apotek)", href: "/reports/consolidated" },
     ],
   },
   {
@@ -275,6 +286,7 @@ const menuItems: MenuItem[] = [
       { title: "Pengaturan Tema", href: "/settings/theme" },
       { title: "Pengaturan Umum", href: "/settings/general" },
       { title: "Pengaturan Perusahaan", href: "/settings/company" },
+      { title: "Unit Usaha & Cabang", href: "/settings/business-units" },
       { title: "Integrasi PPOB", href: "/settings/ppob" },
       { title: "Integrasi Marketplace", href: "/settings/marketplace" },
       { title: "Integrasi Payment Gateway", href: "/settings/payment-gateway" },
@@ -582,7 +594,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
               {/* Sub Menu Drawer */}
               {isGroupOpen && item.subItems && (
                 <div className="pl-2.5 pr-0.5 py-0.5 space-y-0.5 border-l-2 ml-2.5 border-slate-100">
-                  {item.subItems.map((sub) => {
+                  {item.subItems.filter((sub) => !sub.only || sub.only === (user?.company?.business_type === "APOTEK" ? "APOTEK" : "PBF")).map((sub) => {
                     const hasChildren = sub.children && sub.children.length > 0;
                     const isNestedOpen = openNested[sub.title];
                     const isSubActive =

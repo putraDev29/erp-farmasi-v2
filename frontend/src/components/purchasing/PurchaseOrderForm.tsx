@@ -165,6 +165,24 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
 
   // Items table
   const [items, setItems] = useState<POItemRow[]>([]);
+
+  // Isi otomatis dari halaman Usulan Pembelian
+  useEffect(() => {
+    if (isEdit || typeof window === "undefined") return;
+    const raw = sessionStorage.getItem("po_suggestion");
+    if (!raw) return;
+    sessionStorage.removeItem("po_suggestion");
+    try {
+      const list = JSON.parse(raw) as any[];
+      setItems(list.map((r) => ({
+        product_id: r.product_id, code: r.code, name: r.name, brand_name: "", qty: Number(r.qty) || 1, received_qty: 0,
+        unit_id: r.unit_id || "", unit_name: r.unit_name || "", unit_price: Number(r.unit_price) || 0, discount_percent: 0,
+        line_total: (Number(r.qty) || 1) * (Number(r.unit_price) || 0), supplier_id: r.supplier_id || undefined,
+        supplier_name: r.supplier_name || undefined, stock: Number(r.stock) || 0,
+      })));
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Urutan tampilan item terpilih (klik kolom Kode / Nama)
   const { order: itemOrder, sort: itemSort, toggle: toggleItemSort } = useItemSortOrder(items);
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);

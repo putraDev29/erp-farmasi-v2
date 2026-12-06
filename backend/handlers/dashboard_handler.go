@@ -24,21 +24,21 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 	// 1. Sales metrics
 	var salesCount int64
 	var totalSalesAmount float64
-	database.DB.Model(&models.Sale{}).Where("company_id = ? AND status = 'POSTED'", companyID).Count(&salesCount)
-	database.DB.Model(&models.Sale{}).Where("company_id = ? AND status = 'POSTED'", companyID).Select("COALESCE(SUM(total_amount), 0)").Scan(&totalSalesAmount)
+	database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).Where("company_id = ? AND status = 'POSTED'", companyID).Count(&salesCount)
+	database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).Where("company_id = ? AND status = 'POSTED'", companyID).Select("COALESCE(SUM(total_amount), 0)").Scan(&totalSalesAmount)
 
 	// 2. Purchases metrics
 	var purchasesCount int64
 	var totalPurchasesAmount float64
-	database.DB.Model(&models.Purchase{}).Where("company_id = ? AND status = 'POSTED'", companyID).Count(&purchasesCount)
-	database.DB.Model(&models.Purchase{}).Where("company_id = ? AND status = 'POSTED'", companyID).Select("COALESCE(SUM(total_amount), 0)").Scan(&totalPurchasesAmount)
+	database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).Where("company_id = ? AND status = 'POSTED'", companyID).Count(&purchasesCount)
+	database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).Where("company_id = ? AND status = 'POSTED'", companyID).Select("COALESCE(SUM(total_amount), 0)").Scan(&totalPurchasesAmount)
 
 	// 3. Receivables & Payables
 	var totalReceivables float64
-	database.DB.Model(&models.Sale{}).Where("company_id = ? AND status NOT IN ('CANCELLED', 'DRAFT')", companyID).Select("COALESCE(SUM(remaining_amount), 0)").Scan(&totalReceivables)
+	database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).Where("company_id = ? AND status NOT IN ('CANCELLED', 'DRAFT')", companyID).Select("COALESCE(SUM(remaining_amount), 0)").Scan(&totalReceivables)
 
 	var totalPayables float64
-	database.DB.Model(&models.Purchase{}).Where("company_id = ? AND status NOT IN ('CANCELLED', 'DRAFT')", companyID).Select("COALESCE(SUM(remaining_amount), 0)").Scan(&totalPayables)
+	database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).Where("company_id = ? AND status NOT IN ('CANCELLED', 'DRAFT')", companyID).Select("COALESCE(SUM(remaining_amount), 0)").Scan(&totalPayables)
 
 	// 4. Cash & Bank balance from COA
 	var cashBankBalance float64
@@ -46,19 +46,19 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 
 	// 5. Inventory Valuation
 	var inventoryValuation float64
-	database.DB.Model(&models.StockBalance{}).
+	database.DB.Model(&models.StockBalance{}).Scopes(warehouseScope(c, "stock_balances.warehouse_id")).
 		Select("COALESCE(SUM(qty * avg_cost), 0)").Scan(&inventoryValuation)
 
 	// 6. Low stock products count
 	var lowStockCount int64
-	database.DB.Model(&models.StockBalance{}).
+	database.DB.Model(&models.StockBalance{}).Scopes(warehouseScope(c, "stock_balances.warehouse_id")).
 		Joins("JOIN products ON products.id = stock_balances.product_id").
 		Where("stock_balances.available_qty <= products.min_stock").
 		Count(&lowStockCount)
 
 	// 7. Recent Transactions (latest 5 sales)
 	var recentSales []models.Sale
-	database.DB.Where("company_id = ?", companyID).
+	database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
 		Preload("Customer").Order("created_at DESC").Limit(5).Find(&recentSales)
 
 	// 8. Monthly Sales & Purchase chart data (last 6 months)
@@ -77,11 +77,11 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 		endOfMonth := startOfMonth.AddDate(0, 1, 0).Add(-time.Nanosecond)
 
 		var mSales, mPurchases float64
-		database.DB.Model(&models.Sale{}).
+		database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).
 			Where("company_id = ? AND status = 'POSTED' AND date >= ? AND date <= ?", companyID, startOfMonth, endOfMonth).
 			Select("COALESCE(SUM(total_amount), 0)").Scan(&mSales)
 
-		database.DB.Model(&models.Purchase{}).
+		database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).
 			Where("company_id = ? AND status = 'POSTED' AND date >= ? AND date <= ?", companyID, startOfMonth, endOfMonth).
 			Select("COALESCE(SUM(total_amount), 0)").Scan(&mPurchases)
 
@@ -102,6 +102,9 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 	database.DB.Table("sale_items").
 		Select("products.name as name, SUM(sale_items.qty) as total_qty, SUM(sale_items.total_amount) as total_sales").
 		Joins("JOIN products ON products.id = sale_items.product_id").
+		Joins("JOIN sales ON sales.id = sale_items.sale_id").
+		Where("sales.company_id = ? AND sales.status NOT IN ('CANCELLED','DRAFT')", companyID).
+		Scopes(branchScope(c, "sales.branch_id")).
 		Group("products.name").
 		Order("total_qty DESC").
 		Limit(5).
@@ -132,7 +135,7 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 	database.DB.Model(&models.Product{}).
 		Where("company_id = ? AND expired_date IS NOT NULL AND expired_date <= ?", companyID, oneWeekFromNow).
 		Preload("BaseUnit").
-		Preload("StockBalances").
+		Preload("StockBalances", "warehouse_id IN (?)", viewWarehouseIDs(c)).
 		Order("expired_date ASC").
 		Find(&rawExpiringProds)
 
@@ -206,7 +209,7 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 
 	// 12. Ambil dari Faktur Pembelian (Purchase Invoices) yang sedang menunggu penerimaan / verifikasi fisik gudang (Alur Resmi)
 	var inProgressPurchases []models.Purchase
-	database.DB.Model(&models.Purchase{}).
+	database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).
 		Where("company_id = ? AND status != 'CANCELLED' AND verification_status IN ('MENUNGGU_PENERIMAAN', 'DIPERIKSA_GUDANG', 'VERIFIKASI_GUDANG')", companyID).
 		Preload("Supplier").
 		Preload("Warehouse").
@@ -295,7 +298,7 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 	}
 
 	var rawDueSales []models.Sale
-	database.DB.Model(&models.Sale{}).
+	database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).
 		Where("company_id = ? AND status NOT IN ('CANCELLED', 'DRAFT') AND remaining_amount > 0 AND due_date <= ?", companyID, oneWeekFromNow).
 		Preload("Customer").
 		Order("due_date ASC").
@@ -356,7 +359,7 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 	}
 
 	var rawDuePurchases []models.Purchase
-	database.DB.Model(&models.Purchase{}).
+	database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).
 		Where("company_id = ? AND status NOT IN ('CANCELLED', 'DRAFT') AND remaining_amount > 0 AND due_date <= ?", companyID, oneWeekFromNow).
 		Preload("Supplier").
 		Order("due_date ASC").
@@ -441,8 +444,8 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 			"overdue_count": duePayablesOverdueCount,
 			"items":         duePayablesItems,
 		},
-		"recent_sales":            recentSales,
-		"chart_data":              chartData,
-		"top_products":            topProducts,
+		"recent_sales": recentSales,
+		"chart_data":   chartData,
+		"top_products": topProducts,
 	})
 }

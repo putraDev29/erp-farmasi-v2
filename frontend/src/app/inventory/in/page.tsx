@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ArrowUpDown,
   ChevronLeft as BackIcon,
+  ShieldCheck,
 } from "lucide-react";
 import { api, formatDate } from "@/lib/api";
 import { sortTableData } from "@/components/common/TableSortSelect";
@@ -33,6 +34,36 @@ export default function ItemInListPage() {
   const [page, setPage] = usePersistedState("inventory/in:page", 1);
   const pageSize = 15;
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  // Verifikasi Admin: isi No. Batch & ED, stok & jurnal dibukukan saat diverifikasi
+  const [verifyEntry, setVerifyEntry] = useState<any | null>(null);
+  const [verifyRows, setVerifyRows] = useState<{ id: string; name: string; qty: number; unit: string; batch_number: string; expired_date: string }[]>([]);
+  const openVerify = async (id: string) => {
+    try {
+      const res = await api.get(`/inventory/item-entries/${id}`);
+      const e = res.data?.data;
+      if (e?.status && e.status !== "MENUNGGU_VERIFIKASI") { alert("Barang masuk ini sudah diverifikasi."); return; }
+      setVerifyEntry(e);
+      setVerifyRows((e?.items || []).map((it: any) => ({
+        id: it.id, name: it.product_name || it.product?.name || "-", qty: Number(it.qty || 0), unit: it.unit_name || "",
+        batch_number: it.batch_number || "", expired_date: it.expired_date ? String(it.expired_date).slice(0, 10) : "",
+      })));
+    } catch (err: any) { alert(err.response?.data?.message || "Gagal memuat barang masuk"); }
+  };
+  const verifyMutation = useMutation({
+    mutationFn: async () => {
+      const missing = verifyRows.find((r) => !r.batch_number.trim() || !r.expired_date);
+      if (missing) throw new Error(`No. Batch dan ED wajib diisi untuk ${missing.name}`);
+      return await api.post(`/inventory/item-entries/${verifyEntry.id}/verify`, {
+        items: verifyRows.map((r) => ({ id: r.id, batch_number: r.batch_number.trim(), expired_date: r.expired_date })),
+      });
+    },
+    onSuccess: (res: any) => {
+      queryClient.invalidateQueries({ queryKey: ["item-entries"] });
+      setVerifyEntry(null);
+      alert(res?.data?.message || "Barang masuk terverifikasi");
+    },
+    onError: (err: any) => alert(err.response?.data?.message || err.message || "Gagal memverifikasi"),
+  });
 
   const { data: entries = [], isLoading } = useQuery({
     queryKey: [
@@ -76,6 +107,8 @@ export default function ItemInListPage() {
     },
   });
 
+  const selectedEntry = entries.find((e: any) => e.id === selectedId);
+  const selectedPending = selectedEntry?.status === "MENUNGGU_VERIFIKASI";
   const sortedEntries = sortTableData(entries, sortOption, {
     getCode: (e: any) => e.entry_no,
     getName: (e: any) => e.warehouse?.name || e.notes,
@@ -138,8 +171,20 @@ export default function ItemInListPage() {
 
       <button
         type="button"
+        onClick={() => selectedId && openVerify(selectedId)}
+        disabled={!selectedId || !selectedPending}
+        title="Verifikasi Admin: isi No. Batch & ED, stok bertambah setelah diverifikasi"
+        className="h-6 px-2.5 bg-[#0ea5e9] hover:bg-sky-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
+      >
+        <ShieldCheck className="w-3 h-3 stroke-[2.5]" />
+        <span>Verifikasi</span>
+      </button>
+
+      <button
+        type="button"
         onClick={() => setDeleteConfirmOpen(true)}
-        disabled={!selectedId}
+        disabled={!selectedId || !selectedPending}
+        title={selectedId && !selectedPending ? "Barang masuk yang sudah diverifikasi tidak dapat dihapus" : undefined}
         className="h-6 px-2.5 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
       >
         <Trash2 className="w-3 h-3 stroke-[2.5]" />
@@ -252,6 +297,7 @@ export default function ItemInListPage() {
             <tr className="bg-slate-50 border-b border-slate-300 text-slate-700 font-semibold">
               <th className="py-1 px-2.5 border-r border-slate-200">No Transaksi</th>
               <th className="py-1 px-2.5 border-r border-slate-200">Tanggal</th>
+              <th className="py-1 px-2.5 border-r border-slate-200 text-center">Status</th>
               <th className="py-1 px-2.5 border-r border-slate-200">Dept/Gudang</th>
               <th className="py-1 px-2.5 border-r border-slate-200">Keterangan</th>
               <th className="py-1 px-2.5 border-r border-slate-200">User Buat</th>
@@ -262,13 +308,13 @@ export default function ItemInListPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={7} className="py-12 text-center text-slate-400">
+                <td colSpan={8} className="py-12 text-center text-slate-400">
                   Memuat data...
                 </td>
               </tr>
             ) : paginated.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-24 text-center text-slate-400">
+                <td colSpan={8} className="py-24 text-center text-slate-400">
                   No data
                 </td>
               </tr>
@@ -288,6 +334,13 @@ export default function ItemInListPage() {
                     </td>
                     <td className="py-1 px-2.5 border-r border-slate-200 text-slate-600">
                       {formatDate(entry.date)}
+                    </td>
+                    <td className="py-1 px-2.5 border-r border-slate-200 text-center">
+                      {entry.status === "MENUNGGU_VERIFIKASI" ? (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-[10px]">Menunggu Verifikasi</span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold text-[10px]">Terverifikasi</span>
+                      )}
                     </td>
                     <td className="py-1 px-2.5 border-r border-slate-200 text-slate-600">
                       {entry.warehouse?.name || "UTAMA - APOTEK BERKAT"}
@@ -314,6 +367,49 @@ export default function ItemInListPage() {
 
       {/* 5. BOTTOM TOOLBAR */}
       <div className="shrink-0 pt-0.5">{renderToolbar()}</div>
+
+      {/* VERIFY MODAL */}
+      {verifyEntry && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl border border-slate-200 p-4 text-xs space-y-3 max-h-[90vh] overflow-y-auto">
+            <h3 className="font-bold text-slate-800 text-sm">Verifikasi Barang Masuk {verifyEntry.doc_no}</h3>
+            <p className="text-slate-600">Isi No. Batch dan Tanggal Kedaluwarsa (ED) setiap obat. Setelah diverifikasi, stok bertambah per batch dan jurnal persediaan dibukukan.</p>
+            <table className="w-full border-collapse text-[11px]">
+              <thead>
+                <tr className="bg-slate-50 text-slate-700">
+                  <th className="py-1 px-2 border border-slate-200 text-left">Obat</th>
+                  <th className="py-1 px-2 border border-slate-200 text-right">Qty</th>
+                  <th className="py-1 px-2 border border-slate-200 text-left">No. Batch</th>
+                  <th className="py-1 px-2 border border-slate-200 text-left">ED</th>
+                </tr>
+              </thead>
+              <tbody>
+                {verifyRows.map((r, i) => (
+                  <tr key={r.id}>
+                    <td className="py-1 px-2 border border-slate-200">{r.name}</td>
+                    <td className="py-1 px-2 border border-slate-200 text-right">{r.qty} {r.unit}</td>
+                    <td className="py-1 px-2 border border-slate-200">
+                      <input className="w-full h-6 px-1.5 border border-slate-300 rounded" value={r.batch_number}
+                        onChange={(e) => setVerifyRows((rows) => rows.map((x, j) => (j === i ? { ...x, batch_number: e.target.value } : x)))} />
+                    </td>
+                    <td className="py-1 px-2 border border-slate-200">
+                      <input type="date" className="w-full h-6 px-1.5 border border-slate-300 rounded" value={r.expired_date}
+                        onChange={(e) => setVerifyRows((rows) => rows.map((x, j) => (j === i ? { ...x, expired_date: e.target.value } : x)))} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setVerifyEntry(null)} className="h-6 px-3 border border-slate-300 rounded text-slate-600 hover:bg-slate-100 text-xs">Batal</button>
+              <button type="button" onClick={() => verifyMutation.mutate()} disabled={verifyMutation.isPending}
+                className="h-6 px-3 bg-[#0ea5e9] hover:bg-sky-600 text-white font-semibold rounded text-xs transition disabled:opacity-50">
+                {verifyMutation.isPending ? "Memverifikasi..." : "Verifikasi & Masukkan Stok"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CONFIRM DELETE MODAL */}
       {deleteConfirmOpen && (

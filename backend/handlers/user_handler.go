@@ -76,6 +76,14 @@ type CreateUserRequest struct {
 	LoginWithShift      bool      `json:"login_with_shift"`
 	WaDeviceID          string    `json:"wa_device_id"`
 	WarehouseAccessType string    `json:"warehouse_access_type"`
+	IsOwner             bool      `json:"is_owner"`
+}
+
+// branchInCompany: cabang harus milik unit usaha user (data PBF & Apotek terpisah).
+func branchInCompany(branchID, companyID uuid.UUID) bool {
+	var n int64
+	database.DB.Model(&models.Branch{}).Where("id = ? AND company_id = ?", branchID, companyID).Count(&n)
+	return n > 0
 }
 
 func (h *UserHandler) CreateUser(c *gin.Context) {
@@ -83,6 +91,15 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 	var req CreateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data pengguna tidak lengkap", err.Error())
+		return
+	}
+
+	if !branchInCompany(req.BranchID, companyID) {
+		utils.SendError(c, http.StatusBadRequest, "Cabang tidak ditemukan di unit usaha ini", nil)
+		return
+	}
+	if req.IsOwner && !isOwnerCtx(c) {
+		utils.SendError(c, http.StatusForbidden, "Hanya Owner yang dapat membuat user Owner", nil)
 		return
 	}
 
@@ -107,6 +124,7 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		LoginWithShift:      req.LoginWithShift,
 		WaDeviceID:          req.WaDeviceID,
 		WarehouseAccessType: req.WarehouseAccessType,
+		IsOwner:             req.IsOwner,
 	}
 
 	tx := database.DB.Begin()
@@ -145,8 +163,13 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 		utils.SendError(c, http.StatusNotFound, "Pengguna tidak ditemukan", err.Error())
 		return
 	}
+	if user.CompanyID != c.MustGet("company_id").(uuid.UUID) && !isOwnerCtx(c) {
+		utils.SendError(c, http.StatusForbidden, "Pengguna ini milik unit usaha lain", nil)
+		return
+	}
 
 	var updateData struct {
+		IsOwner             *bool    `json:"is_owner"`
 		FullName            string   `json:"full_name"`
 		Phone               string   `json:"phone"`
 		IsActive            *bool    `json:"is_active"`
@@ -181,8 +204,23 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 	}
 	if updateData.BranchID != nil {
 		if bID, err := uuid.Parse(*updateData.BranchID); err == nil {
+			if !branchInCompany(bID, user.CompanyID) {
+				utils.SendError(c, http.StatusBadRequest, "Cabang tidak ditemukan di unit usaha pengguna ini", nil)
+				return
+			}
 			user.BranchID = bID
 		}
+	}
+	if updateData.IsOwner != nil && *updateData.IsOwner != user.IsOwner {
+		if !isOwnerCtx(c) {
+			utils.SendError(c, http.StatusForbidden, "Hanya Owner yang dapat mengubah status Owner", nil)
+			return
+		}
+		if !*updateData.IsOwner && user.ID == c.MustGet("user_id").(uuid.UUID) {
+			utils.SendError(c, http.StatusBadRequest, "Anda tidak dapat mencabut status Owner diri sendiri", nil)
+			return
+		}
+		user.IsOwner = *updateData.IsOwner
 	}
 	if updateData.LoginPeriodActive != nil {
 		user.LoginPeriodActive = *updateData.LoginPeriodActive
@@ -238,6 +276,14 @@ func (h *UserHandler) DeleteUser(c *gin.Context) {
 	var user models.User
 	if err := database.DB.First(&user, id).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Pengguna tidak ditemukan", err.Error())
+		return
+	}
+	if user.CompanyID != c.MustGet("company_id").(uuid.UUID) && !isOwnerCtx(c) {
+		utils.SendError(c, http.StatusForbidden, "Pengguna ini milik unit usaha lain", nil)
+		return
+	}
+	if user.ID == c.MustGet("user_id").(uuid.UUID) {
+		utils.SendError(c, http.StatusBadRequest, "Anda tidak dapat menghapus akun sendiri", nil)
 		return
 	}
 

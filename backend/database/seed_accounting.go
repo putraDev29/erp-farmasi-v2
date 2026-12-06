@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"log"
+	"os"
 	"time"
 
 	"farmasi/backend/models"
@@ -16,136 +17,7 @@ import (
 func SeedKetokoAccountingMaster(db *gorm.DB, companyID, branchID, userID uuid.UUID) {
 	log.Println("[Seed] Synchronizing Ketoko Chart of Accounts and linked real transactions...")
 
-	// 1. Chart of Accounts Definitions
-	coaList := []struct {
-		Code, Name, Type, Subtype, Normal string
-		IsHeader                          bool
-		ParentCode                        string
-	}{
-		// 1. AKTIVA
-		{"1-0000", "AKTIVA", "ASSET", "HEADER", "DEBIT", true, ""},
-		{"1-1000", "AKTIVA LANCAR", "ASSET", "HEADER", "DEBIT", true, "1-0000"},
-		{"1-1100", "KAS & BANK", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
-		{"1-1110", "KAS KECIL", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
-		{"1-1120", "Bank BCA Operasional", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
-		{"1-1121", "KAS BESAR", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
-		{"1-1130", "BANK NOBU KARYABARU", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
-		{"1-1131", "BANK BCA", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
-		{"1-1132", "QRIS BCA", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
-		{"1-1140", "KAS BIAYA PROMOSI", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
-		{"1-1141", "KAS DEPOSIT", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
-		{"1-1142", "PIUTANG CABANG", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1100"},
-		{"1-1200", "PIUTANG", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
-		{"1-1210", "PIUTANG USAHA", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
-		{"1-1211", "PIUTANG KONSINYASI", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
-		{"1-1212", "PIUTANG PPN", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
-		{"1-1220", "PIUTANG KARTU KREDIT", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
-		{"1-122X01", "PIUTANG E-MONEY", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
-		{"1-1400", "PAJAK PEMBELIAN", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
-		{"1-1410", "PPN MASUKAN", "ASSET", "TAX", "DEBIT", false, "1-1400"},
-		{"1-1421", "PAJAK DIBAYAR DIMUKA", "ASSET", "TAX", "DEBIT", false, "1-1400"},
-		{"1-2000", "PERSEDIAAN", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
-		{"1-2010", "PERSEDIAAN BARANG", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
-		{"1-2030", "APOTEK BERKAT PURNAMA", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
-		{"1-2035", "CABANG B", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
-		{"1-2040", "CABANG C", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
-		{"1-2390", "POTONGAN BELI DAN BIAYA LAIN", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
-		{"1-3000", "PERAKITAN", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
-		{"1-3010", "PERSEDIAAN BARANG DALAM PROSES", "ASSET", "INVENTORY", "DEBIT", false, "1-3000"},
-		{"1-4000", "KONSINYASI KELUAR", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
-		{"1-4010", "BARANG-BARANG KONSINYASI", "ASSET", "INVENTORY", "DEBIT", false, "1-4000"},
-		{"1-9101", "DANA DEPOSIT DI SUPLIER", "ASSET", "DEPOSIT", "DEBIT", false, "1-1000"},
-
-		// 2. KEWAJIBAN
-		{"2-0000", "KEWAJIBAN", "LIABILITY", "HEADER", "CREDIT", true, ""},
-		{"2-1000", "KEWAJIBAN LANCAR", "LIABILITY", "HEADER", "CREDIT", true, "2-0000"},
-		{"2-1100", "HUTANG USAHA", "LIABILITY", "PAYABLE", "CREDIT", false, "2-1000"},
-		{"2-1300", "HUTANG SALES", "LIABILITY", "PAYABLE", "CREDIT", false, "2-1000"},
-		{"2-3101", "DEPOSIT PELANGGAN", "LIABILITY", "DEPOSIT", "CREDIT", false, "2-1000"},
-		{"2-4110", "PPN KELUARAN", "LIABILITY", "TAX", "CREDIT", false, "2-1000"},
-
-		// 3. MODAL
-		{"3-0000", "MODAL", "EQUITY", "HEADER", "CREDIT", true, ""},
-		{"3-1000", "MODAL PEMILIK", "EQUITY", "EQUITY", "CREDIT", false, "3-0000"},
-		{"3-2000", "LABA DITAHAN", "EQUITY", "EQUITY", "CREDIT", false, "3-0000"},
-		{"3-3000", "LABA TAHUN BERJALAN", "EQUITY", "EQUITY", "CREDIT", false, "3-0000"},
-
-		// 4. PENDAPATAN
-		{"4-0000", "PENDAPATAN", "REVENUE", "HEADER", "CREDIT", true, ""},
-		{"4-1100", "PENDAPATAN JUAL", "REVENUE", "SALES", "CREDIT", false, "4-0000"},
-		{"4-1200", "POTONGAN PENJUALAN", "REVENUE", "SALES", "DEBIT", false, "4-0000"},
-		{"4-1300", "RETUR PENJUALAN", "REVENUE", "SALES", "DEBIT", false, "4-0000"},
-		{"4-1400", "KERINGANAN PIUTANG", "REVENUE", "SALES", "DEBIT", false, "4-0000"},
-
-		// 5. HPP
-		{"5-0000", "HPP", "EXPENSE", "HEADER", "DEBIT", true, ""},
-		{"5-1100", "POTONGAN PEMBELIAN", "EXPENSE", "COGS", "CREDIT", false, "5-0000"},
-		{"5-1300", "HARGA POKOK PENJUALAN", "EXPENSE", "COGS", "DEBIT", false, "5-0000"},
-		{"5-2100", "KERINGANAN HUTANG", "EXPENSE", "COGS", "CREDIT", false, "5-0000"},
-		{"5-2200", "PENGATURAN STOK / SELISIH OPNAME", "EXPENSE", "COGS", "DEBIT", false, "5-0000"},
-
-		// 6. BIAYA
-		{"6-0000", "BIAYA", "EXPENSE", "HEADER", "DEBIT", true, ""},
-		{"6-1000", "BIAYA OPERASIONAL", "EXPENSE", "HEADER", "DEBIT", true, "6-0000"},
-		{"6-1100", "BIAYA GAJI", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
-		{"6-1200", "BIAYA LISTRIK & AIR", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
-		{"6-1300", "BIAYA SEWA", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
-		{"6-3020", "BIAYA KOMISI", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
-		{"6-3100", "BIAYA PENYUSUTAN", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
-
-		// 7. PENDAPATAN LAIN
-		{"7-0000", "PENDAPATAN LAIN", "REVENUE", "HEADER", "CREDIT", true, ""},
-		{"7-1000", "PENDAPATAN BUNGA", "REVENUE", "OTHER_INCOME", "CREDIT", false, "7-0000"},
-		{"7-1100", "PENDAPATAN LAIN-LAIN", "REVENUE", "OTHER_INCOME", "CREDIT", false, "7-0000"},
-
-		// 8. BIAYA LAIN
-		{"8-0000", "BIAYA LAIN", "EXPENSE", "HEADER", "DEBIT", true, ""},
-		{"8-1000", "BIAYA ADMINISTRASI BANK", "EXPENSE", "OTHER_EXPENSE", "DEBIT", false, "8-0000"},
-		{"8-1100", "BIAYA LAIN-LAIN", "EXPENSE", "OTHER_EXPENSE", "DEBIT", false, "8-0000"},
-	}
-
-	accMap := make(map[string]uuid.UUID)
-	var existingAccounts []models.Account
-	db.Where("company_id = ?", companyID).Find(&existingAccounts)
-	for _, a := range existingAccounts {
-		accMap[a.Code] = a.ID
-	}
-
-	for _, item := range coaList {
-		var acc models.Account
-		err := db.Where("company_id = ? AND code = ?", companyID, item.Code).First(&acc).Error
-		if err != nil {
-			acc = models.Account{
-				CompanyID:     companyID,
-				Code:          item.Code,
-				Name:          item.Name,
-				Type:          item.Type,
-				Subtype:       item.Subtype,
-				NormalBalance: item.Normal,
-				IsHeader:      item.IsHeader,
-				IsActive:      true,
-			}
-			db.Create(&acc)
-		} else {
-			// Update name & flags to match Ketoko spec
-			acc.Name = item.Name
-			acc.IsHeader = item.IsHeader
-			acc.Type = item.Type
-			acc.Subtype = item.Subtype
-			acc.NormalBalance = item.Normal
-			db.Save(&acc)
-		}
-		accMap[item.Code] = acc.ID
-	}
-
-	// Link parent IDs
-	for _, item := range coaList {
-		if item.ParentCode != "" {
-			if parentID, ok := accMap[item.ParentCode]; ok {
-				db.Model(&models.Account{}).Where("id = ?", accMap[item.Code]).Update("parent_id", parentID)
-			}
-		}
-	}
+	accMap := SeedChartOfAccounts(db, companyID)
 
 	// 1b. Seed Opening Balances (Saldo Awal Akuntansi Indonesia - SAK / PSAK)
 	// Sesuai aturan akuntansi Indonesia: Saldo Kas & Bank tidak boleh minus / negatif.
@@ -205,40 +77,16 @@ func SeedKetokoAccountingMaster(db *gorm.DB, companyID, branchID, userID uuid.UU
 					}).FirstOrCreate(&models.InitialBalanceEntry{})
 			}
 		}
-	} else {
-		// Ensure all opening balance accounts are present and synced in existing SA journal
-		existingSA.TotalDebit = 295000000.00
-		existingSA.TotalCredit = 295000000.00
-		db.Save(&existingSA)
-		for _, se := range saEntries {
-			if aID, ok := accMap[se.Code]; ok {
-				var exEntry models.JournalEntry
-				if err := db.Where("journal_id = ? AND account_id = ?", existingSA.ID, aID).First(&exEntry).Error; err != nil {
-					db.Create(&models.JournalEntry{
-						JournalID:   existingSA.ID,
-						AccountID:   aID,
-						Debit:       se.Debit,
-						Credit:      se.Credit,
-						Description: se.Desc,
-					})
-				} else {
-					exEntry.Debit = se.Debit
-					exEntry.Credit = se.Credit
-					db.Save(&exEntry)
-				}
+	}
+	// Jurnal saldo awal yang sudah ada TIDAK ditimpa lagi saat server start: saldo awal
+	// adalah data pengguna (bisa diubah/dihapus lewat menu Saldo Awal).
 
-				db.Where("company_id = ? AND account_id = ? AND type = 'ACCOUNT'", companyID, aID).
-					Assign(models.InitialBalanceEntry{
-						CompanyID: companyID,
-						BranchID:  branchID,
-						Type:      "ACCOUNT",
-						AccountID: &aID,
-						Date:      tOpening,
-						Debit:     se.Debit,
-						Credit:    se.Credit,
-					}).FirstOrCreate(&models.InitialBalanceEntry{})
-			}
-		}
+	// Transaksi contoh (kas, setoran shift, penjualan kasir) hanya untuk demo. Jangan dibuat
+	// otomatis setiap server start: setelah data uji dihapus, transaksi ini akan muncul lagi
+	// dan mengacaukan laporan keuangan. Aktifkan hanya dengan SEED_DEMO_TRANSACTIONS=true.
+	if os.Getenv("SEED_DEMO_TRANSACTIONS") != "true" {
+		log.Println("[Seed] Chart of Accounts tersinkron (transaksi demo dilewati)")
+		return
 	}
 
 	// 2. Seed Real Linked Kas Transfer Transactions (Screenshot 8)
@@ -663,4 +511,140 @@ func repairOneSidedCashSalesJournals(db *gorm.DB, companyID, revenueAccID uuid.U
 	if len(rows) > 0 {
 		log.Printf("[Seed] %d jurnal CASH_SALES satu sisi diperbaiki (ditambah lawan akun pendapatan)", len(rows))
 	}
+}
+
+// SeedChartOfAccounts membuat / menyelaraskan bagan akun standar untuk satu perusahaan (tanpa transaksi contoh).
+// Dipakai saat seed awal dan saat membuat perusahaan (unit usaha) baru.
+func SeedChartOfAccounts(db *gorm.DB, companyID uuid.UUID) map[string]uuid.UUID {
+	// 1. Chart of Accounts Definitions
+	coaList := []struct {
+		Code, Name, Type, Subtype, Normal string
+		IsHeader                          bool
+		ParentCode                        string
+	}{
+		// 1. AKTIVA
+		{"1-0000", "AKTIVA", "ASSET", "HEADER", "DEBIT", true, ""},
+		{"1-1000", "AKTIVA LANCAR", "ASSET", "HEADER", "DEBIT", true, "1-0000"},
+		{"1-1100", "KAS & BANK", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
+		{"1-1110", "KAS KECIL", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
+		{"1-1120", "Bank BCA Operasional", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
+		{"1-1121", "KAS BESAR", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
+		{"1-1130", "BANK NOBU KARYABARU", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
+		{"1-1131", "BANK BCA", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
+		{"1-1132", "QRIS BCA", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
+		{"1-1140", "KAS BIAYA PROMOSI", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
+		{"1-1141", "KAS DEPOSIT", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
+		{"1-1142", "PIUTANG CABANG", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1100"},
+		{"1-1200", "PIUTANG", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
+		{"1-1210", "PIUTANG USAHA", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
+		{"1-1211", "PIUTANG KONSINYASI", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
+		{"1-1212", "PIUTANG PPN", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
+		{"1-1220", "PIUTANG KARTU KREDIT", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
+		{"1-122X01", "PIUTANG E-MONEY", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
+		{"1-1400", "PAJAK PEMBELIAN", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
+		{"1-1410", "PPN MASUKAN", "ASSET", "TAX", "DEBIT", false, "1-1400"},
+		{"1-1421", "PAJAK DIBAYAR DIMUKA", "ASSET", "TAX", "DEBIT", false, "1-1400"},
+		{"1-2000", "PERSEDIAAN", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
+		{"1-2010", "PERSEDIAAN BARANG", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
+		{"1-2030", "APOTEK BERKAT PURNAMA", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
+		{"1-2035", "CABANG B", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
+		{"1-2040", "CABANG C", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
+		{"1-2390", "POTONGAN BELI DAN BIAYA LAIN", "ASSET", "INVENTORY", "DEBIT", false, "1-2000"},
+		{"1-3000", "PERAKITAN", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
+		{"1-3010", "PERSEDIAAN BARANG DALAM PROSES", "ASSET", "INVENTORY", "DEBIT", false, "1-3000"},
+		{"1-4000", "KONSINYASI KELUAR", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
+		{"1-4010", "BARANG-BARANG KONSINYASI", "ASSET", "INVENTORY", "DEBIT", false, "1-4000"},
+		{"1-9101", "DANA DEPOSIT DI SUPLIER", "ASSET", "DEPOSIT", "DEBIT", false, "1-1000"},
+
+		// 2. KEWAJIBAN
+		{"2-0000", "KEWAJIBAN", "LIABILITY", "HEADER", "CREDIT", true, ""},
+		{"2-1000", "KEWAJIBAN LANCAR", "LIABILITY", "HEADER", "CREDIT", true, "2-0000"},
+		{"2-1100", "HUTANG USAHA", "LIABILITY", "PAYABLE", "CREDIT", false, "2-1000"},
+		{"2-1300", "HUTANG SALES", "LIABILITY", "PAYABLE", "CREDIT", false, "2-1000"},
+		{"2-3101", "DEPOSIT PELANGGAN", "LIABILITY", "DEPOSIT", "CREDIT", false, "2-1000"},
+		{"2-4110", "PPN KELUARAN", "LIABILITY", "TAX", "CREDIT", false, "2-1000"},
+
+		// 3. MODAL
+		{"3-0000", "MODAL", "EQUITY", "HEADER", "CREDIT", true, ""},
+		{"3-1000", "MODAL PEMILIK", "EQUITY", "EQUITY", "CREDIT", false, "3-0000"},
+		{"3-2000", "LABA DITAHAN", "EQUITY", "EQUITY", "CREDIT", false, "3-0000"},
+		{"3-3000", "LABA TAHUN BERJALAN", "EQUITY", "EQUITY", "CREDIT", false, "3-0000"},
+
+		// 4. PENDAPATAN
+		{"4-0000", "PENDAPATAN", "REVENUE", "HEADER", "CREDIT", true, ""},
+		{"4-1100", "PENDAPATAN JUAL", "REVENUE", "SALES", "CREDIT", false, "4-0000"},
+		{"4-1200", "POTONGAN PENJUALAN", "REVENUE", "SALES", "DEBIT", false, "4-0000"},
+		{"4-1300", "RETUR PENJUALAN", "REVENUE", "SALES", "DEBIT", false, "4-0000"},
+		{"4-1400", "KERINGANAN PIUTANG", "REVENUE", "SALES", "DEBIT", false, "4-0000"},
+
+		// 5. HPP
+		{"5-0000", "HPP", "EXPENSE", "HEADER", "DEBIT", true, ""},
+		{"5-1100", "POTONGAN PEMBELIAN", "EXPENSE", "COGS", "CREDIT", false, "5-0000"},
+		{"5-1300", "HARGA POKOK PENJUALAN", "EXPENSE", "COGS", "DEBIT", false, "5-0000"},
+		{"5-2100", "KERINGANAN HUTANG", "EXPENSE", "COGS", "CREDIT", false, "5-0000"},
+		{"5-2200", "PENGATURAN STOK / SELISIH OPNAME", "EXPENSE", "COGS", "DEBIT", false, "5-0000"},
+
+		// 6. BIAYA
+		{"6-0000", "BIAYA", "EXPENSE", "HEADER", "DEBIT", true, ""},
+		{"6-1000", "BIAYA OPERASIONAL", "EXPENSE", "HEADER", "DEBIT", true, "6-0000"},
+		{"6-1100", "BIAYA GAJI", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
+		{"6-1200", "BIAYA LISTRIK & AIR", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
+		{"6-1300", "BIAYA SEWA", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
+		{"6-3020", "BIAYA KOMISI", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
+		{"6-3100", "BIAYA PENYUSUTAN", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false, "6-1000"},
+
+		// 7. PENDAPATAN LAIN
+		{"7-0000", "PENDAPATAN LAIN", "REVENUE", "HEADER", "CREDIT", true, ""},
+		{"7-1000", "PENDAPATAN BUNGA", "REVENUE", "OTHER_INCOME", "CREDIT", false, "7-0000"},
+		{"7-1100", "PENDAPATAN LAIN-LAIN", "REVENUE", "OTHER_INCOME", "CREDIT", false, "7-0000"},
+
+		// 8. BIAYA LAIN
+		{"8-0000", "BIAYA LAIN", "EXPENSE", "HEADER", "DEBIT", true, ""},
+		{"8-1000", "BIAYA ADMINISTRASI BANK", "EXPENSE", "OTHER_EXPENSE", "DEBIT", false, "8-0000"},
+		{"8-1100", "BIAYA LAIN-LAIN", "EXPENSE", "OTHER_EXPENSE", "DEBIT", false, "8-0000"},
+	}
+
+	accMap := make(map[string]uuid.UUID)
+	var existingAccounts []models.Account
+	db.Where("company_id = ?", companyID).Find(&existingAccounts)
+	for _, a := range existingAccounts {
+		accMap[a.Code] = a.ID
+	}
+
+	for _, item := range coaList {
+		var acc models.Account
+		err := db.Where("company_id = ? AND code = ?", companyID, item.Code).First(&acc).Error
+		if err != nil {
+			acc = models.Account{
+				CompanyID:     companyID,
+				Code:          item.Code,
+				Name:          item.Name,
+				Type:          item.Type,
+				Subtype:       item.Subtype,
+				NormalBalance: item.Normal,
+				IsHeader:      item.IsHeader,
+				IsActive:      true,
+			}
+			db.Create(&acc)
+		} else {
+			// Update name & flags to match Ketoko spec
+			acc.Name = item.Name
+			acc.IsHeader = item.IsHeader
+			acc.Type = item.Type
+			acc.Subtype = item.Subtype
+			acc.NormalBalance = item.Normal
+			db.Save(&acc)
+		}
+		accMap[item.Code] = acc.ID
+	}
+
+	// Link parent IDs
+	for _, item := range coaList {
+		if item.ParentCode != "" {
+			if parentID, ok := accMap[item.ParentCode]; ok {
+				db.Model(&models.Account{}).Where("id = ?", accMap[item.Code]).Update("parent_id", parentID)
+			}
+		}
+	}
+	return accMap
 }

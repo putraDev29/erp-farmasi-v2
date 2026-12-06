@@ -102,7 +102,7 @@ func (h *AssemblyHandler) CreateBOM(c *gin.Context) {
 func (h *AssemblyHandler) GetAssemblyOrders(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		like := "%" + search + "%"
@@ -372,7 +372,7 @@ func (h *AssemblyHandler) DeleteAssemblyOrder(c *gin.Context) {
 func (h *AssemblyHandler) GetAssemblyProcesses(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		like := "%" + search + "%"
@@ -612,7 +612,7 @@ func (h *AssemblyHandler) DeleteAssemblyProcess(c *gin.Context) {
 func (h *AssemblyHandler) GetAssemblyFinished(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		like := "%" + search + "%"

@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"farmasi/backend/config"
@@ -131,6 +132,12 @@ func MigrateDB(db *gorm.DB) error {
 		&models.ItemEntryItem{},
 		&models.ItemExit{},
 		&models.ItemExitItem{},
+		&models.Prescription{},
+		&models.PrescriptionItem{},
+		&models.CashierShift{},
+		&models.TemperatureLog{},
+		&models.DrugDestruction{},
+		&models.DrugDestructionItem{},
 		&models.ItemTransferOrder{},
 		&models.ItemTransferOrderItem{},
 		&models.InitialStockEntry{},
@@ -194,6 +201,68 @@ func MigrateDB(db *gorm.DB) error {
 		return fmt.Errorf("migration failed: %w", err)
 	}
 
+	migrateCompanyScopedUniques(db)
+
+	// Owner awal: bila belum ada Owner sama sekali, akun admin dijadikan Owner.
+	db.Exec("UPDATE users SET is_owner = true WHERE username = 'admin' AND NOT EXISTS (SELECT 1 FROM users WHERE is_owner = true)")
+
 	log.Println("[Database] All tables migrated successfully!")
 	return nil
+}
+
+// companyUnique: nomor dokumen / kode yang harus unik PER UNIT USAHA (bukan seluruh database),
+// supaya tiap unit (PBF, Apotek, ...) punya penomoran & bagan akun sendiri.
+var companyUniques = []struct {
+	Table, OldIndex string
+	Cols            []string
+}{
+	{"accounts", "idx_comp_acc_code", []string{"code"}},
+	{"account_settings", "idx_account_settings_key", []string{"key"}},
+	{"accounting_periods", "idx_comp_year_month", []string{"year", "month"}},
+	{"asset_groups", "idx_asset_groups_code", []string{"code"}},
+	{"fixed_assets", "idx_fixed_assets_asset_code", []string{"asset_code"}},
+	{"journals", "idx_journals_doc_no", []string{"doc_no"}},
+	{"cash_transactions", "idx_cash_transactions_trx_no", []string{"trx_no"}},
+	{"deposit_records", "idx_deposit_records_doc_no", []string{"doc_no"}},
+	{"bill_of_materials", "idx_bill_of_materials_code", []string{"code"}},
+	{"assembly_orders", "idx_assembly_orders_order_no", []string{"order_no"}},
+	{"assembly_processes", "idx_assembly_processes_process_no", []string{"process_no"}},
+	{"assembly_finisheds", "idx_assembly_finisheds_finished_no", []string{"finished_no"}},
+	{"stock_opnames", "idx_stock_opnames_opname_no", []string{"opname_no"}},
+	{"item_entries", "idx_item_entries_doc_no", []string{"doc_no"}},
+	{"item_exits", "idx_item_exits_doc_no", []string{"doc_no"}},
+	{"item_transfer_orders", "idx_item_transfer_orders_order_no", []string{"order_no"}},
+	{"warehouse_transfers", "idx_warehouse_transfers_transfer_no", []string{"transfer_no"}},
+	{"purchase_orders", "idx_purchase_orders_order_no", []string{"order_no"}},
+	{"purchases", "idx_purchases_invoice_no", []string{"invoice_no"}},
+	{"purchase_returns", "idx_purchase_returns_return_no", []string{"return_no"}},
+	{"supplier_payments", "idx_supplier_payments_payment_no", []string{"payment_no"}},
+	{"sales_orders", "idx_sales_orders_order_no", []string{"order_no"}},
+	{"sales", "idx_sales_invoice_no", []string{"invoice_no"}},
+	{"sales_returns", "idx_sales_returns_return_no", []string{"return_no"}},
+	{"customer_payments", "idx_customer_payments_payment_no", []string{"payment_no"}},
+	{"sales_commission_payments", "idx_sales_commission_payments_payment_no", []string{"payment_no"}},
+	{"sales_deliveries", "idx_sales_deliveries_delivery_no", []string{"delivery_no"}},
+}
+
+func migrateCompanyScopedUniques(db *gorm.DB) {
+	for _, u := range companyUniques {
+		if !db.Migrator().HasTable(u.Table) {
+			continue
+		}
+		cols := strings.Join(u.Cols, ", ")
+		newName := "uq_" + u.Table + "_company_" + strings.Join(u.Cols, "_")
+		var isUnique bool
+		db.Raw("SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = ? AND indexdef ILIKE 'CREATE UNIQUE%')", u.OldIndex).Scan(&isUnique)
+		if isUnique {
+			if err := db.Exec("DROP INDEX IF EXISTS " + u.OldIndex).Error; err != nil {
+				log.Printf("[Database] gagal hapus indeks %s: %v", u.OldIndex, err)
+				continue
+			}
+		}
+		db.Exec("CREATE INDEX IF NOT EXISTS idx_" + u.Table + "_" + strings.Join(u.Cols, "_") + " ON " + u.Table + " (" + cols + ")")
+		if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS " + newName + " ON " + u.Table + " (company_id, " + cols + ")").Error; err != nil {
+			log.Printf("[Database] gagal buat indeks unik %s: %v", newName, err)
+		}
+	}
 }

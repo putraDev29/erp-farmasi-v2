@@ -15,6 +15,10 @@ api.interceptors.request.use((config) => {
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    // Tampilan data: cabang aktif (default) atau semua cabang di unit usaha aktif
+    if (localStorage.getItem("branch_view") === "all") {
+      config.headers["X-Branch-View"] = "all";
+    }
   }
   config.headers["X-Computer-Name"] = "ISB-SEWA11-S-NB";
   config.headers["X-Real-IP"] = "192.168.100.93";

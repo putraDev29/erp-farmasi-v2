@@ -49,7 +49,7 @@ type StockOpname struct {
 	CompanyID   uuid.UUID         `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID    uuid.UUID         `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID uuid.UUID         `gorm:"type:uuid;not null;index" json:"warehouse_id"`
-	OpnameNo    string            `gorm:"size:50;uniqueIndex;not null" json:"opname_no"`
+	OpnameNo    string            `gorm:"size:50;index;not null" json:"opname_no"`
 	Date        time.Time         `gorm:"not null" json:"date"`
 	Status      string            `gorm:"size:20;default:'DRAFT';not null" json:"status"` // DRAFT, COMPLETED, CANCELLED
 	Notes       string            `gorm:"type:text" json:"notes"`
@@ -80,7 +80,7 @@ type ItemEntry struct {
 	CompanyID     uuid.UUID       `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID      uuid.UUID       `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID   uuid.UUID       `gorm:"type:uuid;not null;index" json:"warehouse_id"`
-	DocNo         string          `gorm:"size:50;uniqueIndex;not null" json:"doc_no"`
+	DocNo         string          `gorm:"size:50;index;not null" json:"doc_no"`
 	Date          time.Time       `gorm:"not null" json:"date"`
 	AccountCode   string          `gorm:"size:50;default:'5-2201 - ITEM MASUK'" json:"account_code"`
 	TotalItems    float64         `gorm:"type:numeric(15,4);default:0" json:"total_items"`
@@ -91,7 +91,13 @@ type ItemEntry struct {
 	UpdatedBy     *uuid.UUID      `gorm:"type:uuid" json:"updated_by,omitempty"`
 	CreatedByName string          `gorm:"size:100" json:"created_by_name"`
 	UpdatedByName string          `gorm:"size:100" json:"updated_by_name"`
-	Items         []ItemEntryItem `gorm:"foreignKey:ItemEntryID" json:"items,omitempty"`
+	// Status: MENUNGGU_VERIFIKASI (stok & jurnal belum dibukukan) → POSTED setelah Admin
+	// memverifikasi dan mengisi No. Batch & ED. Data lama otomatis POSTED.
+	Status         string          `gorm:"size:30;default:'POSTED';index" json:"status"`
+	VerifiedAt     *time.Time      `json:"verified_at,omitempty"`
+	VerifiedBy     *uuid.UUID      `gorm:"type:uuid" json:"verified_by,omitempty"`
+	VerifiedByName string          `gorm:"size:100" json:"verified_by_name"`
+	Items          []ItemEntryItem `gorm:"foreignKey:ItemEntryID" json:"items,omitempty"`
 
 	Warehouse *Warehouse `gorm:"foreignKey:WarehouseID" json:"warehouse,omitempty"`
 }
@@ -108,6 +114,8 @@ type ItemEntryItem struct {
 	UnitName    string     `gorm:"size:50" json:"unit_name"`
 	UnitPrice   float64    `gorm:"type:numeric(15,2);default:0" json:"unit_price"`
 	TotalPrice  float64    `gorm:"type:numeric(15,2);default:0" json:"total_price"`
+	BatchNumber string     `gorm:"size:100" json:"batch_number"`
+	ExpiredDate *time.Time `json:"expired_date,omitempty"`
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 }
@@ -118,7 +126,7 @@ type ItemExit struct {
 	CompanyID     uuid.UUID      `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID      uuid.UUID      `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID   uuid.UUID      `gorm:"type:uuid;not null;index" json:"warehouse_id"`
-	DocNo         string         `gorm:"size:50;uniqueIndex;not null" json:"doc_no"`
+	DocNo         string         `gorm:"size:50;index;not null" json:"doc_no"`
 	Date          time.Time      `gorm:"not null" json:"date"`
 	AccountCode   string         `gorm:"size:50;default:'5-2202 - ITEM KELUAR'" json:"account_code"`
 	TotalItems    float64        `gorm:"type:numeric(15,4);default:0" json:"total_items"`
@@ -152,7 +160,7 @@ type ItemTransferOrder struct {
 	BaseModel
 	CompanyID       uuid.UUID               `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID        uuid.UUID               `gorm:"type:uuid;not null;index" json:"branch_id"`
-	OrderNo         string                  `gorm:"size:50;uniqueIndex;not null" json:"order_no"`
+	OrderNo         string                  `gorm:"size:50;index;not null" json:"order_no"`
 	Date            time.Time               `gorm:"not null" json:"date"`
 	DeliveryDate    time.Time               `gorm:"not null" json:"delivery_date"`
 	FromWarehouseID uuid.UUID               `gorm:"type:uuid;not null;index" json:"from_warehouse_id"`
@@ -193,7 +201,7 @@ type WarehouseTransfer struct {
 	CompanyID       uuid.UUID               `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID        uuid.UUID               `gorm:"type:uuid;not null;index" json:"branch_id"`
 	TransferOrderID *uuid.UUID              `gorm:"type:uuid;index" json:"transfer_order_id,omitempty"`
-	TransferNo      string                  `gorm:"size:50;uniqueIndex;not null" json:"transfer_no"`
+	TransferNo      string                  `gorm:"size:50;index;not null" json:"transfer_no"`
 	Date            time.Time               `gorm:"not null" json:"date"`
 	FromWarehouseID uuid.UUID               `gorm:"type:uuid;not null;index" json:"from_warehouse_id"`
 	ToWarehouseID   uuid.UUID               `gorm:"type:uuid;not null;index" json:"to_warehouse_id"`

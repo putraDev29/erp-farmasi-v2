@@ -9,7 +9,7 @@ import (
 type BillOfMaterial struct {
 	BaseModel
 	CompanyID    uuid.UUID `gorm:"type:uuid;not null;index" json:"company_id"`
-	Code         string    `gorm:"size:50;uniqueIndex;not null" json:"code"`
+	Code         string    `gorm:"size:50;index;not null" json:"code"`
 	Name         string    `gorm:"size:150;not null" json:"name"`
 	ProductID    uuid.UUID `gorm:"type:uuid;not null;index" json:"product_id"` // Finished product (type: ASSEMBLY)
 	UnitID       uuid.UUID `gorm:"type:uuid;not null" json:"unit_id"`
@@ -42,7 +42,7 @@ type AssemblyOrder struct {
 	CompanyID         uuid.UUID           `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID          uuid.UUID           `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID       uuid.UUID           `gorm:"type:uuid;not null;index" json:"warehouse_id"`
-	OrderNo           string              `gorm:"size:50;uniqueIndex;not null" json:"order_no"`
+	OrderNo           string              `gorm:"size:50;index;not null" json:"order_no"`
 	Date              time.Time           `gorm:"not null" json:"date"`
 	CustomerID        *uuid.UUID          `gorm:"type:uuid;index" json:"customer_id,omitempty"`
 	CustomerCode      string              `gorm:"size:50" json:"customer_code"`
@@ -97,7 +97,7 @@ type AssemblyProcess struct {
 	BranchID        uuid.UUID   `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID     uuid.UUID   `gorm:"type:uuid;not null;index" json:"warehouse_id"`
 	AssemblyOrderID *uuid.UUID  `gorm:"type:uuid;index" json:"assembly_order_id,omitempty"`
-	ProcessNo       string      `gorm:"size:50;uniqueIndex;not null" json:"process_no"`
+	ProcessNo       string      `gorm:"size:50;index;not null" json:"process_no"`
 	Date            time.Time   `gorm:"not null" json:"date"`
 	CustomerCode    string      `gorm:"size:50" json:"customer_code"`
 	CustomerName    string      `gorm:"size:150" json:"customer_name"`
@@ -124,7 +124,7 @@ type AssemblyFinished struct {
 	BranchID          uuid.UUID   `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID       uuid.UUID   `gorm:"type:uuid;not null;index" json:"warehouse_id"`
 	AssemblyProcessID *uuid.UUID  `gorm:"type:uuid;index" json:"assembly_process_id,omitempty"`
-	FinishedNo        string      `gorm:"size:50;uniqueIndex;not null" json:"finished_no"`
+	FinishedNo        string      `gorm:"size:50;index;not null" json:"finished_no"`
 	Date              time.Time   `gorm:"not null" json:"date"`
 	CustomerCode      string      `gorm:"size:50" json:"customer_code"`
 	CustomerName      string      `gorm:"size:150" json:"customer_name"`

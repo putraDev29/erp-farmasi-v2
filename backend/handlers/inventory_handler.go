@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type InventoryHandler struct{}
@@ -31,10 +32,11 @@ func (h *InventoryHandler) GetStockBalances(c *gin.Context) {
 	lowStockOnly := c.Query("low_stock") == "true"
 
 	query := database.DB.Model(&models.StockBalance{}).
+		Scopes(warehouseScope(c, "stock_balances.warehouse_id")).
 		Preload("Product.Category").Preload("Product.BaseUnit").Preload("Warehouse")
 
 	if warehouseID != "" && warehouseID != "all" {
-		query = query.Where("warehouse_id = ?", warehouseID)
+		query = query.Where("stock_balances.warehouse_id = ?", warehouseID)
 	}
 
 	if search != "" {
@@ -71,6 +73,7 @@ func (h *InventoryHandler) GetStockCard(c *gin.Context) {
 
 	query := database.DB.Model(&models.StockMovement{}).
 		Where("company_id = ? AND product_id = ?", companyID, productID).
+		Scopes(warehouseScope(c, "warehouse_id")).
 		Preload("Product.BaseUnit").Preload("Warehouse").Preload("User")
 
 	if warehouseID != "" && warehouseID != "all" {
@@ -325,7 +328,7 @@ func (h *InventoryHandler) GetStockCard(c *gin.Context) {
 func (h *InventoryHandler) GetItemEntries(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		like := "%" + search + "%"
@@ -402,6 +405,8 @@ func (h *InventoryHandler) CreateItemEntry(c *gin.Context) {
 			UnitID      *uuid.UUID `json:"unit_id"`
 			UnitName    string     `json:"unit_name"`
 			UnitPrice   float64    `json:"unit_price"`
+			BatchNumber string     `json:"batch_number"`
+			ExpiredDate *string    `json:"expired_date"`
 		} `json:"items" binding:"required"`
 	}
 
@@ -457,10 +462,13 @@ func (h *InventoryHandler) CreateItemEntry(c *gin.Context) {
 			UnitName:    it.UnitName,
 			UnitPrice:   it.UnitPrice,
 			TotalPrice:  itemTotal,
+			BatchNumber: strings.TrimSpace(it.BatchNumber),
+			ExpiredDate: parseDateStrPtr(it.ExpiredDate),
 		})
 	}
 
 	entry := models.ItemEntry{
+		Status:        "MENUNGGU_VERIFIKASI",
 		CompanyID:     companyID,
 		BranchID:      branchID,
 		WarehouseID:   req.WarehouseID,
@@ -489,57 +497,155 @@ func (h *InventoryHandler) CreateItemEntry(c *gin.Context) {
 			return
 		}
 
-		// Mutate stock IN
-		_, err := services.MutateStock(tx, services.StockMutationParams{
+	}
+
+	// Stok & jurnal BELUM dibukukan: menunggu verifikasi Admin (isi No. Batch & ED).
+	tx.Commit()
+	utils.SendCreated(c, "Barang masuk "+entry.DocNo+" disimpan dan menunggu verifikasi Admin (isi No. Batch & ED). Stok bertambah setelah diverifikasi.", entry)
+}
+
+// VerifyItemEntry — Admin memverifikasi barang masuk: mengisi No. Batch & ED per item, lalu stok
+// masuk per batch (ikut FEFO & penelusuran batch) dan jurnal Persediaan vs Pendapatan Lain-lain dibukukan.
+func (h *InventoryHandler) VerifyItemEntry(c *gin.Context) {
+	if isUserGudang(c) {
+		utils.SendError(c, http.StatusForbidden, "Akses ditolak: verifikasi barang masuk hanya dapat dilakukan oleh Admin, bukan Petugas Gudang.", nil)
+		return
+	}
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	userID := c.MustGet("user_id").(uuid.UUID)
+	userName := c.GetString("username")
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		utils.SendError(c, http.StatusBadRequest, "ID tidak valid", nil)
+		return
+	}
+	var req struct {
+		Items []struct {
+			ID          uuid.UUID `json:"id" binding:"required"`
+			BatchNumber string    `json:"batch_number"`
+			ExpiredDate *string   `json:"expired_date"`
+		} `json:"items"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Data verifikasi tidak valid", err.Error())
+		return
+	}
+
+	tx := database.DB.Begin()
+	var entry models.ItemEntry
+	if err := tx.Raw("SELECT * FROM item_entries WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE", id, companyID).Scan(&entry).Error; err != nil || entry.ID == uuid.Nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusNotFound, "Barang masuk tidak ditemukan", nil)
+		return
+	}
+	if entry.Status != "MENUNGGU_VERIFIKASI" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Barang masuk ini sudah diverifikasi sebelumnya", nil)
+		return
+	}
+	var items []models.ItemEntryItem
+	tx.Preload("Product").Where("item_entry_id = ?", entry.ID).Find(&items)
+	for i := range items {
+		if items[i].ProductName == "" && items[i].Product != nil {
+			items[i].ProductName = items[i].Product.Name
+		}
+	}
+
+	input := map[uuid.UUID]struct {
+		Batch string
+		Exp   *time.Time
+	}{}
+	for _, it := range req.Items {
+		input[it.ID] = struct {
+			Batch string
+			Exp   *time.Time
+		}{strings.TrimSpace(it.BatchNumber), parseDateStrPtr(it.ExpiredDate)}
+	}
+
+	var subTotal float64
+	for i := range items {
+		it := &items[i]
+		if in, ok := input[it.ID]; ok {
+			if in.Batch != "" {
+				it.BatchNumber = in.Batch
+			}
+			if in.Exp != nil {
+				it.ExpiredDate = in.Exp
+			}
+		}
+		if it.BatchNumber == "" || it.ExpiredDate == nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("No. Batch dan Tanggal Kedaluwarsa (ED) wajib diisi untuk %s", it.ProductName), nil)
+			return
+		}
+		tx.Model(it).Updates(map[string]interface{}{"batch_number": it.BatchNumber, "expired_date": it.ExpiredDate})
+
+		if _, err := services.MutateStock(tx, services.StockMutationParams{
 			CompanyID:    companyID,
-			BranchID:     branchID,
-			WarehouseID:  req.WarehouseID,
-			ProductID:    entryItems[i].ProductID,
+			BranchID:     entry.BranchID,
+			WarehouseID:  entry.WarehouseID,
+			ProductID:    it.ProductID,
 			DocType:      "ITEM_IN",
 			DocNo:        entry.DocNo,
 			MovementType: "IN",
-			Qty:          entryItems[i].Qty,
-			UnitCost:     entryItems[i].UnitPrice,
-			Notes:        fmt.Sprintf("Item Masuk: %s (%s)", entry.DocNo, entry.Notes),
+			Qty:          it.Qty,
+			UnitCost:     it.UnitPrice,
+			BatchNumber:  it.BatchNumber,
+			ExpiredDate:  it.ExpiredDate,
+			Notes:        fmt.Sprintf("Item Masuk: %s (Batch: %s) %s", entry.DocNo, it.BatchNumber, entry.Notes),
 			CreatedBy:    userID,
-		})
-		if err != nil {
+		}); err != nil {
 			tx.Rollback()
 			utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
+		services.AssignExpiryBarcode(tx, entry.WarehouseID, it.ProductID, it.BatchNumber, it.ExpiredDate)
+		subTotal += it.Qty * it.UnitPrice
 	}
 
-	// Double-entry accounting: Debit Persediaan (1-1300) vs Kredit Pendapatan Lain-lain / Penyesuaian (4-9000 or 5-2201)
 	if subTotal > 0 {
-		var entries []services.JournalEntryParam
-		entries = append(entries, services.JournalEntryParam{
-			AccountCode: "1-1300",
-			Debit:       subTotal,
-			Credit:      0,
-			Description: fmt.Sprintf("Item Masuk Persediaan %s", entry.DocNo),
-		})
-		entries = append(entries, services.JournalEntryParam{
-			AccountCode: "4-9000",
-			Debit:       0,
-			Credit:      subTotal,
-			Description: fmt.Sprintf("Penyesuaian Masuk %s", entry.DocNo),
-		})
-
-		_, _ = services.PostDoubleEntryJournal(tx, services.JournalPostParams{
+		if _, errJ := services.PostDoubleEntryJournal(tx, services.JournalPostParams{
 			CompanyID:   companyID,
-			BranchID:    branchID,
-			Date:        txnDate,
+			BranchID:    entry.BranchID,
+			Date:        entry.Date,
 			RefType:     "ITEM_IN",
 			RefNo:       entry.DocNo,
 			Description: fmt.Sprintf("Jurnal Item Masuk %s", entry.DocNo),
 			CreatedBy:   userID,
-			Entries:     entries,
-		})
+			Entries: []services.JournalEntryParam{
+				{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: subTotal, Description: fmt.Sprintf("Item Masuk Persediaan %s", entry.DocNo)},
+				{AccountCode: services.OtherIncomeAccountCode(tx, companyID), Credit: subTotal, Description: fmt.Sprintf("Penyesuaian Masuk %s", entry.DocNo)},
+			},
+		}); errJ != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal: "+errJ.Error(), nil)
+			return
+		}
 	}
 
+	now := time.Now()
+	if err := tx.Model(&models.ItemEntry{}).Where("id = ?", entry.ID).Updates(map[string]interface{}{
+		"status": "POSTED", "verified_at": now, "verified_by": userID, "verified_by_name": userName,
+	}).Error; err != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui status barang masuk", err.Error())
+		return
+	}
 	tx.Commit()
-	utils.SendCreated(c, "Transaksi item masuk berhasil disimpan", entry)
+	utils.SendSuccess(c, "Barang masuk "+entry.DocNo+" terverifikasi. Stok per batch & jurnal telah dibukukan.", gin.H{"id": entry.ID, "status": "POSTED"})
+}
+
+// parseDateStrPtr menerima "2006-01-02" atau RFC3339; kosong → nil.
+func parseDateStrPtr(v *string) *time.Time {
+	if v == nil || strings.TrimSpace(*v) == "" {
+		return nil
+	}
+	for _, layout := range []string{"2006-01-02", time.RFC3339, "2006-01-02T15:04:05Z07:00", "2006-01-02T15:04:05.000Z"} {
+		if t, err := time.Parse(layout, strings.TrimSpace(*v)); err == nil {
+			return &t
+		}
+	}
+	return nil
 }
 
 func (h *InventoryHandler) UpdateItemEntry(c *gin.Context) {
@@ -597,6 +703,16 @@ func (h *InventoryHandler) DeleteItemEntry(c *gin.Context) {
 		return
 	}
 
+	var cur models.ItemEntry
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&cur).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Item masuk tidak ditemukan", nil)
+		return
+	}
+	if cur.Status != "MENUNGGU_VERIFIKASI" {
+		utils.SendError(c, http.StatusBadRequest, "Barang masuk yang sudah diverifikasi tidak dapat dihapus demi integritas stok dan akuntansi. Gunakan Barang Keluar untuk mengoreksi.", nil)
+		return
+	}
+
 	tx := database.DB.Begin()
 	tx.Where("item_entry_id = ?", id).Delete(&models.ItemEntryItem{})
 	if err := tx.Where("id = ? AND company_id = ?", id, companyID).Delete(&models.ItemEntry{}).Error; err != nil {
@@ -616,7 +732,7 @@ func (h *InventoryHandler) DeleteItemEntry(c *gin.Context) {
 func (h *InventoryHandler) GetItemExits(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		like := "%" + search + "%"
@@ -814,19 +930,19 @@ func (h *InventoryHandler) CreateItemExit(c *gin.Context) {
 	if totalCost > 0 {
 		var entries []services.JournalEntryParam
 		entries = append(entries, services.JournalEntryParam{
-			AccountCode: "6-4000",
+			AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"),
 			Debit:       totalCost,
 			Credit:      0,
 			Description: fmt.Sprintf("Beban Item Keluar %s", exit.DocNo),
 		})
 		entries = append(entries, services.JournalEntryParam{
-			AccountCode: "1-1300",
+			AccountCode: services.InventoryAccountCode(tx, companyID),
 			Debit:       0,
 			Credit:      totalCost,
 			Description: fmt.Sprintf("Pengurangan Persediaan Item Keluar %s", exit.DocNo),
 		})
 
-		_, _ = services.PostDoubleEntryJournal(tx, services.JournalPostParams{
+		if _, errJ := services.PostDoubleEntryJournal(tx, services.JournalPostParams{
 			CompanyID:   companyID,
 			BranchID:    branchID,
 			Date:        txnDate,
@@ -835,7 +951,11 @@ func (h *InventoryHandler) CreateItemExit(c *gin.Context) {
 			Description: fmt.Sprintf("Jurnal Item Keluar %s", exit.DocNo),
 			CreatedBy:   userID,
 			Entries:     entries,
-		})
+		}); errJ != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal: "+errJ.Error(), nil)
+			return
+		}
 	}
 
 	tx.Commit()
@@ -916,7 +1036,7 @@ func (h *InventoryHandler) DeleteItemExit(c *gin.Context) {
 func (h *InventoryHandler) GetTransferOrders(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		like := "%" + search + "%"
@@ -1174,7 +1294,7 @@ func (h *InventoryHandler) DeleteTransferOrder(c *gin.Context) {
 func (h *InventoryHandler) GetTransfers(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		like := "%" + search + "%"
@@ -1469,7 +1589,7 @@ func (h *InventoryHandler) DeleteTransfer(c *gin.Context) {
 func (h *InventoryHandler) GetInitialStock(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Where("company_id = ?", companyID)
+	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
 
 	if search := c.Query("search"); search != "" {
 		like := "%" + search + "%"
@@ -1596,9 +1716,12 @@ func (h *InventoryHandler) CreateInitialStock(c *gin.Context) {
 		}
 		tx.Create(&balance)
 	} else {
-		balance.Qty = req.Qty
-		balance.AvailableQty = req.Qty
-		balance.AvgCost = req.UnitPrice
+		// Gabungkan dengan stok yang sudah ada (rata-rata bergerak), jangan ditimpa
+		if newQty := balance.Qty + req.Qty; newQty > 0 && balance.Qty > 0 {
+			balance.AvgCost = (balance.Qty*balance.AvgCost + req.Qty*req.UnitPrice) / newQty
+		} else {
+			balance.AvgCost = req.UnitPrice
+		}
 		tx.Save(&balance)
 	}
 
@@ -1618,6 +1741,7 @@ func (h *InventoryHandler) CreateInitialStock(c *gin.Context) {
 		Notes:        "Saldo Awal Item",
 		CreatedBy:    userID,
 	})
+	resyncBalanceQty(tx, req.WarehouseID, req.ProductID)
 
 	tx.Commit()
 	utils.SendCreated(c, "Saldo awal item berhasil disimpan", entry)
@@ -1669,11 +1793,17 @@ func (h *InventoryHandler) UpdateInitialStock(c *gin.Context) {
 
 	// Sync stock balance
 	var balance models.StockBalance
+	tx.Model(&models.StockMovement{}).
+		Where("warehouse_id = ? AND product_id = ? AND doc_type = 'OPENING'", entry.WarehouseID, entry.ProductID).
+		Updates(map[string]interface{}{"qty": entry.Qty, "cost_per_unit": entry.UnitPrice, "total_cost": entry.TotalPrice})
 	if err := tx.Where("warehouse_id = ? AND product_id = ?", entry.WarehouseID, entry.ProductID).First(&balance).Error; err == nil {
-		balance.Qty = entry.Qty
-		balance.AvailableQty = entry.Qty
-		balance.AvgCost = entry.UnitPrice
-		tx.Save(&balance)
+		var others int64
+		tx.Model(&models.StockMovement{}).Where("warehouse_id = ? AND product_id = ? AND doc_type <> 'OPENING'", entry.WarehouseID, entry.ProductID).Count(&others)
+		if others == 0 {
+			balance.AvgCost = entry.UnitPrice
+			tx.Save(&balance)
+		}
+		resyncBalanceQty(tx, entry.WarehouseID, entry.ProductID)
 	}
 
 	tx.Commit()
@@ -1698,6 +1828,7 @@ func (h *InventoryHandler) DeleteInitialStock(c *gin.Context) {
 
 	tx.Where("warehouse_id = ? AND product_id = ? AND doc_type = 'OPENING'", entry.WarehouseID, entry.ProductID).Delete(&models.StockMovement{})
 	tx.Delete(&entry)
+	resyncBalanceQty(tx, entry.WarehouseID, entry.ProductID)
 
 	tx.Commit()
 	utils.SendSuccess(c, "Saldo awal berhasil dihapus", nil)
@@ -1721,7 +1852,7 @@ func (h *InventoryHandler) DeleteAllInitialStock(c *gin.Context) {
 func (h *InventoryHandler) GetStockOpnames(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	var opnames []models.StockOpname
-	database.DB.Where("company_id = ?", companyID).
+	database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
 		Preload("Warehouse").Preload("User").Preload("Items.Product").
 		Order("date DESC").Find(&opnames)
 
@@ -1843,18 +1974,18 @@ func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
 		var entries []services.JournalEntryParam
 		if totalVarianceValue > 0 {
 			entries = append(entries,
-				services.JournalEntryParam{AccountCode: "1-1300", Debit: totalVarianceValue, Credit: 0, Description: "Koreksi Fisik Lebih Stok Opname"},
-				services.JournalEntryParam{AccountCode: "4-9000", Debit: 0, Credit: totalVarianceValue, Description: "Pendapatan Selisih Stok Opname"},
+				services.JournalEntryParam{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: totalVarianceValue, Credit: 0, Description: "Koreksi Fisik Lebih Stok Opname"},
+				services.JournalEntryParam{AccountCode: services.OtherIncomeAccountCode(tx, companyID), Debit: 0, Credit: totalVarianceValue, Description: "Pendapatan Selisih Stok Opname"},
 			)
 		} else {
 			lossVal := -totalVarianceValue
 			entries = append(entries,
-				services.JournalEntryParam{AccountCode: "6-4000", Debit: lossVal, Credit: 0, Description: "Beban Selisih Stok Opname Hilang/Rusak"},
-				services.JournalEntryParam{AccountCode: "1-1300", Debit: 0, Credit: lossVal, Description: "Koreksi Fisik Kurang Persediaan"},
+				services.JournalEntryParam{AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"), Debit: lossVal, Credit: 0, Description: "Beban Selisih Stok Opname Hilang/Rusak"},
+				services.JournalEntryParam{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: 0, Credit: lossVal, Description: "Koreksi Fisik Kurang Persediaan"},
 			)
 		}
 
-		_, _ = services.PostDoubleEntryJournal(tx, services.JournalPostParams{
+		if _, errJ := services.PostDoubleEntryJournal(tx, services.JournalPostParams{
 			CompanyID:   companyID,
 			BranchID:    branchID,
 			Date:        time.Now(),
@@ -1863,7 +1994,11 @@ func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
 			Description: fmt.Sprintf("Jurnal Penyesuaian Hasil Stok Opname %s", opname.OpnameNo),
 			CreatedBy:   userID,
 			Entries:     entries,
-		})
+		}); errJ != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal: "+errJ.Error(), nil)
+			return
+		}
 	}
 
 	tx.Commit()
@@ -1955,7 +2090,7 @@ func (h *InventoryHandler) GetExpiredDrugs(c *gin.Context) {
 		Preload("Category").
 		Preload("Brand").
 		Preload("BaseUnit").
-		Preload("StockBalances")
+		Preload("StockBalances", "warehouse_id IN (?)", viewWarehouseIDs(c))
 
 	if categoryID != "" && categoryID != "ALL" && categoryID != "-- Semua Jenis --" {
 		q = q.Where("category_id = ?", categoryID)
@@ -2155,4 +2290,14 @@ func (h *InventoryHandler) UpdateDrugExpiry(c *gin.Context) {
 	})
 
 	utils.SendSuccess(c, "Data batch dan tanggal kadaluarsa produk berhasil diperbarui", prod)
+}
+
+// resyncBalanceQty menyamakan qty saldo stok dengan kartu stok (total IN - OUT).
+func resyncBalanceQty(tx *gorm.DB, warehouseID, productID uuid.UUID) {
+	var qty float64
+	tx.Model(&models.StockMovement{}).
+		Where("warehouse_id = ? AND product_id = ?", warehouseID, productID).
+		Select("COALESCE(SUM(CASE WHEN movement_type = 'IN' THEN qty WHEN movement_type = 'OUT' THEN -qty ELSE 0 END), 0)").
+		Scan(&qty)
+	tx.Exec("UPDATE stock_balances SET qty = ?, available_qty = ? - COALESCE(reserved_qty, 0) WHERE warehouse_id = ? AND product_id = ?", qty, qty, warehouseID, productID)
 }

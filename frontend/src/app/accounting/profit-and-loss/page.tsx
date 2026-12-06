@@ -265,7 +265,7 @@ export default function ProfitAndLossPage() {
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 space-y-3 text-xs select-none relative print:bg-white print:p-0">
+    <div className="flex flex-col h-full min-h-0 overflow-y-auto [&>*]:shrink-0 space-y-3 text-xs select-none relative pr-1 print:bg-white print:p-0 print:overflow-visible">
       {/* ======================================================== */}
       {/* 1. HEADER: Title, Breadcrumbs, Action Buttons            */}
       {/* ======================================================== */}
@@ -763,7 +763,7 @@ export default function ProfitAndLossPage() {
       {/* ======================================================== */}
       {/* 5. DETAIL LAPORAN LABA RUGI (HIERARCHICAL STATEMENT)     */}
       {/* ======================================================== */}
-      <div className="flex-1 min-h-0 bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col print:border-none print:shadow-none">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs flex flex-col print:border-none print:shadow-none">
         {/* Table Toolbar */}
         <div className="shrink-0 p-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <div className="flex items-center gap-2">
@@ -809,7 +809,7 @@ export default function ProfitAndLossPage() {
         </div>
 
         {/* Scrollable Statement Area */}
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto p-3 sm:p-4 space-y-4 print:p-0 print:space-y-3">
+        <div className="overflow-x-auto p-3 sm:p-4 space-y-4 print:p-0 print:space-y-3">
           {/* ---------------------------------------------------- */}
           {/* SEKSI 1: PENDAPATAN OPERASIONAL (REVENUE)            */}
           {/* ---------------------------------------------------- */}

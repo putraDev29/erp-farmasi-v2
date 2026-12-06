@@ -124,6 +124,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 			"company":    user.Company,
 			"branch":     user.Branch,
 			"customer":   customer,
+			"is_owner":   user.IsOwner,
 		},
 	})
 }
@@ -189,6 +190,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		"company":     user.Company,
 		"branch":      user.Branch,
 		"customer":    customer,
+		"is_owner":    user.IsOwner,
 	})
 }
 

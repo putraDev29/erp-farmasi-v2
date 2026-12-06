@@ -51,6 +51,8 @@ type User struct {
 	FullName            string     `gorm:"size:150;not null" json:"full_name"`
 	Phone               string     `gorm:"size:30" json:"phone"`
 	IsActive            bool       `gorm:"default:true" json:"is_active"`
+	// Owner: boleh membuka semua unit usaha (PBF & Apotek) dan semua cabang
+	IsOwner             bool       `gorm:"default:false" json:"is_owner"`
 	LastLoginAt         *time.Time `json:"last_login_at"`
 	LoginPeriodActive   bool       `gorm:"default:false" json:"login_period_active"`
 	LoginPeriodFrom     string     `gorm:"size:10;default:'08:00'" json:"login_period_from"`
