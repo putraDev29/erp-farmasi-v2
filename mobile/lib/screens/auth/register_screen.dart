@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/customer_service.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_text_field.dart';
 import '../customer/customer_main_screen.dart';
@@ -193,14 +194,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     const SizedBox(height: 4),
                     DropdownButtonFormField<String>(
                       value: _pharmacyType,
+                      isExpanded: true,
                       decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-                      items: const [
-                        DropdownMenuItem(value: 'APOTEK', child: Text('Apotek')),
-                        DropdownMenuItem(value: 'KLINIK', child: Text('Klinik')),
-                        DropdownMenuItem(value: 'RUMAH_SAKIT', child: Text('Rumah Sakit (RS)')),
-                        DropdownMenuItem(value: 'PBF', child: Text('Pedagang Besar Farmasi (PBF)')),
-                        DropdownMenuItem(value: 'TOKO_OBAT', child: Text('Toko Obat Berizin')),
-                      ],
+                      items: [for (final t in pharmacyTypes.entries) DropdownMenuItem(value: t.key, child: Text(t.value, overflow: TextOverflow.ellipsis))],
                       onChanged: (v) => setState(() => _pharmacyType = v ?? 'APOTEK'),
                     ),
                   ],

@@ -3,3 +3,6 @@ backend.exe
 backend_test.exe
 .env
 *.log
+
+# Kunci Firebase service account (RAHASIA)
+secrets/

@@ -96,21 +96,23 @@ export function saleToKeluaran(s: any, sellerNpwp: string, opt: KeluaranOptions)
   const items: any[] = (s.items || []).filter((it: any) => num(it.qty) > 0);
   const salePct = num(s.tax_percent);
   const use04 = opt.trxCode === "04";
+  // PPN Include: harga & potongan di faktur sudah termasuk PPN, Coretax butuh nilai sebelum PPN (DPP)
+  const toDpp = (v: number) => (s.tax_include && salePct > 0 ? r2((v * 100) / (100 + salePct)) : v);
 
   // Potongan nota (Pot % / Pot Nota / nominal + promo + point) dibagi proporsional ke tiap barang
-  const lineNet = items.map((it) => Math.max(0, num(it.qty) * num(it.unit_price) - num(it.discount)));
+  const lineNet = items.map((it) => Math.max(0, num(it.qty) * toDpp(num(it.unit_price)) - toDpp(num(it.discount))));
   const sumNet = lineNet.reduce((a, b) => a + b, 0);
-  const notaDisc = Math.min(num(s.discount), sumNet);
+  const notaDisc = Math.min(toDpp(num(s.discount)), sumNet);
   let allocated = 0;
 
   const goods: KeluaranGood[] = items.map((it, i) => {
     const qty = num(it.qty);
-    const price = num(it.unit_price);
+    const price = toDpp(num(it.unit_price));
     const gross = qty * price;
     let share = sumNet > 0 ? r2((lineNet[i] / sumNet) * notaDisc) : 0;
     if (i === items.length - 1) share = r2(notaDisc - allocated); // sisa pembulatan ke baris terakhir
     allocated = r2(allocated + share);
-    const totalDiscount = r2(num(it.discount) + share);
+    const totalDiscount = r2(toDpp(num(it.discount)) + share);
     const taxBase = r2(gross - totalDiscount);
     const otherTaxBase = use04 ? r2((taxBase * 11) / 12) : taxBase;
     const vatRate = use04 ? 12 : salePct;

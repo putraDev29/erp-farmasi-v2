@@ -4,6 +4,7 @@ import React, { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { X, Printer, Check, Building, Phone } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { kasirPaymentName } from "./KasirPayment";
 
 interface StrukKasirThermalModalProps {
   isOpen: boolean;
@@ -107,6 +108,9 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
               padding: 4px;
               line-height: 1.25;
             }
+            .flex { display: flex; }
+            .justify-between { justify-content: space-between; gap: 6px; }
+            .uppercase { text-transform: uppercase; }
             .text-center { text-align: center; }
             .text-right { text-align: right; }
             .font-bold { font-weight: bold; }
@@ -151,6 +155,7 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
   const total = Number(sale?.total_amount || 0);
   const paid = Number(sale?.paid_amount || sale?.total_amount || 0);
   const change = Number(sale?.change_amount || 0);
+  const payments: any[] = sale?.payments || [];
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-2xs flex items-center justify-center p-3 select-none animate-in fade-in duration-150">
@@ -215,7 +220,7 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
               </div>
               <div className="flex justify-between">
                 <span>Tipe Trans:</span>
-                <span className="font-semibold text-emerald-800">RETAIL OTC (CASH)</span>
+                <span className="font-semibold text-emerald-800">RETAIL OTC</span>
               </div>
             </div>
 
@@ -270,17 +275,28 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
                 <span>TOTAL :</span>
                 <span className="text-sm">{formatCurrency(total)}</span>
               </div>
-              <div className="flex justify-between text-slate-800 pt-0.5">
-                <span>TUNAI (KASIR) :</span>
-                <span className="font-bold">{formatCurrency(paid)}</span>
-              </div>
+              {payments.length > 0 ? (
+                payments.map((p: any, i: number) => (
+                  <div key={p.id || i} className="flex justify-between text-slate-800 pt-0.5">
+                    <span className="uppercase">{kasirPaymentName(p)} :</span>
+                    <span className="font-bold">{formatCurrency(p.amount)}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="flex justify-between text-slate-800 pt-0.5">
+                  <span>BAYAR :</span>
+                  <span className="font-bold">{formatCurrency(paid)}</span>
+                </div>
+              )}
+              {payments.length > 1 && (
+                <div className="flex justify-between text-slate-800">
+                  <span>TOTAL BAYAR :</span>
+                  <span className="font-bold">{formatCurrency(paid + change)}</span>
+                </div>
+              )}
               <div className="flex justify-between font-bold text-emerald-800">
                 <span>KEMBALIAN :</span>
                 <span>{formatCurrency(change)}</span>
-              </div>
-              <div className="flex justify-between text-[9px] text-slate-500 pt-0.5">
-                <span>Akun Kas :</span>
-                <span>1-1110 - KAS KECIL</span>
               </div>
             </div>
 

@@ -25,6 +25,14 @@ import {
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { DokumenSPSalesViewer } from "./DokumenSPSalesViewer";
+import {
+  FULFILLMENT_STAGES,
+  FULFILLMENT_STATUS_LABEL,
+  FulfillmentScanPanel,
+  FulfillmentShippingPanel,
+  fulfillmentStep,
+  useFulfillmentDetail,
+} from "./FulfillmentStagePanels";
 
 interface AlurPenjualanModalProps {
   isOpen: boolean;
@@ -96,6 +104,11 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
       return res.data?.data || null;
     },
     enabled: isOpen && !!saleId,
+    // Nota alur picking yang belum selesai: cek berkala sebagai cadangan bila kabar realtime terlewat
+    refetchInterval: (q: any) => {
+      const d = q?.state?.data;
+      return d?.fulfillment_status && (d?.status || "").toUpperCase() !== "SELESAI" ? 15000 : false;
+    },
   });
 
   // Sync state when sale loads
@@ -140,12 +153,33 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
   const isShipped = status === "DIKIRIM" || status === "SELESAI" || !!sale?.warehouse_shipped_at;
   const isReceived = status === "SELESAI" || !!sale?.received_date;
 
+  // Nota alur picking (PBF): Pesanan → Gudang/Picker → Checker → Pengiriman → Selesai
+  const isFF = !!sale?.fulfillment_status;
+  const ffStep = isFF ? fulfillmentStep(sale) : 0;
+  const { data: ffDetail, isLoading: ffLoading, refetch: refetchFF } = useFulfillmentDetail(saleId, isOpen && isFF);
+  const stages = isFF ? FULFILLMENT_STAGES : SALES_STAGES;
+
+  // Kabar realtime dari HP (picker/checker) untuk nota ini → tahapan langsung diperbarui tanpa Refresh
+  useEffect(() => {
+    if (!isOpen || !saleId) return;
+    const h = (e: Event) => {
+      if ((e as CustomEvent).detail?.sale_id !== saleId) return;
+      refetch();
+      if (isFF) refetchFF();
+    };
+    window.addEventListener("ff-web-event", h);
+    return () => window.removeEventListener("ff-web-event", h);
+  }, [isOpen, saleId, isFF, refetch, refetchFF]);
+  const lastStep = stages.length;
+
   if (isReceived) {
     currentStep = 4;
   } else if (isShipped) {
     currentStep = 3;
   } else if (status === "MENUNGGU_PENGIRIMAN" || status === "APPROVED" || status === "DIPROSES" || status === "DRAFT") {
     currentStep = 2;
+  } else if (isFF) {
+    currentStep = 2; // belum dikirim: riwayat lama memperlakukannya sebagai tahap gudang
   } else if (status === "POSTED") {
     // POS retail or direct completed sale
     currentStep = isPaid ? 4 : 4;
@@ -153,7 +187,8 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
     currentStep = 1;
   }
 
-  const activeStep = selectedStep ?? currentStep;
+  const stepNow = isFF ? ffStep : currentStep;
+  const activeStep = selectedStep ?? stepNow;
 
   // Ship Mutation (HANYA Petugas Gudang - Verifikasi Fisik & Nomor Batch / ED)
   const shipMutation = useMutation({
@@ -236,6 +271,8 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
                   className={`text-[10px] px-2 py-0.5 rounded-full font-bold shadow-2xs ${
                     status === "SELESAI"
                       ? "bg-emerald-500 text-white"
+                      : isFF && status !== "DIKIRIM"
+                      ? "bg-amber-500 text-white"
                       : status === "DIKIRIM"
                       ? "bg-indigo-600 text-white"
                       : status === "MENUNGGU_PENGIRIMAN" || status === "APPROVED"
@@ -245,6 +282,8 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
                 >
                   {status === "SELESAI"
                     ? "Selesai Diterima"
+                    : isFF && status !== "DIKIRIM"
+                    ? FULFILLMENT_STATUS_LABEL[sale?.fulfillment_status] || sale?.fulfillment_status
                     : status === "DIKIRIM"
                     ? "Dalam Pengiriman"
                     : status === "MENUNGGU_PENGIRIMAN" || status === "APPROVED"
@@ -302,9 +341,9 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
         {/* 2. PROGRESS STEPPER (Teks di bawah ikon seperti Alur Pembelian) */}
         <div className="shrink-0 bg-slate-50 border-b border-slate-200 px-4 py-3">
           <div className="flex items-center justify-between max-w-3xl mx-auto">
-            {SALES_STAGES.map((stage, idx) => {
-              const isPassed = stage.step < currentStep || (stage.step === 4 && isPaid);
-              const isCurrent = stage.step === currentStep && !(stage.step === 4 && isPaid);
+            {stages.map((stage, idx) => {
+              const isPassed = stage.step < stepNow || (stage.step === lastStep && stepNow === lastStep && isPaid);
+              const isCurrent = stage.step === stepNow && !(stage.step === lastStep && isPaid);
               const isViewing = stage.step === activeStep && activeTab === "action";
 
               return (
@@ -350,12 +389,12 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
                     </span>
                   </button>
 
-                  {idx < SALES_STAGES.length - 1 && (
+                  {idx < stages.length - 1 && (
                     <div
                       className={`flex-1 h-0.5 mx-2 -mt-5 transition-colors ${
-                        idx < currentStep - 1 || (currentStep === 4 && isPaid)
+                        idx < stepNow - 1 || (stepNow === lastStep && isPaid)
                           ? "bg-emerald-500"
-                          : idx === currentStep - 1 && !(currentStep === 4 && isPaid)
+                          : idx === stepNow - 1 && !(stepNow === lastStep && isPaid)
                           ? "bg-blue-300"
                           : "bg-slate-200"
                       }`}
@@ -495,8 +534,19 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
                 </div>
               )}
 
+              {/* ALUR PICKING (PBF): Picker, Checker, Pengiriman */}
+              {isFF && activeStep === 2 && (
+                <FulfillmentScanPanel stage="PICK" detail={ffDetail} loading={ffLoading} currentStep={stepNow} />
+              )}
+              {isFF && activeStep === 3 && (
+                <FulfillmentScanPanel stage="CHECK" detail={ffDetail} loading={ffLoading} currentStep={stepNow} />
+              )}
+              {isFF && activeStep === 4 && (
+                <FulfillmentShippingPanel sale={sale} currentStep={stepNow} />
+              )}
+
               {/* TAHAP 2: VERIFIKASI FISIK & OBAT OLEH GUDANG (Muncul jika activeStep === 2) */}
-              {activeStep === 2 && (
+              {!isFF && activeStep === 2 && (
                 <div className="p-4 rounded-xl border border-indigo-300 ring-2 ring-indigo-50 bg-white shadow-2xs space-y-3">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <div className="flex items-center gap-2.5">
@@ -664,7 +714,7 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
               )}
 
               {/* TAHAP 3: VERIFIKASI ADMIN SETELAH GUDANG & PENGIRIMAN EKSPEDISI / SERAH TERIMA */}
-              {activeStep === 3 && (
+              {!isFF && activeStep === 3 && (
                 <div className="p-4 rounded-xl border border-teal-300 ring-2 ring-teal-50 bg-white shadow-2xs space-y-3">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <div className="flex items-center gap-2.5">
@@ -884,7 +934,7 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
               )}
 
               {/* TAHAP 4: STATUS PELUNASAN PIUTANG & SELESAI (Muncul jika activeStep === 4) */}
-              {activeStep === 4 && (
+              {activeStep === lastStep && (
                 <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-2xs space-y-3">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <div className="flex items-center gap-2.5">
@@ -897,7 +947,7 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
                       </div>
                       <div>
                         <h4 className="font-bold text-xs text-slate-900">
-                          Tahap 4: Pembayaran &amp; Pelunasan Piutang Penjualan
+                          {isFF ? "Tahap 5: Selesai — Pembayaran & Pelunasan Piutang" : "Tahap 4: Pembayaran & Pelunasan Piutang Penjualan"}
                         </h4>
                         <p className="text-[10.5px] text-slate-500">
                           {isPaid

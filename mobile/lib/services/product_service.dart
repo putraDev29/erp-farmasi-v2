@@ -8,10 +8,7 @@ class ProductService {
     String? search,
     String? categoryId,
   }) async {
-    final queryParams = <String, String>{
-      'page_size': '100',
-      'limit': '100',
-    };
+    final queryParams = <String, String>{};
     if (search != null && search.isNotEmpty) {
       queryParams['search'] = search;
     }
@@ -19,7 +16,7 @@ class ProductService {
       queryParams['category_id'] = categoryId;
     }
 
-    final uri = Uri.parse(ApiConfig.products).replace(queryParameters: queryParams);
+    final uri = Uri.parse('${ApiConfig.customerApp}/products').replace(queryParameters: queryParams);
     final res = await ApiClient.get(uri.toString());
 
     List<dynamic> list = [];

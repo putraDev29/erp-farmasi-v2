@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
 import '../../config/app_theme.dart';
 import '../../models/purchase_model.dart';
 import '../../services/warehouse_service.dart';
-import '../../widgets/custom_button.dart';
-import '../../widgets/custom_text_field.dart';
 import '../../widgets/status_badge.dart';
 
+/// Verifikasi Gudang (pembelian): gudang TIDAK menginput apa pun.
+/// Data dokumen, qty, batch & ED diinput Admin; gudang hanya mencocokkan fisik barang
+/// dengan data tersebut, mencentang tiap item, lalu menekan Verifikasi.
 class PurchaseReceiveDetailScreen extends StatefulWidget {
   final PurchaseModel purchase;
 
@@ -16,668 +19,266 @@ class PurchaseReceiveDetailScreen extends StatefulWidget {
 }
 
 class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScreen> {
-  final _doNumberController = TextEditingController();
-  final _pbfInvoiceNoController = TextEditingController();
-  final _taxInvoiceNoController = TextEditingController();
-  final _notesController = TextEditingController();
+  late final List<bool> _ok = List.filled(widget.purchase.items.length, false);
+  bool _busy = false;
 
-  late List<PurchaseItemModel> _items;
-  late List<TextEditingController> _batchControllers;
-  late List<TextEditingController> _edControllers;
-  late List<TextEditingController> _qtyControllers;
-  bool _isLoading = false;
+  PurchaseModel get p => widget.purchase;
+  bool get _editable => p.isWaitingReceipt;
+  int get _checked => _ok.where((v) => v).length;
+  bool get _allChecked => _ok.isNotEmpty && _checked == _ok.length;
 
-  @override
-  void initState() {
-    super.initState();
-    _doNumberController.text = widget.purchase.pbfDeliveryOrderNo ?? '';
-    _pbfInvoiceNoController.text = widget.purchase.pbfInvoiceNo ?? '';
-    _taxInvoiceNoController.text = widget.purchase.taxInvoiceNo ?? '';
-    _notesController.text = widget.purchase.notes ?? '';
-
-    _items = widget.purchase.items.map((it) {
-      return PurchaseItemModel(
-        id: it.id,
-        productId: it.productId,
-        productCode: it.productCode,
-        productName: it.productName,
-        unitName: it.unitName,
-        qty: it.qty,
-        receivedQty: it.receivedQty > 0 ? it.receivedQty : it.qty,
-        batchNumber: it.batchNumber.isNotEmpty
-            ? it.batchNumber
-            : 'BATCH-${DateTime.now().year}${DateTime.now().month.toString().padLeft(2, '0')}',
-        expiredDate: it.expiredDate.isNotEmpty
-            ? it.expiredDate
-            : '${DateTime.now().year + 2}-12-31',
-        unitPrice: it.unitPrice,
-        lineTotal: it.lineTotal,
-      );
-    }).toList();
-
-    _batchControllers = _items.map((it) => TextEditingController(text: it.batchNumber)).toList();
-    _edControllers = _items.map((it) => TextEditingController(text: it.expiredDate)).toList();
-    _qtyControllers = _items.map((it) => TextEditingController(text: it.receivedQty.toInt().toString())).toList();
+  String _q(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+  String _ed(String s) {
+    if (s.isEmpty) return '-';
+    final d = DateTime.tryParse(s);
+    if (d == null) return s;
+    return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
   }
 
-  @override
-  void dispose() {
-    _doNumberController.dispose();
-    _pbfInvoiceNoController.dispose();
-    _taxInvoiceNoController.dispose();
-    _notesController.dispose();
-    for (var c in _batchControllers) {
-      c.dispose();
-    }
-    for (var c in _edControllers) {
-      c.dispose();
-    }
-    for (var c in _qtyControllers) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _pickExpiredDate(int index) async {
-    DateTime initial = DateTime.now().add(const Duration(days: 730));
-    try {
-      if (_items[index].expiredDate.isNotEmpty) {
-        initial = DateTime.parse(_items[index].expiredDate);
-      }
-    } catch (_) {}
-
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now().add(const Duration(days: 3650)),
-      helpText: 'PILIH EXPIRED DATE OBAT',
-      cancelText: 'BATAL',
-      confirmText: 'PILIH',
-    );
-
-    if (picked != null) {
-      final formatted = "${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}";
-      setState(() {
-        _items[index].expiredDate = formatted;
-        _edControllers[index].text = formatted;
-      });
-    }
-  }
-
-  Future<void> _handleSubmitVerification() async {
-    if (_doNumberController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Nomor Surat Jalan PBF wajib diisi'),
-          backgroundColor: AppTheme.error,
-        ),
-      );
-      return;
-    }
-
-    for (int i = 0; i < _items.length; i++) {
-      final it = _items[i];
-      if (it.batchNumber.trim().isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Nomor batch untuk "${it.productName}" wajib diisi'),
-            backgroundColor: AppTheme.error,
-          ),
-        );
-        return;
-      }
-      if (it.expiredDate.trim().isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Expired date untuk "${it.productName}" wajib diisi'),
-            backgroundColor: AppTheme.error,
-          ),
-        );
-        return;
-      }
-    }
-
-    final confirm = await showDialog<bool>(
+  Future<void> _verify() async {
+    if (!_allChecked) return;
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.verified_outlined, color: AppTheme.primaryDark, size: 22),
-            SizedBox(width: 8),
-            Text('Simpan Verifikasi Gudang?', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-          ],
-        ),
+        title: const Text('Verifikasi barang?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         content: Text(
-          'Pastikan nomor batch dan tanggal kadaluarsa (ED) sudah sesuai dengan fisik kemasan obat yang tiba dari ${widget.purchase.supplierName}.\n\nSetelah disimpan, data akan diteruskan ke Admin / Apoteker untuk persetujuan resmi.',
-          style: const TextStyle(fontSize: 12, height: 1.35),
+          'Semua ${p.items.length} item fisik dari ${p.supplierName} sudah sesuai dengan data faktur.\n\nFaktur diteruskan ke Admin untuk persetujuan.',
+          style: const TextStyle(fontSize: 13, height: 1.35),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Periksa Kembali'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Periksa Lagi')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryDark,
-              foregroundColor: Colors.white,
-            ),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.success, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Ya, Simpan'),
+            child: const Text('Ya, Verifikasi'),
           ),
         ],
       ),
     );
+    if (ok != true) return;
+    await _send(notes: '');
+  }
 
-    if (confirm != true) return;
+  /// Ada selisih: gudang tidak mengubah data, hanya melapor ke Admin.
+  Future<void> _reportIssue() async {
+    final c = TextEditingController();
+    final note = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(18, 16, 18, 18 + MediaQuery.of(ctx).viewInsets.bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Laporkan Ketidaksesuaian', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          const Text('Tulis item yang tidak sesuai (qty kurang, batch / ED beda, rusak). Admin yang memperbaiki data.',
+              style: TextStyle(color: AppTheme.textSecondary, fontSize: 12.5)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final r in const ['Qty kurang', 'Batch beda', 'ED beda', 'Barang rusak', 'Barang tidak ada'])
+              ActionChip(label: Text(r), onPressed: () => c.text = c.text.isEmpty ? r : '${c.text}, $r'),
+          ]),
+          const SizedBox(height: 10),
+          TextField(
+            controller: c,
+            autofocus: true,
+            maxLines: 3,
+            decoration: InputDecoration(hintText: 'Contoh: ABBOCATH 24G datang 45 pcs, faktur 50', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.warning, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(ctx, c.text.trim()),
+              child: const Text('KIRIM KE ADMIN', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ]),
+      ),
+    );
+    if (note == null || note.isEmpty) return;
+    await _send(notes: 'TIDAK SESUAI: $note');
+  }
 
-    setState(() => _isLoading = true);
-
+  Future<void> _send({required String notes}) async {
+    setState(() => _busy = true);
     try {
-      final itemsPayload = _items.map((it) {
-        return {
-          'product_id': it.productId,
-          'qty': it.receivedQty,
-          'received_qty': it.receivedQty,
-          'batch_number': it.batchNumber.trim(),
-          'expired_date': it.expiredDate.trim(),
-        };
-      }).toList();
-
-      await WarehouseService.receivePurchaseGoods(
-        purchaseId: widget.purchase.id,
-        pbfDeliveryOrderNo: _doNumberController.text.trim(),
-        pbfInvoiceNo: _pbfInvoiceNoController.text.trim(),
-        taxInvoiceNo: _taxInvoiceNoController.text.trim(),
-        notes: _notesController.text.trim(),
-        items: itemsPayload,
-      );
-
+      // items kosong = hanya verifikasi; data faktur (input Admin) tidak diubah
+      await WarehouseService.receivePurchaseGoods(purchaseId: p.id, notes: notes, items: const []);
       if (!mounted) return;
-      setState(() => _isLoading = false);
-
-      showDialog(
+      HapticFeedback.mediumImpact();
+      await showDialog(
         context: context,
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          icon: const Icon(Icons.check_circle_rounded, color: AppTheme.success, size: 48),
-          title: const Text('Pemeriksaan Fisik Selesai!', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          content: const Text(
-            'Fisik barang telah berhasil dicatat beserta No. Batch dan Expired Date.\n\nStatus transaksi berubah menjadi "Verifikasi Gudang" dan siap disetujui oleh Apoteker Penanggung Jawab di Web ERP.',
-            style: TextStyle(fontSize: 12.5, height: 1.35),
+          icon: Icon(notes.isEmpty ? Icons.check_circle_rounded : Icons.report_rounded, color: notes.isEmpty ? AppTheme.success : AppTheme.warning, size: 48),
+          title: Text(notes.isEmpty ? 'Barang terverifikasi' : 'Laporan terkirim', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          content: Text(
+            notes.isEmpty ? 'Faktur diteruskan ke Admin untuk persetujuan.' : 'Admin menerima catatan ketidaksesuaian dan memperbaiki data faktur.',
+            style: const TextStyle(fontSize: 13),
           ),
           actions: [
             ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.success,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              ),
-              onPressed: () {
-                Navigator.pop(ctx);
-                Navigator.pop(context);
-              },
+              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.success, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(ctx),
               child: const Text('Kembali ke Daftar'),
             ),
           ],
         ),
       );
+      if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      setState(() => _isLoading = false);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal verifikasi: $e'), backgroundColor: AppTheme.error),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: ${e.toString().replaceAll('Exception: ', '')}'), backgroundColor: AppTheme.error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
+  Widget _info(String label, String? value) => Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+          const SizedBox(height: 2),
+          Text((value ?? '').isEmpty ? '-' : value!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final p = widget.purchase;
-    final isEditable = p.isWaitingReceipt;
-
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         elevation: 0,
         backgroundColor: Colors.white,
         foregroundColor: AppTheme.textPrimary,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              p.invoiceNo,
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.primaryDark,
-              ),
-            ),
-            const Text(
-              'Pemeriksaan Fisik Penerimaan Pembelian',
-              style: TextStyle(fontSize: 10.5, color: AppTheme.textSecondary),
-            ),
-          ],
-        ),
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
-        ),
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(p.invoiceNo, style: const TextStyle(fontFamily: 'monospace', fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
+          const Text('Verifikasi Fisik Barang Masuk', style: TextStyle(fontSize: 10.5, color: AppTheme.textSecondary)),
+        ]),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Status Card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+      body: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 24), children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(Icons.domain_rounded, size: 16, color: Color(0xFF0284C7)),
+              const SizedBox(width: 6),
+              Expanded(child: Text(p.supplierName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold))),
+              StatusBadge(status: p.verificationStatus),
+            ]),
+            const SizedBox(height: 4),
+            Text('${p.warehouseName}${(p.poOrderNo ?? '').isNotEmpty ? ' • PO ${p.poOrderNo}' : ''}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+            const Divider(height: 22),
+            Row(children: [_info('No. Surat Jalan PBF', p.pbfDeliveryOrderNo), _info('No. Faktur PBF', p.pbfInvoiceNo)]),
+            if ((p.notes ?? '').isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('Catatan: ${p.notes}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+            ],
+          ]),
+        ),
+        const SizedBox(height: 12),
+        if (_editable)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(12)),
+            child: const Row(children: [
+              Icon(Icons.info_outline, color: Color(0xFF2563EB), size: 20),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('Cocokkan fisik barang dengan data di bawah, lalu centang item yang sesuai. Data diinput Admin — tidak perlu mengetik apa pun.',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF1E3A8A))),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.domain_rounded, size: 16, color: Color(0xFF0284C7)),
-                          const SizedBox(width: 6),
-                          Text(
-                            p.supplierName,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      StatusBadge(status: p.verificationStatus),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          'Gudang: ${p.warehouseName}',
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
-                        ),
-                      ),
-                      if (p.poOrderNo != null && p.poOrderNo!.isNotEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE0F2FE),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            'Ref PO: ${p.poOrderNo}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF0369A1),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // Form Dokumen Fisik PBF
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.description_outlined, size: 18, color: AppTheme.primaryDark),
-                      SizedBox(width: 8),
-                      Text(
-                        'Kelengkapan Dokumen Fisik PBF',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  CustomTextField(
-                    label: 'No. Surat Jalan PBF (Wajib) *',
-                    hint: 'Contoh: DO/2026/XI/001...',
-                    controller: _doNumberController,
-                    enabled: isEditable,
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: CustomTextField(
-                          label: 'No. Faktur PBF',
-                          hint: 'INV-PBF/123...',
-                          controller: _pbfInvoiceNoController,
-                          enabled: isEditable,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: CustomTextField(
-                          label: 'No. Faktur Pajak',
-                          hint: '010.002-26...',
-                          controller: _taxInvoiceNoController,
-                          enabled: isEditable,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  CustomTextField(
-                    label: 'Catatan Fisik Pengiriman PBF',
-                    hint: 'Kondisi kemasan utuh, segel baik...',
-                    controller: _notesController,
-                    enabled: isEditable,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // Item Check & Batch Allocation
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.medication_rounded, size: 18, color: Color(0xFF0284C7)),
-                          SizedBox(width: 8),
-                          Text(
-                            'Pemeriksaan Fisik Batch & ED',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE0F2FE),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '${_items.length} Item',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0284C7)),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Periksa fisik obat, cocokkan jumlah, nomor batch, dan tanggal kedaluwarsa.',
-                    style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-                  ),
-                  const SizedBox(height: 14),
-
-                  ..._items.asMap().entries.map((entry) {
-                    final idx = entry.key;
-                    final it = entry.value;
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                                ),
-                                child: const Icon(Icons.science_outlined, size: 18, color: AppTheme.primaryDark),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      it.productName,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                    Text(
-                                      'Kode: ${it.productCode} • Satuan: ${it.unitName}',
-                                      style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Qty Row
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text('Qty Pesan (Faktur)', style: TextStyle(fontSize: 9.5, color: AppTheme.textSecondary)),
-                                      Text(
-                                        '${it.qty.toInt()} ${it.unitName}',
-                                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: AppTheme.primaryDark.withValues(alpha: 0.5)),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text('Qty Fisik Datang *', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
-                                      TextFormField(
-                                        controller: _qtyControllers[idx],
-                                        enabled: isEditable,
-                                        keyboardType: TextInputType.number,
-                                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                                        decoration: const InputDecoration(
-                                          isDense: true,
-                                          contentPadding: EdgeInsets.symmetric(vertical: 4),
-                                          border: InputBorder.none,
-                                          enabledBorder: InputBorder.none,
-                                          focusedBorder: InputBorder.none,
-                                        ),
-                                        onChanged: (v) {
-                                          it.receivedQty = double.tryParse(v) ?? it.qty;
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-
-                          // Batch & ED Row
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text('Nomor Batch *', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF0369A1))),
-                                    const SizedBox(height: 4),
-                                    Container(
-                                      height: 38,
-                                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(color: const Color(0xFFCBD5E1)),
-                                      ),
-                                      child: TextField(
-                                        controller: _batchControllers[idx],
-                                        enabled: isEditable,
-                                        style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace', fontWeight: FontWeight.bold),
-                                        decoration: const InputDecoration(
-                                          isDense: true,
-                                          contentPadding: EdgeInsets.symmetric(vertical: 9),
-                                          hintText: 'BATCH-001...',
-                                          border: InputBorder.none,
-                                          enabledBorder: InputBorder.none,
-                                          focusedBorder: InputBorder.none,
-                                        ),
-                                        onChanged: (v) => it.batchNumber = v,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text('Expired Date (ED) *', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF0369A1))),
-                                    const SizedBox(height: 4),
-                                    InkWell(
-                                      onTap: isEditable ? () => _pickExpiredDate(idx) : null,
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Container(
-                                        height: 38,
-                                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: const Color(0xFFCBD5E1)),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                it.expiredDate.isNotEmpty ? it.expiredDate : 'YYYY-MM-DD',
-                                                style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  fontFamily: 'monospace',
-                                                  fontWeight: FontWeight.bold,
-                                                  color: it.expiredDate.isNotEmpty ? AppTheme.textPrimary : AppTheme.textMuted,
-                                                ),
-                                              ),
-                                            ),
-                                            const Icon(Icons.calendar_today_rounded, size: 15, color: Color(0xFF0284C7)),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Action Button
-            if (isEditable) ...[
-              CustomButton(
-                text: 'Simpan Verifikasi Fisik Gudang',
-                icon: Icons.check_circle_outline_rounded,
-                isLoading: _isLoading,
-                onPressed: _handleSubmitVerification,
-              ),
-            ] else ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.success.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.check_circle_rounded, color: AppTheme.success, size: 22),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        p.isApprovedByAdmin
-                            ? 'Faktur telah resmi disetujui oleh Apoteker dan stok obat telah masuk ke sistem.'
-                            : 'Pemeriksaan fisik gudang telah selesai disimpan. Menunggu persetujuan Apoteker di Web ERP.',
-                        style: const TextStyle(fontSize: 11.5, color: Color(0xFF15803D), height: 1.3),
+            ]),
+          ),
+        const SizedBox(height: 12),
+        Row(children: [
+          const Text('Barang', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          const Spacer(),
+          if (_editable) Text('$_checked/${p.items.length} sesuai', style: TextStyle(fontWeight: FontWeight.bold, color: _allChecked ? AppTheme.success : AppTheme.textSecondary)),
+        ]),
+        const SizedBox(height: 8),
+        for (var i = 0; i < p.items.length; i++) _itemCard(i),
+      ]),
+      bottomNavigationBar: !_editable
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Color(0xFFE2E8F0)))),
+                child: Row(children: [
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      height: 52,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(foregroundColor: AppTheme.warning, side: const BorderSide(color: AppTheme.warning)),
+                        onPressed: _busy ? null : _reportIssue,
+                        child: const Text('Tidak Sesuai', style: TextStyle(fontWeight: FontWeight.bold)),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 3,
+                    child: SizedBox(
+                      height: 52,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: AppTheme.success, foregroundColor: Colors.white),
+                        onPressed: _allChecked && !_busy ? _verify : null,
+                        icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.verified),
+                        label: Text(_allChecked ? 'VERIFIKASI' : 'Centang semua item', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ),
+                ]),
               ),
-            ],
-            const SizedBox(height: 20),
-          ],
+            ),
+    );
+  }
+
+  Widget _itemCard(int i) {
+    final it = p.items[i];
+    final on = _ok[i];
+    Widget cell(String label, String value) => Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondary)),
+            Text(value, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
+          ]),
+        );
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 10),
+      color: on ? const Color(0xFFF0FDF4) : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: on ? AppTheme.success : const Color(0xFFE2E8F0), width: on ? 1.6 : 1)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: _editable ? () => setState(() => _ok[i] = !on) : null,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (_editable)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Icon(on ? Icons.check_circle : Icons.radio_button_unchecked, color: on ? AppTheme.success : const Color(0xFFCBD5E1), size: 28),
+              ),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(it.productName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                Text(it.productCode, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                const SizedBox(height: 8),
+                Row(children: [
+                  cell('Qty', '${_q(it.qty)} ${it.unitName}'),
+                  cell('Batch', it.batchNumber.isEmpty ? '-' : it.batchNumber),
+                  cell('ED', _ed(it.expiredDate)),
+                ]),
+              ]),
+            ),
+          ]),
         ),
       ),
     );

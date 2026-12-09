@@ -8,55 +8,21 @@ class CustomerService {
     return CustomerModel.fromJson(res['data']);
   }
 
-  static Future<CustomerModel> updateBusinessRegistration({
-    required String customerId,
-    required String businessName,
-    required String pharmacyType,
-    String? phone,
-    String? email,
-    String? address,
-    String? city,
-    String? province,
-    String? nib,
-    String? operationalLicenseNumber,
-    String? npwp,
-    String? siaNumber,
-    String? siaExpiryDate,
-    String? apjName,
-    String? apjStraNumber,
-    String? apjSipaNumber,
-    String? apjSipaExpiryDate,
-    String? apjPhone,
-    String? apjEmail,
-  }) async {
-    final body = {
-      'name': businessName,
-      'pharmacy_type': pharmacyType,
-      'is_pharmacy_facility': true,
-      'phone': phone,
-      'email': email,
-      'address': address,
-      'city': city,
-      'province': province,
-      'nib': nib,
-      'operational_license_number': operationalLicenseNumber,
-      'npwp': npwp,
-      'sia_number': siaNumber,
-      'sia_expiry_date': siaExpiryDate,
-      'apj_name': apjName,
-      'apj_stra_number': apjStraNumber,
-      'apj_sipa_number': apjSipaNumber,
-      'apj_sipa_expiry_date': apjSipaExpiryDate,
-      'apj_phone': apjPhone,
-      'apj_email': apjEmail,
-      'customer_status': 'Menunggu Verifikasi', // Sent for Admin approval
-    };
-
-    final res = await ApiClient.put(
-      '${ApiConfig.customers}/$customerId',
-      body: body,
-    );
-
-    return CustomerModel.fromJson(res['data']);
+  /// Kirim data usaha. Status verifikasi ditentukan server.
+  static Future<({CustomerModel customer, String message})> updateBusiness(String customerId, Map<String, dynamic> body) async {
+    final res = await ApiClient.put('${ApiConfig.customers}/$customerId', body: body);
+    return (customer: CustomerModel.fromJson(res['data']), message: '${res['message'] ?? ''}');
   }
 }
+
+/// Jenis fasilitas, sama dengan pilihan di Master Pelanggan web.
+const pharmacyTypes = {
+  'APOTEK': 'Apotek',
+  'KLINIK': 'Klinik',
+  'RUMAH_SAKIT': 'Rumah Sakit (RS)',
+  'PBF': 'PBF',
+  'TOKO_OBAT': 'Toko Obat Berizin',
+  'PUSKESMAS': 'Puskesmas / Faskes Pemda',
+  'PRAKTEK_MANDIRI': 'Dokter Praktek Mandiri',
+  'LAINNYA': 'Lainnya',
+};

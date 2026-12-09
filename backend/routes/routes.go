@@ -61,10 +61,15 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 		}
 
 		// Protected routes
+		// WebSocket realtime HP (token JWT lewat query ?token=)
+		api.GET("/ws", handlers.RealtimeWS(cfg))
+
 		protected := api.Group("")
 		protected.Use(middleware.AuthMiddleware(cfg))
 		// Pemisahan data PBF / Apotek: record ber-:id harus milik unit usaha aktif
 		protected.Use(middleware.CompanyGuard(database.DB))
+		// Akun pelanggan hanya boleh memakai endpoint aplikasi pelanggan
+		protected.Use(handlers.CustomerOnlyRoutes())
 		{
 			// Auth Profile
 			protected.GET("/auth/me", authHandler.Me)
@@ -106,6 +111,8 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Master Data
 			protected.GET("/products", masterHandler.GetProducts)
+			protected.GET("/products/barcode-sheet", masterHandler.GetProductBarcodeSheet)
+			protected.POST("/products/barcode-import", masterHandler.ImportProductBarcodes)
 			protected.GET("/products/:id", masterHandler.GetProductByID)
 			protected.POST("/products", masterHandler.CreateProduct)
 			protected.POST("/products/upload", masterHandler.UploadProductImage)
@@ -234,6 +241,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.POST("/inventory/item-entries", inventoryHandler.CreateItemEntry)
 			protected.PUT("/inventory/item-entries/:id", inventoryHandler.UpdateItemEntry)
 			protected.POST("/inventory/item-entries/:id/verify", inventoryHandler.VerifyItemEntry)
+			protected.GET("/inventory/expiry-labels", inventoryHandler.GetExpiryLabels)
 			protected.DELETE("/inventory/item-entries/:id", inventoryHandler.DeleteItemEntry)
 
 			// Item Keluar
@@ -321,12 +329,14 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Sales & POS
 			protected.GET("/sales/orders", salesHandler.GetSalesOrders)
+			protected.GET("/sales/orders/merge-candidates", salesHandler.GetOrderMergeCandidates)
 			protected.GET("/sales/orders/:id", salesHandler.GetSalesOrder)
 			protected.POST("/sales/orders", salesHandler.CreateSalesOrder)
 			protected.PUT("/sales/orders/:id", salesHandler.UpdateSalesOrder)
 			protected.DELETE("/sales/orders/:id", salesHandler.DeleteSalesOrder)
 			protected.POST("/sales/orders/:id/approve", salesHandler.ApproveSalesOrder)
 			protected.PUT("/sales/orders/:id/approve", salesHandler.ApproveSalesOrder)
+			protected.POST("/sales/orders/:id/reject", salesHandler.RejectSalesOrder)
 			protected.POST("/sales/orders/:id/process", salesHandler.ProcessSalesOrder)
 			protected.POST("/sales/orders/:id/ship", salesHandler.ShipSalesOrder)
 			protected.POST("/sales/orders/:id/receive", salesHandler.ReceiveSalesOrder)
@@ -334,6 +344,60 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/sales/orders/:id/print-data", salesHandler.GetSalesOrderPrintData)
 			protected.POST("/sales/orders/:id/print", salesHandler.PrintSalesOrder)
 			protected.GET("/sales/orders/:id/payment-history", salesHandler.GetSalesOrderPaymentHistory)
+
+			// Alur picking & pengecekan PBF (HP picker & checker)
+			protected.POST("/devices/register", handlers.RegisterDevice)
+			protected.POST("/devices/unregister", handlers.UnregisterDevice)
+			protected.GET("/fulfillment/queue", salesHandler.GetFulfillmentQueue)
+			protected.GET("/fulfillment/settings", salesHandler.GetFulfillmentSetting)
+			protected.PUT("/fulfillment/settings", salesHandler.UpdateFulfillmentSetting)
+			// Aplikasi HP Sales lapangan
+			protected.GET("/customer-app/products", salesHandler.CustomerAppProducts)
+			protected.GET("/customer-app/orders", salesHandler.CustomerAppOrders)
+			protected.POST("/customer-app/orders", salesHandler.CustomerAppCreateOrder)
+			protected.GET("/customer-app/orders/:id", salesHandler.CustomerAppOrderDetail)
+			protected.POST("/customer-app/orders/:id/receive", salesHandler.CustomerAppReceiveOrder)
+			protected.GET("/sales-app/form", salesHandler.SalesAppForm)
+			protected.GET("/sales-app/customers", salesHandler.SalesAppCustomers)
+			protected.GET("/sales-app/products", salesHandler.SalesAppProducts)
+			protected.GET("/sales-app/orders", salesHandler.SalesAppOrders)
+			protected.GET("/sales-app/orders/:id", salesHandler.SalesAppOrderDetail)
+			protected.GET("/fulfillment/me", salesHandler.GetFulfillmentMe)
+			protected.GET("/fulfillment/history", salesHandler.GetFulfillmentHistory)
+			protected.GET("/fulfillment/print-jobs", salesHandler.ListPrintJobs)
+			protected.POST("/fulfillment/print-jobs/:jid/claim", salesHandler.ClaimPrintJob)
+			protected.POST("/fulfillment/print-jobs/:jid/done", salesHandler.FinishPrintJob)
+			protected.PUT("/fulfillment/me/ready", salesHandler.SetFulfillmentReady)
+			protected.GET("/fulfillment/workers", salesHandler.GetFulfillmentWorkers)
+			protected.GET("/fulfillment/cancellations", salesHandler.GetFulfillmentCancellations)
+			protected.POST("/fulfillment/cancellations/ack", salesHandler.AckFulfillmentCancellations)
+			protected.POST("/fulfillment/:id/cancellations/checker-ack", salesHandler.CheckerAckCancellations)
+			protected.POST("/fulfillment/cancellations/:cid/return", salesHandler.ReturnCancelledToRack)
+			protected.DELETE("/fulfillment/ship-groups/:gid/sales/:saleId", salesHandler.RemoveFromShipGroup)
+			protected.GET("/fulfillment/shipping", salesHandler.GetShippingList)
+			protected.GET("/fulfillment/shipping/label", salesHandler.GetShippingLabel)
+			protected.GET("/fulfillment/drivers", salesHandler.GetDeliveryDrivers)
+			protected.GET("/fulfillment/my-deliveries", salesHandler.GetMyDeliveries)
+			protected.POST("/fulfillment/ship", salesHandler.ShipFulfillment)
+			protected.POST("/fulfillment/ship/proof", salesHandler.UploadDeliveryProof)
+			protected.POST("/fulfillment/ship/cancel", salesHandler.CancelDelivery)
+			protected.GET("/fulfillment/:id", salesHandler.GetFulfillmentDetail)
+			protected.GET("/fulfillment/:id/logs", salesHandler.GetFulfillmentLogs)
+			protected.POST("/fulfillment/:id/problem", salesHandler.ReportFulfillmentProblem)
+			protected.POST("/fulfillment/:id/reject-item", salesHandler.RejectFulfillmentItem)
+			protected.DELETE("/fulfillment/:id/reject-item/:itemId", salesHandler.UnrejectFulfillmentItem)
+			protected.POST("/fulfillment/:id/cancel-items", salesHandler.CancelFulfillmentItems)
+			protected.POST("/fulfillment/:id/claim", salesHandler.ClaimFulfillment)
+			protected.POST("/fulfillment/:id/print", salesHandler.RequestFakturPrint)
+			protected.POST("/fulfillment/:id/handover", salesHandler.HandoverFulfillment)
+			protected.POST("/fulfillment/:id/assign", salesHandler.AssignFulfillmentPicker)
+			protected.POST("/fulfillment/:id/scan", salesHandler.ScanFulfillment)
+			protected.DELETE("/fulfillment/:id/picks/:pickId", salesHandler.UndoFulfillmentScan)
+			protected.POST("/fulfillment/:id/release", salesHandler.ReleaseFulfillment)
+			protected.POST("/fulfillment/:id/finish", salesHandler.FinishFulfillment)
+			protected.POST("/fulfillment/:id/short", salesHandler.ShortFulfillment)
+			protected.POST("/fulfillment/:id/reject", salesHandler.RejectFulfillment)
+			protected.PUT("/fulfillment/:id/revise", salesHandler.ReviseFulfillment)
 
 			protected.GET("/sales", salesHandler.GetSales)
 			protected.GET("/sales/kasir-customer", salesHandler.GetKasirCustomer)
@@ -351,6 +415,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.PUT("/sales/:id/ship", salesHandler.ShipSale)
 
 			// Sales Returns
+			protected.GET("/warehouse/returns", salesHandler.GetGudangReturns)
 			protected.GET("/sales/returns", salesHandler.GetSalesReturns)
 			protected.GET("/sales/returns/:id", salesHandler.GetSalesReturn)
 			protected.POST("/sales/returns", salesHandler.CreateSalesReturn)
@@ -363,6 +428,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.DELETE("/sales/returns/:id", salesHandler.DeleteSalesReturn)
 			protected.GET("/sales/returnable-items", salesHandler.GetReturnableSalesItems)
 			protected.GET("/sales/product-batches", purchaseHandler.GetProductBatchesForReturn)
+			protected.GET("/sales/sellable-stock", salesHandler.GetSellableStock)
 
 			// Sales Price History
 			protected.GET("/sales/price-history", salesHandler.GetSalesPriceHistory)

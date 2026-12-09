@@ -19,6 +19,7 @@ import { useAuthStore } from "@/lib/auth-store";
 import { useGoBack } from "@/lib/navigation";
 import { UnitSwitcher } from "./UnitSwitcher";
 import AlertBell from "./AlertBell";
+import FulfillmentNotifier from "./FulfillmentNotifier";
 
 export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSidebar }) => {
   const pathname = usePathname();
@@ -171,6 +172,15 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   } else if (pathname.includes("/sales/orders")) {
     pageTitle = "Pesanan Penjualan (SO)";
     pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/print-station")) {
+    pageTitle = "Stasiun Cetak Faktur";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/shipping")) {
+    pageTitle = "Pengiriman Barang";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/fulfillment")) {
+    pageTitle = "Picking & Pengecekan Nota";
+    pageCategory = "Penjualan";
   } else if (pathname.includes("/sales/invoices")) {
     pageTitle = "Faktur Penjualan (Grosir)";
     pageCategory = "Penjualan";
@@ -277,6 +287,7 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
 
         {/* Notification Bell */}
         <AlertBell />
+        <FulfillmentNotifier />
 
         {/* User Profile Pill & Dropdown */}
         <div className="relative">

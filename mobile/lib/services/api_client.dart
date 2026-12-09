@@ -87,6 +87,16 @@ class ApiClient {
     return _handleResponse(response);
   }
 
+  static Future<dynamic> postFiles(String url, {required Map<String, String> fields, required List<String> filePaths, String fieldName = 'files'}) async {
+    final request = http.MultipartRequest('POST', Uri.parse(url))
+      ..headers.addAll(await _getHeaders(isMultipart: true))
+      ..fields.addAll(fields);
+    for (final p in filePaths) {
+      request.files.add(await http.MultipartFile.fromPath(fieldName, p));
+    }
+    return _handleResponse(await http.Response.fromStream(await request.send()));
+  }
+
   static dynamic _handleResponse(http.Response response) {
     dynamic body;
     try {

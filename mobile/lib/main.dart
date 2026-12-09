@@ -6,9 +6,12 @@ import 'providers/cart_provider.dart';
 import 'providers/catalog_provider.dart';
 import 'providers/warehouse_provider.dart';
 import 'screens/splash_screen.dart';
+import 'screens/fulfillment/cancel_alert_screen.dart';
+import 'services/notification_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await NotificationService.init();
   runApp(const ErpFarmasiApp());
 }
 
@@ -26,6 +29,7 @@ class ErpFarmasiApp extends StatelessWidget {
       ],
       child: MaterialApp(
         title: 'ERP Farmasi Mobile',
+        navigatorKey: CancelAlert.navigatorKey,
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         home: const SplashScreen(),

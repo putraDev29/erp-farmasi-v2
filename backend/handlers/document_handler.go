@@ -134,6 +134,10 @@ func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 		return
 	}
 
+	if !ownsDocument(c, entityType, entityID) {
+		return
+	}
+
 	if docType == "" {
 		if uploadMode == "BUNDLE" {
 			docType = "BUNDLE_ALL"
@@ -260,14 +264,6 @@ func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 				database.DB.Model(&models.PurchaseOrder{}).Where("id = ?", entityID).Update("pbf_document_url", webPath)
 			} else if entityType == "purchase" {
 				database.DB.Model(&models.Purchase{}).Where("id = ?", entityID).Update("pbf_document_url", webPath)
-			} else if entityType == "customer" {
-				// Bila pelanggan baru upload dokumen atau perbaikan dokumen, status otomatis menjadi "Menunggu Verifikasi"
-				var cust models.Customer
-				if errC := database.DB.Where("id = ? AND company_id = ?", entityID, companyID).First(&cust).Error; errC == nil {
-					if !cust.IsVerified && (cust.CustomerStatus == "Ditolak" || cust.CustomerStatus == "Terdaftar" || cust.CustomerStatus == "") {
-						database.DB.Model(&cust).Update("customer_status", "Menunggu Verifikasi")
-					}
-				}
 			}
 		}
 	}
@@ -275,6 +271,11 @@ func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 	if len(savedAttachments) == 0 {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan file", nil)
 		return
+	}
+
+	if entityType == "customer" {
+		// Dokumen baru / perbaikan → kembali menunggu verifikasi, Admin diberi tahu bila dari aplikasi pelanggan
+		customerDocumentChanged(c, companyID, entityID, docType, "mengunggah")
 	}
 
 	utils.SendSuccess(c, fmt.Sprintf("%d dokumen berhasil diunggah", len(savedAttachments)), savedAttachments)
@@ -295,6 +296,10 @@ func (h *DocumentHandler) GetDocuments(c *gin.Context) {
 	entityID, err := uuid.Parse(entityIDStr)
 	if err != nil {
 		utils.SendError(c, http.StatusBadRequest, "entity_id tidak valid", err.Error())
+		return
+	}
+
+	if !ownsDocument(c, entityType, entityID) {
 		return
 	}
 
@@ -324,6 +329,14 @@ func (h *DocumentHandler) GetDocuments(c *gin.Context) {
 		}
 	}
 
+	// Faktur dari pesanan: Surat Pesanan yang dilampirkan di SO ikut tampil
+	if entityType == "sale" && (docType == "" || docType == "SURAT_PESANAN") {
+		var spDocs []models.DocumentAttachment
+		database.DB.Where("company_id = ? AND entity_type = 'sales_order' AND document_type = 'SURAT_PESANAN' AND entity_id IN (SELECT sales_order_id FROM sales WHERE id = ? AND company_id = ?)", companyID, entityID, companyID).
+			Order("created_at desc").Preload("User").Preload("Approver").Find(&spDocs)
+		docs = append(docs, spDocs...)
+	}
+
 	utils.SendSuccess(c, "Daftar dokumen berhasil diambil", docs)
 }
 
@@ -343,12 +356,20 @@ func (h *DocumentHandler) DeleteDocument(c *gin.Context) {
 		utils.SendError(c, http.StatusNotFound, "Dokumen tidak ditemukan", err.Error())
 		return
 	}
+	if !ownsDocument(c, doc.EntityType, doc.EntityID) {
+		return
+	}
 	if !hasDocumentPermission(c, doc.EntityType, "edit") {
 		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk mengubah dokumen ini", "")
 		return
 	}
 	if !hasDocumentPermission(c, doc.EntityType, "delete") {
 		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk menghapus dokumen ini", "")
+		return
+	}
+
+	if doc.EntityType == "customer" && doc.ApprovalStatus == "APPROVED" && isUserPelanggan(c) {
+		utils.SendError(c, http.StatusForbidden, "Dokumen yang sudah disetujui tidak bisa dihapus. Unggah berkas baru untuk menggantinya.", nil)
 		return
 	}
 
@@ -367,6 +388,9 @@ func (h *DocumentHandler) DeleteDocument(c *gin.Context) {
 		database.DB.Model(&models.Purchase{}).Where("id = ? AND pbf_document_url = ?", doc.EntityID, doc.FilePath).Update("pbf_document_url", nil)
 	}
 
+	if doc.EntityType == "customer" {
+		customerDocumentChanged(c, companyID, doc.EntityID, doc.DocumentType, "menghapus")
+	}
 	utils.SendSuccess(c, "Dokumen berhasil dihapus", nil)
 }
 
@@ -391,6 +415,9 @@ func (h *DocumentHandler) UpdateDocument(c *gin.Context) {
 	var doc models.DocumentAttachment
 	if err := database.DB.Where("id = ? AND company_id = ?", docID, companyID).First(&doc).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Dokumen tidak ditemukan", err.Error())
+		return
+	}
+	if !ownsDocument(c, doc.EntityType, doc.EntityID) {
 		return
 	}
 	if !hasDocumentPermission(c, doc.EntityType, "edit") {
@@ -511,6 +538,9 @@ func (h *DocumentHandler) UpdateDocument(c *gin.Context) {
 	}
 
 	database.DB.Preload("User").Preload("Approver").First(&doc, doc.ID)
+	if doc.EntityType == "customer" {
+		customerDocumentChanged(c, companyID, doc.EntityID, doc.DocumentType, "memperbarui")
+	}
 	utils.SendSuccess(c, "Dokumen berhasil diperbarui", doc)
 }
 
@@ -551,12 +581,19 @@ func (h *DocumentHandler) ApproveDocument(c *gin.Context) {
 		utils.SendError(c, http.StatusNotFound, "Dokumen tidak ditemukan", err.Error())
 		return
 	}
+	if !ownsDocument(c, doc.EntityType, doc.EntityID) {
+		return
+	}
 	if !hasDocumentPermission(c, doc.EntityType, "edit") {
 		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk mengubah dokumen ini", "")
 		return
 	}
 	if !hasDocumentPermission(c, doc.EntityType, "delete") {
 		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk menghapus dokumen ini", "")
+		return
+	}
+
+	if doc.EntityType == "customer" && !canVerifyCustomer(c) {
 		return
 	}
 
@@ -577,40 +614,34 @@ func (h *DocumentHandler) ApproveDocument(c *gin.Context) {
 		return
 	}
 
-	// Two-way synchronization with Customer status
+	// Status pelanggan mengikuti hasil pemeriksaan dokumen, dan hasilnya dikirim ke aplikasi pelanggan
 	if doc.EntityType == "customer" {
 		var cust models.Customer
-		if errC := database.DB.Where("id = ? AND company_id = ?", doc.EntityID, companyID).First(&cust).Error; errC == nil {
-			if status == "REJECTED" {
-				cust.CustomerStatus = "Ditolak"
-				cust.IsVerified = false
-				rejectNote := req.Notes
-				if strings.TrimSpace(rejectNote) == "" {
-					rejectNote = "Dokumen tidak memenuhi standar CDOB BPOM"
+		if database.DB.Where("id = ? AND company_id = ?", doc.EntityID, companyID).First(&cust).Error == nil {
+			label := strings.ReplaceAll(doc.DocumentType, "_", " ")
+			changed := true
+			switch {
+			case status == "REJECTED":
+				reason := strings.TrimSpace(req.Notes)
+				if reason == "" {
+					reason = "Dokumen tidak memenuhi standar CDOB BPOM"
 				}
-				cust.VerifiedNotes = fmt.Sprintf("Dokumen %s ditolak: %s", doc.DocumentType, rejectNote)
-				database.DB.Save(&cust)
-			} else if status == "APPROVED" {
-				// Check if there are still any pending or rejected documents for this customer
-				var nonApprovedCount int64
-				database.DB.Model(&models.DocumentAttachment{}).
-					Where("company_id = ? AND entity_type = 'customer' AND entity_id = ? AND id != ? AND approval_status != 'APPROVED'", companyID, doc.EntityID, doc.ID).
-					Count(&nonApprovedCount)
-
-				if nonApprovedCount == 0 {
-					cust.IsVerified = true
-					cust.CustomerStatus = "Terverifikasi"
-					cust.VerifiedAt = &now
-					cust.VerifiedNotes = "Seluruh dokumen legalitas sarana telah diverifikasi & disetujui APJ"
-					database.DB.Save(&cust)
-				} else {
-					cust.CustomerStatus = "Menunggu Verifikasi"
-					database.DB.Save(&cust)
+				setCustomerVerification(&cust, custRejected, fmt.Sprintf("Dokumen %s ditolak: %s", label, reason))
+			case status == "PENDING":
+				setCustomerVerification(&cust, custWaiting, "")
+			case !cust.IsVerified && requiredCustomerDocsApproved(companyID, cust.ID):
+				setCustomerVerification(&cust, custVerified, "Seluruh dokumen legalitas sarana telah diverifikasi & disetujui APJ")
+			default:
+				changed = false
+			}
+			if changed {
+				if err := saveCustomerVerification(&cust); err != nil {
+					utils.SendError(c, http.StatusInternalServerError, "Status dokumen tersimpan, tetapi status pelanggan gagal diperbarui", err.Error())
+					return
 				}
-			} else if status == "PENDING" {
-				cust.IsVerified = false
-				cust.CustomerStatus = "Menunggu Verifikasi"
-				database.DB.Save(&cust)
+				pushCustomerVerification(&cust)
+			} else {
+				pushCustomerApp(&cust, "customer_document", "Dokumen "+label+" disetujui", "Dokumen Anda sudah diperiksa dan disetujui Admin.")
 			}
 		}
 	}

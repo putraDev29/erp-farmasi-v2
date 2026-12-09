@@ -53,15 +53,19 @@ class CustomButton extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (icon != null) ...[
-                      Icon(icon, size: 16, color: textColor ?? AppTheme.primaryDark),
+                      Icon(icon,
+                          size: 16, color: textColor ?? AppTheme.primaryDark),
                       const SizedBox(width: 6),
                     ],
-                    Text(
-                      text,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: textColor ?? AppTheme.primaryDark,
+                    Flexible(
+                      child: Text(
+                        text,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: textColor ?? AppTheme.primaryDark,
+                        ),
                       ),
                     ),
                   ],
@@ -100,12 +104,15 @@ class CustomButton extends StatelessWidget {
                     Icon(icon, size: 16),
                     const SizedBox(width: 6),
                   ],
-                  Text(
-                    text,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: textColor ?? Colors.white,
+                  Flexible(
+                    child: Text(
+                      text,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: textColor ?? Colors.white,
+                      ),
                     ),
                   ),
                 ],

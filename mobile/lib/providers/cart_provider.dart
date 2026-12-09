@@ -28,14 +28,9 @@ class CartProvider with ChangeNotifier {
   }
 
   void addItem(ProductModel product, {double qty = 1.0}) {
-    if (_items.containsKey(product.id)) {
-      _items[product.id]!.quantity += qty;
-    } else {
-      _items[product.id] = CartItemModel(
-        product: product,
-        quantity: qty,
-      );
-    }
+    // Memakai data produk terbaru; jumlah tidak melebihi stok yang tampil
+    final total = getProductQuantity(product.id) + qty;
+    _items[product.id] = CartItemModel(product: product, quantity: total > product.physicalStock ? product.physicalStock : total);
     notifyListeners();
   }
 

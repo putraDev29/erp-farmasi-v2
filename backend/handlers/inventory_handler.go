@@ -48,6 +48,26 @@ func (h *InventoryHandler) GetStockBalances(c *gin.Context) {
 	var balances []models.StockBalance
 	query.Find(&balances)
 
+	// Tampilkan stok yang ditahan nota di Picker/Checker (hanya untuk tampilan, tidak disimpan)
+	ids := make([]uuid.UUID, 0, len(balances))
+	for _, b := range balances {
+		ids = append(ids, b.ProductID)
+	}
+	heldRows, err := services.HeldByWarehouse(database.DB, ids)
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok yang ditahan", err.Error())
+		return
+	}
+	held := map[[2]uuid.UUID]float64{}
+	for _, r := range heldRows {
+		held[[2]uuid.UUID{r.WarehouseID, r.ProductID}] = r.Qty
+	}
+	for i := range balances {
+		b := &balances[i]
+		b.ReservedQty += held[[2]uuid.UUID{b.WarehouseID, b.ProductID}]
+		b.AvailableQty = b.Qty - b.ReservedQty
+	}
+
 	var filtered []models.StockBalance
 	if lowStockOnly {
 		for _, b := range balances {
@@ -918,6 +938,7 @@ func (h *InventoryHandler) CreateItemExit(c *gin.Context) {
 			UnitCost:     bal.AvgCost,
 			Notes:        fmt.Sprintf("Item Keluar: %s (%s)", exit.DocNo, exit.Notes),
 			CreatedBy:    userID,
+			RespectHold:  true,
 		})
 		if err != nil {
 			tx.Rollback()
@@ -1459,6 +1480,7 @@ func (h *InventoryHandler) CreateTransfer(c *gin.Context) {
 			UnitCost:     srcBalance.AvgCost,
 			Notes:        fmt.Sprintf("Mutasi Keluar ke Gudang Tujuan (%s)", transfer.TransferNo),
 			CreatedBy:    userID,
+			RespectHold:  true,
 		})
 		if err != nil {
 			tx.Rollback()

@@ -94,29 +94,19 @@ func checkPBFSale(tx *gorm.DB, companyID, customerID uuid.UUID, lines []saleLine
 		}
 	}
 
-	// 3. Plafon kredit & tagihan jatuh tempo (berlaku bila plafon kredit pelanggan diisi)
-	if cust.CreditLimit > 0 {
-		type out struct {
-			Outstanding float64
-			Overdue     float64
-			OverdueCnt  int
-		}
-		var o out
-		q := `SELECT COALESCE(SUM(remaining_amount),0) AS outstanding,
-				COALESCE(SUM(CASE WHEN due_date < ? THEN remaining_amount ELSE 0 END),0) AS overdue,
-				COUNT(CASE WHEN due_date < ? THEN 1 END) AS overdue_cnt
+	// 3. Plafon kredit (bila diisi). Tunggakan jatuh tempo TIDAK menahan transaksi: pelanggan tetap boleh belanja.
+	if cust.CreditLimit > 0 && newCredit > 0 {
+		var outstanding float64
+		q := `SELECT COALESCE(SUM(remaining_amount),0)
 			FROM sales WHERE company_id = ? AND customer_id = ? AND deleted_at IS NULL AND status <> 'CANCELLED' AND remaining_amount > 0.009`
-		args := []interface{}{today, today, companyID, customerID}
+		args := []interface{}{companyID, customerID}
 		if excludeSaleID != nil {
 			q += " AND id <> ?"
 			args = append(args, *excludeSaleID)
 		}
-		tx.Raw(q, args...).Scan(&o)
-		if o.OverdueCnt > 0 {
-			return fmt.Sprintf("Pelanggan %s masih memiliki %d faktur lewat jatuh tempo (Rp %s). Selesaikan pembayaran terlebih dahulu.", cust.Name, o.OverdueCnt, formatRupiahPlain(o.Overdue))
-		}
-		if newCredit > 0 && o.Outstanding+newCredit > cust.CreditLimit+0.009 {
-			return fmt.Sprintf("Melebihi plafon kredit pelanggan %s. Plafon Rp %s, piutang berjalan Rp %s, transaksi ini Rp %s.", cust.Name, formatRupiahPlain(cust.CreditLimit), formatRupiahPlain(o.Outstanding), formatRupiahPlain(newCredit))
+		tx.Raw(q, args...).Scan(&outstanding)
+		if outstanding+newCredit > cust.CreditLimit+0.009 {
+			return fmt.Sprintf("Melebihi plafon kredit pelanggan %s. Plafon Rp %s, piutang berjalan Rp %s, transaksi ini Rp %s.", cust.Name, formatRupiahPlain(cust.CreditLimit), formatRupiahPlain(outstanding), formatRupiahPlain(newCredit))
 		}
 	}
 	return ""
@@ -394,6 +384,52 @@ func (h *ControlHandler) Alerts(c *gin.Context) {
 		Samples []string `json:"samples"`
 	}
 	alerts := []alert{}
+
+	// Pesanan dari HP Sales yang belum diproses (tetap terlihat walau web sedang tertutup saat pesanan masuk)
+	if !isUserSales(c) {
+		var waiting []string
+		database.DB.Raw(`SELECT so.order_no || ' • ' || COALESCE(cu.name, '-') || ' (' || COALESCE(r.name, u.full_name, 'Sales') || ')'
+			FROM sales_orders so LEFT JOIN customers cu ON cu.id = so.customer_id LEFT JOIN sales_representatives r ON r.id = so.sales_rep_id
+			LEFT JOIN users u ON u.id = so.created_by
+			WHERE so.company_id = ? AND so.branch_id IN ? AND so.deleted_at IS NULL AND so.source = 'SALES_APP' AND so.status = 'PENDING'
+			ORDER BY so.created_at DESC`, companyID, ids).Scan(&waiting)
+		if n := len(waiting); n > 0 {
+			if n > 5 {
+				waiting = waiting[:5]
+			}
+			alerts = append(alerts, alert{Kind: "SALES_ORDER", Level: "warning", Title: fmt.Sprintf("%d pesanan Sales Mobile menunggu diproses", n), Link: "/sales/orders", Count: n, Samples: waiting})
+		}
+	}
+
+	// Order Baru marketplace yang belum diproses
+	if !isUserSales(c) && !isUserGudang(c) {
+		var waiting []string
+		database.DB.Raw(`SELECT so.order_no || ' • ' || COALESCE(cu.name, '-') FROM sales_orders so LEFT JOIN customers cu ON cu.id = so.customer_id
+			WHERE so.company_id = ? AND so.branch_id IN ? AND so.deleted_at IS NULL AND so.type = 'MARKETPLACE' AND so.status = 'PENDING'
+			ORDER BY so.created_at DESC`, companyID, ids).Scan(&waiting)
+		if n := len(waiting); n > 0 {
+			if n > 5 {
+				waiting = waiting[:5]
+			}
+			alerts = append(alerts, alert{Kind: "MARKETPLACE_ORDER", Level: "warning", Title: fmt.Sprintf("%d Order Baru marketplace menunggu diproses", n), Link: "/ecommerce/orders", Count: n, Samples: waiting})
+		}
+	}
+
+	// Pelanggan aplikasi yang data / dokumennya menunggu diperiksa
+	if !isUserSales(c) && !isUserPelanggan(c) {
+		var waiting []string
+		database.DB.Raw(`SELECT cu.name || CASE WHEN cu.is_verified THEN ' (dokumen baru)' ELSE '' END FROM customers cu
+			WHERE cu.company_id = ? AND cu.deleted_at IS NULL AND cu.is_active = true AND cu.user_id IS NOT NULL AND cu.is_pharmacy_facility = true
+			AND ((cu.is_verified = false AND cu.customer_status <> ?) OR EXISTS (SELECT 1 FROM document_attachments d
+				WHERE d.entity_type = 'customer' AND d.entity_id = cu.id AND d.deleted_at IS NULL AND d.approval_status = 'PENDING'))
+			ORDER BY cu.updated_at DESC`, companyID, custRejected).Scan(&waiting)
+		if n := len(waiting); n > 0 {
+			if n > 5 {
+				waiting = waiting[:5]
+			}
+			alerts = append(alerts, alert{Kind: "CUSTOMER_VERIFY", Level: "warning", Title: fmt.Sprintf("%d pelanggan aplikasi menunggu verifikasi", n), Link: "/master/customers?status=PENDING_VERIFY", Count: n, Samples: waiting})
+		}
+	}
 
 	// Stok minimum
 	type ms struct {

@@ -23,6 +23,7 @@ type SalesOrder struct {
 	CashAccountID       *uuid.UUID `gorm:"type:uuid;index" json:"cash_account_id"`
 	Subtotal            float64    `gorm:"type:numeric(15,2);default:0" json:"subtotal"`
 	TaxPercent          float64    `gorm:"type:numeric(5,2);default:0" json:"tax_percent"`
+	TaxInclude          bool       `gorm:"default:false;not null" json:"tax_include"` // PPN Include: harga sudah termasuk PPN, total tidak ditambah PPN
 	TaxAmount           float64    `gorm:"type:numeric(15,2);default:0" json:"tax_amount"`
 	Discount            float64    `gorm:"type:numeric(15,2);default:0" json:"discount"`
 	DiscountPercent     float64    `gorm:"type:numeric(5,2);default:0" json:"discount_percent"`      // Pot % (potongan 1, dari subtotal)
@@ -41,6 +42,10 @@ type SalesOrder struct {
 	CustomerSPNumber   string     `gorm:"size:100" json:"customer_sp_number"`
 	CustomerSPDate     *time.Time `json:"customer_sp_date"`
 	CustomerSPType     string     `gorm:"size:50;default:'REGULER'" json:"customer_sp_type"`
+	CustomerSPSource   string     `gorm:"size:10" json:"customer_sp_source"` // AUTO (dibuat sistem), UPLOAD (diunggah pelanggan), kosong = input ERP
+	RejectReason       string     `gorm:"size:255" json:"reject_reason"`     // alasan Admin menolak Order Baru marketplace
+	Stage              string     `gorm:"-" json:"stage"`                    // tahap pesanan, lihat salesAppStage
+	StageLabel         string     `gorm:"-" json:"stage_label"`
 	PBFOriginInvoiceNo string     `gorm:"size:100" json:"pbf_origin_invoice_no"`
 	// Pengiriman & Ekspedisi (Sync Delivery)
 	DeliveryMethod     string     `gorm:"size:20;default:'DIKIRIM';not null" json:"delivery_method"` // DIKIRIM, DIAMBIL
@@ -57,6 +62,8 @@ type SalesOrder struct {
 	PrintedBy  *uuid.UUID `gorm:"type:uuid" json:"printed_by"`
 	// Faktur Penjualan (Converted Invoice Link)
 	SaleInvoiceID *uuid.UUID `gorm:"type:uuid;index" json:"sale_invoice_id"`
+	// ID SO lain (pisah koma) yang pengirimannya digabung; dijalankan saat SO diproses
+	MergeOrderIDs string `gorm:"type:text" json:"merge_order_ids"`
 	// Persetujuan & Pengiriman Log
 	AdminApprovedAt    *time.Time       `json:"admin_approved_at"`
 	AdminApprovedBy    *uuid.UUID       `gorm:"type:uuid" json:"admin_approved_by"`
@@ -112,6 +119,7 @@ type Sale struct {
 	PaymentStatus       string     `gorm:"size:20;default:'PAID';not null" json:"payment_status"` // UNPAID, PARTIAL, PAID
 	Subtotal            float64    `gorm:"type:numeric(15,2);default:0" json:"subtotal"`
 	TaxPercent          float64    `gorm:"type:numeric(5,2);default:0" json:"tax_percent"`
+	TaxInclude          bool       `gorm:"default:false;not null" json:"tax_include"` // PPN Include: harga sudah termasuk PPN, total tidak ditambah PPN
 	TaxAmount           float64    `gorm:"type:numeric(15,2);default:0" json:"tax_amount"`
 	Discount            float64    `gorm:"type:numeric(15,2);default:0" json:"discount"`
 	DiscountPercent     float64    `gorm:"type:numeric(5,2);default:0" json:"discount_percent"`      // Pot % (potongan 1, dari subtotal)
@@ -149,6 +157,31 @@ type Sale struct {
 	AdminApprovedBy    *uuid.UUID `gorm:"type:uuid" json:"admin_approved_by"`
 	WarehouseShippedAt *time.Time `json:"warehouse_shipped_at"`
 	WarehouseShippedBy *uuid.UUID `gorm:"type:uuid" json:"warehouse_shipped_by"`
+	// Alur Picking & Pengecekan PBF (HP picker & checker). Kosong = faktur lama / tidak lewat alur ini.
+	// MENUNGGU_PICKING → PICKING → MENUNGGU_CEK → CEK → SIAP_KIRIM; PERLU_REVISI bila stok kurang saat picking.
+	FulfillmentStatus      string     `gorm:"size:20;index" json:"fulfillment_status"`
+	PickerID               *uuid.UUID `gorm:"type:uuid;index" json:"picker_id"`
+	PickerName             string     `gorm:"size:100" json:"picker_name"`
+	PickStartedAt          *time.Time `json:"pick_started_at"`
+	PickedAt               *time.Time `json:"picked_at"`
+	IsRevised              bool       `gorm:"-" json:"is_revised"` // diisi di daftar: faktur punya KETERANGAN REVISI
+	CheckerID              *uuid.UUID `gorm:"type:uuid;index" json:"checker_id"`
+	CheckerName            string     `gorm:"size:100" json:"checker_name"`
+	CheckStartedAt         *time.Time `json:"check_started_at"`
+	CheckedAt              *time.Time `json:"checked_at"`
+	FulfillmentNote        string     `gorm:"type:text" json:"fulfillment_note"`
+	FulfillmentCashAccount string     `gorm:"size:20" json:"-"` // akun kas/bank pembayaran awal, dipakai saat jurnal dibukukan
+	PickOverdueNotifiedAt  *time.Time `json:"-"`                // peringatan "picking lewat batas waktu" sudah dikirim ke Admin
+	// Penugasan langsung oleh Admin (opsional). Tidak diambil dalam batas menit → kembali ke antrian umum.
+	AssignedPickerID    *uuid.UUID `gorm:"type:uuid;index" json:"assigned_picker_id"`
+	AssignedPickerName  string     `gorm:"size:100" json:"assigned_picker_name"`
+	AssignedAt          *time.Time `json:"assigned_at"`
+	PrintWarnNotifiedAt *time.Time `json:"-"` // peringatan "lulus cek tapi faktur belum dicetak" sudah dikirim
+	ClaimWarnNotifiedAt *time.Time `json:"-"` // peringatan "nota belum diambil picker" sudah dikirim
+	// Pengiriman: jenis kirim (label & laporan) dan grup kirim gabungan
+	DeliveryType string     `gorm:"size:20" json:"delivery_type"` // DIAMBIL, SOPIR, EKSPEDISI (nota lama: APOTEK, RS)
+	ShipGroupID  *uuid.UUID `gorm:"type:uuid;index" json:"ship_group_id"`
+	ReactivatedAt *time.Time `json:"reactivated_at"` // faktur batal diaktifkan kembali dari SO; riwayat sebelum waktu ini milik proses lama
 	// Cetak Faktur (Hanya Boleh 1 Kali)
 	IsPrinted    bool          `gorm:"default:false;not null" json:"is_printed"`
 	PrintCount   int           `gorm:"default:0;not null" json:"print_count"`
@@ -185,9 +218,31 @@ type SaleItem struct {
 	ExpiredDate *time.Time `json:"expired_date"`
 	// Item hasil promo Tebus Murah (harga mengikuti harga tebus)
 	TebusMurahID *uuid.UUID `gorm:"type:uuid;index" json:"tebus_murah_id"`
+	// Hasil pengecekan per item oleh checker: DITOLAK = picker wajib membetulkan item ini saja
+	CheckStatus string `gorm:"size:10" json:"check_status"`
+	CheckNote   string `gorm:"type:text" json:"check_note"`
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
+}
+
+// SalePick = satu hasil scan (barcode obat + barcode ED) per baris nota.
+// Stage PICK diisi picker saat mengambil barang, CHECK diisi checker saat memeriksa.
+// Qty dalam satuan baris nota; BaseQty dalam satuan dasar (untuk stok batch).
+type SalePick struct {
+	BaseModel
+	SaleID         uuid.UUID  `gorm:"type:uuid;not null;index" json:"sale_id"`
+	SaleItemID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"sale_item_id"`
+	ProductID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"product_id"`
+	Stage          string     `gorm:"size:10;not null;index" json:"stage"` // PICK, CHECK
+	BatchNumber    string     `gorm:"size:100;not null" json:"batch_number"`
+	ExpiredDate    *time.Time `json:"expired_date"`
+	Qty            float64    `gorm:"type:numeric(15,4);not null" json:"qty"`
+	BaseQty        float64    `gorm:"type:numeric(15,4);not null" json:"base_qty"`
+	ProductBarcode string     `gorm:"size:100" json:"product_barcode"`
+	ExpiryBarcode  string     `gorm:"size:150" json:"expiry_barcode"`
+	UserID         uuid.UUID  `gorm:"type:uuid;not null" json:"user_id"`
+	UserName       string     `gorm:"size:100" json:"user_name"`
 }
 
 type SalePayment struct {
@@ -196,6 +251,7 @@ type SalePayment struct {
 	Method      string     `gorm:"size:50;not null" json:"method"` // CASH, CARD, EMONEY, QRIS, BANK_TRANSFER
 	BankID      *uuid.UUID `gorm:"type:uuid;index" json:"bank_id"`
 	EMoneyID    *uuid.UUID `gorm:"column:e_money_id;type:uuid;index" json:"e_money_id"` // e-money / QRIS (master E-Money)
+	AccountID   *uuid.UUID `gorm:"type:uuid;index" json:"account_id"`                   // akun kas/bank penerima pembayaran ini
 	Amount      float64    `gorm:"type:numeric(15,2);not null" json:"amount"`
 	ReferenceNo string     `gorm:"size:100" json:"reference_no"`
 
@@ -415,6 +471,23 @@ type SalesDelivery struct {
 	DeliveryDate time.Time `gorm:"not null" json:"delivery_date"`
 	Notes        string    `gorm:"type:text" json:"notes"`
 	CreatedBy    uuid.UUID `gorm:"type:uuid;not null" json:"created_by"`
+	// Menu Pengiriman PBF
+	DeliveryType string     `gorm:"size:20;not null;default:''" json:"delivery_type"`     // DIAMBIL, SOPIR, EKSPEDISI
+	ManifestNo   string     `gorm:"size:50;not null;default:'';index" json:"manifest_no"` // kiriman ekspedisi gabungan (banyak surat jalan, satu resi)
+	DriverID     *uuid.UUID `gorm:"type:uuid;index" json:"driver_id"`
+	ProofURLs    string     `gorm:"column:proof_urls;type:text;not null;default:''" json:"proof_urls"` // foto bukti, satu alamat per baris
+	ProofBy      *uuid.UUID `gorm:"type:uuid" json:"proof_by"`
+	ProofAt      *time.Time `json:"proof_at"`
 
 	User *User `gorm:"foreignKey:CreatedBy" json:"user,omitempty"`
+}
+
+// DeviceToken: token FCM HP picker/checker untuk notifikasi nota masuk.
+type DeviceToken struct {
+	BaseModel
+	UserID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"user_id"`
+	CompanyID  uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
+	Token      string     `gorm:"type:text;not null;uniqueIndex" json:"token"`
+	Platform   string     `gorm:"size:20" json:"platform"`
+	LastSeenAt *time.Time `json:"last_seen_at"`
 }

@@ -50,3 +50,7 @@ backend/uploads/
 uploads/
 
 
+
+# Firebase (jangan di-commit)
+backend/secrets/
+mobile/android/app/google-services.json

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
@@ -5,7 +6,7 @@ import '../../config/app_theme.dart';
 import '../../models/document_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/document_service.dart';
-import '../../widgets/custom_button.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/status_badge.dart';
 
 class DocumentUploadScreen extends StatefulWidget {
@@ -63,15 +64,33 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
       'required': false,
       'icon': Icons.assignment_ind_outlined,
     },
+    {
+      'type': 'DOKUMEN_TAMBAHAN',
+      'title': 'Dokumen Tambahan (Denah / Foto Sarana)',
+      'desc': 'Denah sarana atau dokumen pendukung CDOB lain.',
+      'required': false,
+      'icon': Icons.map_outlined,
+    },
   ];
+
+  StreamSubscription? _sub;
 
   @override
   void initState() {
     super.initState();
     _loadDocuments();
+    _sub = NotificationService.events.listen((e) {
+      if (e.event.startsWith('customer_') && mounted) _loadDocuments(silent: true);
+    });
   }
 
-  Future<void> _loadDocuments() async {
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadDocuments({bool silent = false}) async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final custId = auth.customer?.id;
     if (custId == null || custId.isEmpty) {
@@ -79,7 +98,7 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
       return;
     }
 
-    setState(() => _isLoading = true);
+    if (!silent) setState(() => _isLoading = true);
     try {
       await auth.refreshProfile();
       final docs = await DocumentService.getDocuments(
@@ -285,7 +304,7 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Column(
+                        Expanded(child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
@@ -297,7 +316,7 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
                               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                             ),
                           ],
-                        ),
+                        )),
                         StatusBadge(
                           status: customer?.verificationStatus ?? 'PENDING',
                           fontSize: 10,
@@ -453,7 +472,7 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
-                                doc.fileName,
+                                doc.originalName.isNotEmpty ? doc.originalName : doc.fileName,
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
@@ -472,9 +491,20 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
                       ],
                     ),
                   ),
-                  StatusBadge(status: doc.approvalStatus, fontSize: 9.5),
+                  StatusBadge(
+                    status: doc.approvalStatus,
+                    label: const {'APPROVED': 'Disetujui', 'REJECTED': 'Ditolak', 'PENDING': 'Menunggu'}[doc.approvalStatus],
+                    fontSize: 10.5,
+                  ),
                 ],
               ),
+              if (approvalStatus == 'REJECTED') ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Alasan: ${(doc.approvalNotes ?? '').isEmpty ? 'Dokumen tidak memenuhi syarat' : doc.approvalNotes}. Silakan unggah berkas pengganti.',
+                  style: const TextStyle(fontSize: 12, color: AppTheme.error),
+                ),
+              ],
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -494,6 +524,7 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (approvalStatus != 'APPROVED')
                   IconButton(
                     icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.error),
                     tooltip: 'Hapus Dokumen',
@@ -505,10 +536,10 @@ class _DocumentUploadScreenState extends State<DocumentUploadScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
+                  const Expanded(child: Text(
                     'Belum Ada Berkas',
                     style: TextStyle(fontSize: 11, color: AppTheme.textMuted, fontStyle: FontStyle.italic),
-                  ),
+                  )),
                   ElevatedButton.icon(
                     icon: isUploading
                         ? const SizedBox(

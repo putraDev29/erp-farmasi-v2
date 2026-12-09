@@ -34,7 +34,7 @@ export default function MarketplaceHistoryPage() {
       if (startDate) params.append("start_date", startDate);
       if (endDate) params.append("end_date", endDate);
       if (marketplace) {
-        if (marketplace === "Mobile App") params.append("source", "MOBILE");
+        if (marketplace === "Mobile App") params.append("source", "MOBILE,MARKETPLACE");
         else params.append("source", marketplace);
       }
       params.append("type", "MARKETPLACE");
@@ -67,7 +67,6 @@ export default function MarketplaceHistoryPage() {
           </div>
         </div>
         <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-          <span>APOTEK BERKAT PURNAMA [UTAMA]</span>
         </div>
       </div>
 

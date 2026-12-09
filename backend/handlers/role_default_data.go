@@ -221,6 +221,7 @@ func EnsureDefaultRolePermissions(roleID uuid.UUID, roleName string) []models.Ro
 	isRoleAdmin := upperRole == "ADMIN"
 	isGudang := upperRole == "GUDANG" || upperRole == "WAREHOUSE"
 	isKasir := upperRole == "KASIR"
+	isSales := strings.Contains(upperRole, "SALES") && !strings.Contains(upperRole, "ADMIN")
 
 	var missing []models.RoleModulePermission
 	for _, def := range DefaultModules {
@@ -251,6 +252,15 @@ func EnsureDefaultRolePermissions(roleID uuid.UUID, roleName string) []models.Ro
 					p.CanCreate = false
 					p.CanEdit = false
 					p.CanDelete = false
+				}
+			} else if isSales {
+				switch def.Module {
+				case "Pesanan Penjualan":
+					p.CanOpen, p.CanCreate, p.CanEdit, p.CanDelete = true, def.HasCreate, def.HasEdit, def.HasDelete
+				case "Dokumen Penjualan (PBF & CDOB)": // scan SP dari pelanggan
+					p.CanOpen, p.CanCreate = true, true
+				case "Tampil Menu Penjualan":
+					p.CanOpen = true
 				}
 			} else if isKasir {
 				if def.Category == "Penjualan" {

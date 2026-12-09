@@ -1,6 +1,7 @@
 ﻿"use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -28,6 +29,15 @@ import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
 
 export default function CustomersPage() {
+  return (
+    <Suspense fallback={null}>
+      <CustomersContent />
+    </Suspense>
+  );
+}
+
+function CustomersContent() {
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
 
   // Filters & State
@@ -61,8 +71,10 @@ export default function CustomersPage() {
   const [groupForm, setGroupForm] = useState({ code: "", name: "", discount_percent: 0, use_price_level: false, price_level: 1 });
   const [tempGroupId, setTempGroupId] = useState("");
   const [selectedGroupName, setSelectedGroupName] = useState("");
+  const [originalStatus, setOriginalStatus] = useState("");
   const [formData, setFormData] = useState({
     id: "",
+    updated_at: null as string | null,
     code: "",
     name: "",
     address: "",
@@ -125,6 +137,21 @@ export default function CustomersPage() {
     },
   });
 
+  // Dibuka dari notifikasi: ?focus=<id> langsung menyorot pelanggan, ?status= langsung memfilter
+  const focusId = searchParams.get("focus");
+  const statusParam = searchParams.get("status");
+  useEffect(() => {
+    if (focusId) {
+      setKeyword("");
+      setSearchParam("");
+      setStatusFilter("ALL");
+      setSelectedId(focusId);
+    } else if (statusParam === "PENDING_VERIFY") {
+      setStatusFilter("PENDING_VERIFY");
+      setPage(1);
+    }
+  }, [focusId, statusParam]);
+
   // Selected customer object
   const selectedCustomer = customers.find((c: any) => c.id === selectedId);
 
@@ -155,6 +182,8 @@ export default function CustomersPage() {
       };
 
       if (isEditing && cleanPayload.id) {
+        // Status hanya dikirim bila diubah di form ini; verifikasi dokumen saat form terbuka tidak tertimpa
+        if (payload.customer_status === originalStatus) delete cleanPayload.customer_status;
         return await api.put(`/customers/${cleanPayload.id}`, cleanPayload);
       }
       return await api.post("/customers", cleanPayload);
@@ -227,6 +256,7 @@ export default function CustomersPage() {
     const newId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "";
     setFormData({
       id: newId,
+      updated_at: null,
       code: "",
       name: "",
       address: "",
@@ -311,6 +341,7 @@ export default function CustomersPage() {
     setFormInnerTab("DATA_UMUM");
     setFormData({
       id: target.id,
+      updated_at: target.updated_at || null,
       code: target.code || "",
       name: target.name || "",
       address: target.address || "",
@@ -363,6 +394,7 @@ export default function CustomersPage() {
       apj_phone: target.apj_phone || target.phone || "",
       apj_email: target.apj_email || target.email || "",
     });
+    setOriginalStatus(target.customer_status || "Terdaftar");
     setSelectedGroupName(target.customer_group?.name || "");
     setTempGroupId(target.customer_group_id || "");
     setSelectedId(target.id);
@@ -389,12 +421,14 @@ export default function CustomersPage() {
   };
 
   const verifyMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.post(`/customers/${id}/verify`);
+    mutationFn: async ({ id, action, notes }: { id: string; action: "verify" | "unverify" | "reject"; notes?: string }) => {
+      const res = await api.post(`/customers/${id}/verify`, { action, notes });
       return res.data;
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["customers"] });
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-alerts"] });
       alert(data?.message || "Status verifikasi pelanggan berhasil diperbarui.");
     },
     onError: (err: any) => {
@@ -410,8 +444,14 @@ export default function CustomersPage() {
     const isCurrentlyVerified = Boolean(selectedCustomer?.is_verified);
     const actionText = isCurrentlyVerified ? "membatalkan verifikasi" : "memverifikasi legalitas sarana";
     if (confirm(`Apakah Anda yakin ingin ${actionText} untuk pelanggan "${selectedCustomer?.name}"?`)) {
-      verifyMutation.mutate(selectedId);
+      verifyMutation.mutate({ id: selectedId, action: isCurrentlyVerified ? "unverify" : "verify" });
     }
+  };
+
+  const handleRejectCustomer = () => {
+    if (!selectedId) return;
+    const notes = prompt(`Alasan menolak "${selectedCustomer?.name}" (tampil di aplikasi pelanggan):`)?.trim();
+    if (notes) verifyMutation.mutate({ id: selectedId, action: "reject", notes });
   };
 
   const handleSearch = () => {
@@ -428,9 +468,13 @@ export default function CustomersPage() {
     return Number(num).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
+  // Perlu diperiksa: belum terverifikasi (kecuali sudah ditolak), atau ada dokumen baru
+  const needsVerify = (c: any) =>
+    c.pending_docs > 0 || (!c.is_verified && c.customer_status !== "Ditolak" && (c.is_pharmacy_facility || c.customer_status === "Menunggu Verifikasi"));
+
   // Status counts & Filtered customers
   const pendingVerifyCount = customers.filter(
-    (c: any) => (c.is_pharmacy_facility && !c.is_verified) || c.customer_status === "Menunggu Verifikasi"
+    needsVerify
   ).length;
   const verifiedCount = customers.filter((c: any) => c.is_verified).length;
   const pharmacyCount = customers.filter((c: any) => c.is_pharmacy_facility).length;
@@ -438,7 +482,7 @@ export default function CustomersPage() {
 
   const filteredCustomers = customers.filter((c: any) => {
     if (statusFilter === "PENDING_VERIFY") {
-      return (c.is_pharmacy_facility && !c.is_verified) || c.customer_status === "Menunggu Verifikasi";
+      return needsVerify(c);
     }
     if (statusFilter === "VERIFIED") {
       return c.is_verified;
@@ -455,6 +499,11 @@ export default function CustomersPage() {
   // Pagination & Sort calculation
   const sortedCustomers = sortTableData(filteredCustomers, sortOption);
   const totalPages = Math.max(1, Math.ceil(sortedCustomers.length / pageSize));
+  const focusIndex = focusId ? sortedCustomers.findIndex((c: any) => c.id === focusId) : -1;
+  useEffect(() => {
+    if (focusIndex >= 0) setPage(Math.floor(focusIndex / pageSize) + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId, focusIndex >= 0]);
   const paginatedData = sortedCustomers.slice((page - 1) * pageSize, page * pageSize);
 
   const renderToolbar = (withExtraActions = false) => (
@@ -530,6 +579,19 @@ export default function CustomersPage() {
                       : "✓ Verifikasi Pelanggan"}
                   </span>
                 </button>
+
+                {selectedCustomer?.is_pharmacy_facility && selectedCustomer?.customer_status !== "Ditolak" && (
+                  <button
+                    type="button"
+                    onClick={handleRejectCustomer}
+                    disabled={verifyMutation.isPending}
+                    className="h-6 px-2.5 inline-flex items-center gap-1 rounded border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium disabled:opacity-50"
+                    title="Tolak verifikasi dan kirim alasannya ke aplikasi pelanggan"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Tolak</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -789,7 +851,7 @@ export default function CustomersPage() {
                         ) : c.customer_status === "Ditolak" ? (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 inline-flex items-center gap-1" title={c.verified_notes || "Dokumen ditolak"}>
                             <span>❌</span>
-                            <span>Ditolak</span>
+                            <span title={c.verified_notes || ""}>Ditolak</span>
                           </span>
                         ) : c.is_pharmacy_facility || c.customer_status === "Menunggu Verifikasi" ? (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 inline-flex items-center gap-1 animate-pulse" title="Menunggu persetujuan APJ / verifikasi dokumen CDOB">
@@ -799,6 +861,11 @@ export default function CustomersPage() {
                         ) : (
                           <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
                             Pelanggan Umum
+                          </span>
+                        )}
+                        {c.pending_docs > 0 && (
+                          <span className="ml-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800" title="Dokumen menunggu diperiksa">
+                            {c.pending_docs} dokumen baru
                           </span>
                         )}
                       </td>
@@ -1272,7 +1339,7 @@ export default function CustomersPage() {
                                 onChange={(e) => setFormData({ ...formData, pharmacy_type: e.target.value })}
                                 className="w-full h-7 px-2 rounded border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
                               >
-                                <option value="KLINIK">Klinik / RS</option>
+                                <option value="KLINIK">Klinik</option>
                                 <option value="RUMAH_SAKIT">Rumah Sakit (RS)</option>
                                 <option value="APOTEK">Apotek</option>
                                 <option value="PBF">PBF</option>
@@ -1293,6 +1360,10 @@ export default function CustomersPage() {
                                 <option value="Aktif">Aktif</option>
                                 <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
                                 <option value="Nonaktif">Nonaktif</option>
+                                {/* Diatur lewat tombol verifikasi / tolak */}
+                                {["Terverifikasi", "Ditolak"].includes(formData.customer_status) && (
+                                  <option value={formData.customer_status}>{formData.customer_status}</option>
+                                )}
                               </select>
                             </div>
                           </div>
@@ -1315,6 +1386,17 @@ export default function CustomersPage() {
                                 onChange={(e) => setFormData({ ...formData, operational_license_number: e.target.value, sia_number: e.target.value })}
                                 placeholder="Nomor izin"
                                 className="w-full h-7 px-2 rounded border border-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-slate-600 font-medium mb-0.5">Masa Berlaku Izin</label>
+                              <input
+                                type="date"
+                                value={formData.sia_expiry_date}
+                                onChange={(e) => setFormData({ ...formData, sia_expiry_date: e.target.value })}
+                                className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                               />
                             </div>
                           </div>

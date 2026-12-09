@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../models/customer_model.dart';
@@ -6,9 +8,9 @@ import '../../providers/auth_provider.dart';
 import '../../services/customer_service.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_text_field.dart';
-import '../../widgets/status_badge.dart';
 import 'document_upload_screen.dart';
 
+/// Data usaha pelanggan: kolomnya sama dengan Master Pelanggan di web dan memakai data yang sama di server.
 class BusinessRegistrationScreen extends StatefulWidget {
   const BusinessRegistrationScreen({super.key});
 
@@ -17,513 +19,335 @@ class BusinessRegistrationScreen extends StatefulWidget {
 }
 
 class _BusinessRegistrationScreenState extends State<BusinessRegistrationScreen> {
+  static const _keys = [
+    'name', 'contact_person', 'phone', 'email', 'fax', 'address', 'city', 'province', 'zip_code', 'country', //
+    'nib', 'operational_license_number', //
+    'apj_name', 'apj_stra_number', 'apj_sipa_number', 'apj_phone', 'apj_email', //
+    'npwp', 'tax_name', 'tax_email', 'tax_address', 'nik', 'nitku', //
+    'bank_name', 'account_number', 'account_name',
+  ];
+  static const _dateKeys = ['sia_expiry_date', 'apj_sipa_expiry_date'];
+
   final _formKey = GlobalKey<FormState>();
+  final Map<String, TextEditingController> _ctl = {for (final k in _keys) k: TextEditingController()};
+  final Map<String, DateTime?> _dates = {for (final k in _dateKeys) k: null};
+  String _type = 'APOTEK';
 
-  late TextEditingController _businessNameController;
-  late TextEditingController _nibController;
-  late TextEditingController _siaController;
-  late TextEditingController _siaExpiryController;
-  late TextEditingController _npwpController;
-  late TextEditingController _addressController;
-  late TextEditingController _cityController;
-  late TextEditingController _provinceController;
-
-  late TextEditingController _apjNameController;
-  late TextEditingController _apjStraController;
-  late TextEditingController _apjSipaController;
-  late TextEditingController _apjSipaExpiryController;
-  late TextEditingController _apjPhoneController;
-  late TextEditingController _apjEmailController;
-
-  String _pharmacyType = 'APOTEK';
-  bool _isLoading = false;
+  Map<String, dynamic> _loaded = {}; // isi form saat terakhir dimuat dari server
+  CustomerModel? _source;
+  bool _outdated = false; // server berubah saat form sedang diisi
+  bool _saving = false;
 
   @override
-  void initState() {
-    super.initState();
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final cust = auth.customer;
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final cust = context.watch<AuthProvider>().customer;
+    if (cust == null || identical(cust, _source)) return;
+    if (_source != null && _source!.id == cust.id && _sameVersion(_source!, cust)) return;
+    if (_source == null || !_dirty) {
+      _fill(cust);
+    } else {
+      _outdated = true; // jangan menimpa isian yang belum dikirim
+    }
+  }
 
-    _businessNameController = TextEditingController(text: cust?.name ?? '');
-    _nibController = TextEditingController(text: cust?.nib ?? '');
-    _siaController = TextEditingController(text: cust?.siaNumber ?? cust?.operationalLicenseNumber ?? '');
-    _siaExpiryController = TextEditingController(text: cust?.siaExpiryDate ?? '');
-    _npwpController = TextEditingController(text: cust?.npwp ?? '');
-    _addressController = TextEditingController(text: cust?.address ?? '');
-    _cityController = TextEditingController(text: cust?.city ?? 'Pontianak');
-    _provinceController = TextEditingController(text: cust?.province ?? 'Kalimantan Barat');
-
-    _apjNameController = TextEditingController(text: cust?.apjName ?? auth.user?.fullName ?? '');
-    _apjStraController = TextEditingController(text: cust?.apjStraNumber ?? '');
-    _apjSipaController = TextEditingController(text: cust?.apjSipaNumber ?? '');
-    _apjSipaExpiryController = TextEditingController(text: cust?.apjSipaExpiryDate ?? '');
-    _apjPhoneController = TextEditingController(text: cust?.apjPhone ?? auth.user?.phone ?? '');
-    _apjEmailController = TextEditingController(text: cust?.apjEmail ?? auth.user?.email ?? '');
-
-    _pharmacyType = cust?.pharmacyType ?? 'APOTEK';
-
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await auth.refreshProfile();
-      if (mounted) {
-        final refreshedCust = auth.customer;
-        if (refreshedCust != null) {
-          setState(() {
-            if (_businessNameController.text.isEmpty) _businessNameController.text = refreshedCust.name;
-            if (_nibController.text.isEmpty) _nibController.text = refreshedCust.nib ?? '';
-            if (_siaController.text.isEmpty) _siaController.text = refreshedCust.siaNumber ?? refreshedCust.operationalLicenseNumber ?? '';
-            if (_siaExpiryController.text.isEmpty) _siaExpiryController.text = refreshedCust.siaExpiryDate ?? '';
-            if (_npwpController.text.isEmpty) _npwpController.text = refreshedCust.npwp ?? '';
-            if (_addressController.text.isEmpty) _addressController.text = refreshedCust.address ?? '';
-            if (_apjNameController.text.isEmpty) _apjNameController.text = refreshedCust.apjName ?? auth.user?.fullName ?? '';
-            if (_apjStraController.text.isEmpty) _apjStraController.text = refreshedCust.apjStraNumber ?? '';
-            if (_apjSipaController.text.isEmpty) _apjSipaController.text = refreshedCust.apjSipaNumber ?? '';
-            if (_apjSipaExpiryController.text.isEmpty) _apjSipaExpiryController.text = refreshedCust.apjSipaExpiryDate ?? '';
-            if (_apjPhoneController.text.isEmpty) _apjPhoneController.text = refreshedCust.apjPhone ?? auth.user?.phone ?? '';
-            if (_apjEmailController.text.isEmpty) _apjEmailController.text = refreshedCust.apjEmail ?? auth.user?.email ?? '';
-            _pharmacyType = refreshedCust.pharmacyType;
-          });
-        }
-      }
-    });
+  /// Server membulatkan waktu simpan, jadi selisih di bawah 1 milidetik dianggap sama.
+  static bool _sameVersion(CustomerModel a, CustomerModel b) {
+    final x = DateTime.tryParse(a.updatedAt ?? ''), y = DateTime.tryParse(b.updatedAt ?? '');
+    return x == null || y == null ? x == y : x.difference(y).inMilliseconds == 0;
   }
 
   @override
   void dispose() {
-    _businessNameController.dispose();
-    _nibController.dispose();
-    _siaController.dispose();
-    _siaExpiryController.dispose();
-    _npwpController.dispose();
-    _addressController.dispose();
-    _cityController.dispose();
-    _provinceController.dispose();
-    _apjNameController.dispose();
-    _apjStraController.dispose();
-    _apjSipaController.dispose();
-    _apjSipaExpiryController.dispose();
-    _apjPhoneController.dispose();
-    _apjEmailController.dispose();
+    for (final c in _ctl.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _handleSave() async {
-    if (!_formKey.currentState!.validate()) return;
+  void _fill(CustomerModel cust) {
+    final r = cust.raw;
+    for (final k in _keys) {
+      _ctl[k]!.text = '${r[k] ?? ''}';
+    }
+    if (_ctl['operational_license_number']!.text.isEmpty) {
+      _ctl['operational_license_number']!.text = cust.siaNumber ?? '';
+    }
+    for (final k in _dateKeys) {
+      final s = '${r[k] ?? ''}';
+      _dates[k] = s.length < 10 ? null : DateTime.tryParse(s.substring(0, 10));
+    }
+    _type = cust.pharmacyType;
+    _source = cust;
+    _outdated = false;
+    _loaded = _values();
+  }
 
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final custId = auth.customer?.id;
+  Map<String, dynamic> _values() => {
+        for (final k in _keys) k: _ctl[k]!.text.trim(),
+        for (final k in _dateKeys) k: _dates[k] == null ? null : DateFormat('yyyy-MM-dd').format(_dates[k]!),
+        'pharmacy_type': _type,
+      };
 
-    if (custId == null || custId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ID Pelanggan tidak ditemukan')),
-      );
+  bool get _dirty => !mapEquals(_values(), _loaded);
+
+  Future<void> _refresh() => context.read<AuthProvider>().refreshProfile();
+
+  Future<void> _save() async {
+    FocusScope.of(context).unfocus();
+    final messenger = ScaffoldMessenger.of(context);
+    if (!_formKey.currentState!.validate()) {
+      messenger.showSnackBar(const SnackBar(content: Text('Masih ada data wajib yang belum diisi'), backgroundColor: AppTheme.error));
       return;
     }
-
-    setState(() => _isLoading = true);
-
+    final auth = context.read<AuthProvider>();
+    final source = _source;
+    if (source == null) return;
+    if (!_dirty && auth.customer?.isRejected != true) {
+      messenger.showSnackBar(const SnackBar(content: Text('Belum ada data yang diubah')));
+      return;
+    }
+    setState(() => _saving = true);
     try {
-      final updatedCust = await CustomerService.updateBusinessRegistration(
-        customerId: custId,
-        businessName: _businessNameController.text.trim(),
-        pharmacyType: _pharmacyType,
-        address: _addressController.text.trim(),
-        city: _cityController.text.trim(),
-        province: _provinceController.text.trim(),
-        nib: _nibController.text.trim(),
-        operationalLicenseNumber: _siaController.text.trim(),
-        siaNumber: _siaController.text.trim(),
-        siaExpiryDate: _siaExpiryController.text.trim(),
-        npwp: _npwpController.text.trim(),
-        apjName: _apjNameController.text.trim(),
-        apjStraNumber: _apjStraController.text.trim(),
-        apjSipaNumber: _apjSipaController.text.trim(),
-        apjSipaExpiryDate: _apjSipaExpiryController.text.trim(),
-        apjPhone: _apjPhoneController.text.trim(),
-        apjEmail: _apjEmailController.text.trim(),
-      );
-
-      auth.updateCustomerProfile(updatedCust);
-
+      final res = await CustomerService.updateBusiness(source.id, {..._values(), 'updated_at': source.updatedAt});
       if (!mounted) return;
-      setState(() => _isLoading = false);
-
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          icon: const Icon(Icons.check_circle, color: AppTheme.success, size: 48),
-          title: const Text('Data Berhasil Dikirim ke Admin', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          content: const Text(
-            'Data registrasi sarana dan informasi legalitas CDOB BPOM Anda telah masuk ke sistem web ERP. Admin Apotek / PBF akan memverifikasi data dan dokumen sarana Anda.',
-            style: TextStyle(fontSize: 12, height: 1.3),
-          ),
-          actions: [
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('OK, Mengerti'),
-            ),
-          ],
-        ),
-      );
+      setState(() => _fill(res.customer));
+      auth.updateCustomerProfile(res.customer);
+      messenger.showSnackBar(SnackBar(content: Text(res.message), backgroundColor: AppTheme.success));
     } catch (e) {
-      setState(() => _isLoading = false);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal menyimpan: $e'), backgroundColor: AppTheme.error),
-      );
+      await auth.refreshProfile(); // bila data berubah di web, tawarkan muat ulang
+      messenger.showSnackBar(SnackBar(content: Text('$e'.replaceAll('Exception: ', '')), backgroundColor: AppTheme.error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final auth = Provider.of<AuthProvider>(context);
-    final cust = auth.customer;
-
+    final cust = context.watch<AuthProvider>().customer;
+    if (cust == null) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Akun ini belum terhubung ke data pelanggan.\nHubungi Admin PBF.', textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: _refresh, child: const Text('Muat ulang')),
+        ]),
+      );
+    }
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(14),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Verification Status Banner
-              Card(
-                margin: EdgeInsets.zero,
-                color: cust?.isVerified == true ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Icon(
-                        cust?.isVerified == true ? Icons.verified : Icons.pending_actions,
-                        color: cust?.isVerified == true ? AppTheme.success : AppTheme.warning,
-                        size: 28,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text(
-                                  'Status Verifikasi Admin:',
-                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                                ),
-                                StatusBadge(
-                                  status: cust?.customerStatus ?? 'Menunggu Verifikasi',
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              cust?.isVerified == true
-                                  ? 'Sarana Anda telah diverifikasi & disetujui Admin. Legalitas CDOB BPOM aktif.'
-                                  : 'Silakan lengkapi data dan dokumen di bawah ini untuk diverifikasi oleh Admin PBF.',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: cust?.isVerified == true ? AppTheme.success : AppTheme.warning,
-                                height: 1.3,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(14),
+          child: Form(
+            key: _formKey,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _StatusCard(cust),
+              if (_outdated) ...[
+                const SizedBox(height: 10),
+                Card(
+                  margin: EdgeInsets.zero,
+                  color: const Color(0xFFE0F2FE),
+                  child: ListTile(
+                    title: const Text('Data usaha baru saja diubah Admin', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                    subtitle: const Text('Muat ulang untuk melihat data terbaru. Isian yang belum dikirim akan diganti.', style: TextStyle(fontSize: 12)),
+                    trailing: TextButton(onPressed: () => setState(() => _fill(cust)), child: const Text('Muat ulang')),
                   ),
                 ),
+              ],
+              _section('1. Data Umum', [
+                _text('name', 'Nama Usaha', required: true),
+                _typeField(),
+                _text('contact_person', 'Nama Kontak'),
+                _pair(_text('phone', 'Telepon', required: true, type: TextInputType.phone), _text('fax', 'Fax', type: TextInputType.phone)),
+                _text('email', 'E-mail', type: TextInputType.emailAddress),
+                _text('address', 'Alamat', required: true, lines: 2),
+                _pair(_text('city', 'Kota', required: true), _text('province', 'Provinsi', required: true)),
+                _pair(_text('zip_code', 'Kode Pos', type: TextInputType.number), _text('country', 'Negara')),
+              ]),
+              _section('2. Izin Usaha', [
+                _text('nib', 'NIB', required: true),
+                _text('operational_license_number', 'No. Izin Operasional / SIA', required: true),
+                _date('sia_expiry_date', 'Masa Berlaku Izin'),
+              ]),
+              _section('3. Apoteker Penanggung Jawab (APJ)', [
+                _text('apj_name', 'Nama Apoteker', required: true),
+                _text('apj_stra_number', 'No. STRA'),
+                _text('apj_sipa_number', 'No. SIPA', required: true),
+                _date('apj_sipa_expiry_date', 'Masa Berlaku SIPA'),
+                _text('apj_phone', 'Telepon APJ', type: TextInputType.phone),
+                _text('apj_email', 'Email APJ', type: TextInputType.emailAddress),
+              ]),
+              _section('4. Pajak', [
+                _text('npwp', 'NPWP', required: true),
+                _text('tax_name', 'Nama NPWP'),
+                _text('tax_address', 'Alamat NPWP', lines: 2),
+                _text('tax_email', 'E-mail Pajak', type: TextInputType.emailAddress),
+                _pair(_text('nik', 'NIK', type: TextInputType.number), _text('nitku', 'NITKU', type: TextInputType.number)),
+              ]),
+              _section('5. Rekening', [
+                _text('bank_name', 'Bank'),
+                _pair(_text('account_number', 'No. Rekening', type: TextInputType.number), _text('account_name', 'Atas Nama')),
+              ]),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                label: const Text('Unggah & Lihat Dokumen'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.primaryDark,
+                  side: const BorderSide(color: AppTheme.primary),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DocumentUploadScreen())),
               ),
               const SizedBox(height: 14),
-
-              // Section 1: Data Fasilitas
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '1. Data Fasilitas / Sarana Usaha',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                      ),
-                      const Divider(height: 16),
-
-                      CustomTextField(
-                        label: 'Nama Resmi Sarana *',
-                        hint: 'APOTEK BERKAT SEHAT',
-                        controller: _businessNameController,
-                        validator: (v) => (v == null || v.isEmpty) ? 'Wajib diisi' : null,
-                      ),
-                      const SizedBox(height: 10),
-
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Tipe Fasilitas Farmasi *', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.textSecondary)),
-                          const SizedBox(height: 4),
-                          DropdownButtonFormField<String>(
-                            value: _pharmacyType,
-                            decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-                            items: const [
-                              DropdownMenuItem(value: 'APOTEK', child: Text('Apotek')),
-                              DropdownMenuItem(value: 'KLINIK', child: Text('Klinik')),
-                              DropdownMenuItem(value: 'RUMAH_SAKIT', child: Text('Rumah Sakit (RS)')),
-                              DropdownMenuItem(value: 'PBF', child: Text('Pedagang Besar Farmasi (PBF)')),
-                            ],
-                            onChanged: (v) => setState(() => _pharmacyType = v ?? 'APOTEK'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      Row(
-                        children: [
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'Nomor NIB *',
-                              hint: '9120001234567',
-                              controller: _nibController,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'Nomor NPWP *',
-                              hint: '01.234.567.8-001.000',
-                              controller: _npwpController,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      Row(
-                        children: [
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'No. Izin Operasional / SIA *',
-                              hint: 'SIA/503/001/2026',
-                              controller: _siaController,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'Masa Berlaku SIA (YYYY-MM-DD)',
-                              hint: '2028-12-31',
-                              controller: _siaExpiryController,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      CustomTextField(
-                        label: 'Alamat Lengkap Sarana *',
-                        controller: _addressController,
-                        maxLines: 2,
-                      ),
-                      const SizedBox(height: 10),
-
-                      Row(
-                        children: [
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'Kota / Kabupaten *',
-                              controller: _cityController,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'Provinsi *',
-                              controller: _provinceController,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+              if (cust.isVerified)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Mengubah nama, alamat, izin, data apoteker (selain telepon dan email), atau pajak membuat status kembali Menunggu Verifikasi.',
+                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-
-              // Section 2: Data APJ
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '2. Data Apoteker Penanggung Jawab (APJ)',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                      ),
-                      const Divider(height: 16),
-
-                      CustomTextField(
-                        label: 'Nama Lengkap APJ *',
-                        hint: 'apt. Rahmat Hidayat, S.Farm.',
-                        controller: _apjNameController,
-                      ),
-                      const SizedBox(height: 10),
-
-                      Row(
-                        children: [
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'No. SIPA APJ *',
-                              hint: '19920101/SIPA_61.71/2022',
-                              controller: _apjSipaController,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'Masa Berlaku SIPA',
-                              hint: '2027-11-20',
-                              controller: _apjSipaExpiryController,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      Row(
-                        children: [
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'No. STRA APJ',
-                              hint: '19920101/STRA-UI/2018',
-                              controller: _apjStraController,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: CustomTextField(
-                              label: 'No. HP / WhatsApp APJ *',
-                              hint: '08124984426',
-                              controller: _apjPhoneController,
-                              keyboardType: TextInputType.phone,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Section 3: Dokumen Kepatuhan Legalitas (CDOB BPOM)
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.folder_shared_outlined, size: 16, color: AppTheme.primaryDark),
-                          SizedBox(width: 6),
-                          Text(
-                            '3. Dokumen Lampiran Kepatuhan CDOB BPOM',
-                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 14),
-                      const Text(
-                        'Pastikan dokumen fisik sarana telah dipersiapkan dan diunggah untuk verifikasi keabsahan rantai pasok obat resmi (CDOB BPOM):',
-                        style: TextStyle(fontSize: 11, color: AppTheme.textSecondary, height: 1.3),
-                      ),
-                      const SizedBox(height: 10),
-
-                      _buildDocItem(title: 'NIB (Nomor Induk Berusaha)', status: _nibController.text.isNotEmpty ? 'Tercatat' : 'Belum Diisi', isRequired: true),
-                      _buildDocItem(title: 'Izin Operasional / SIA Fasilitas', status: _siaController.text.isNotEmpty ? 'Tercatat' : 'Belum Diisi', isRequired: true),
-                      _buildDocItem(title: 'NPWP Fasilitas / Sarana', status: _npwpController.text.isNotEmpty ? 'Tercatat' : 'Belum Diisi', isRequired: true),
-                      _buildDocItem(title: 'SIPA Apoteker Penanggung Jawab', status: _apjSipaController.text.isNotEmpty ? 'Tercatat' : 'Belum Diisi', isRequired: true),
-                      _buildDocItem(title: 'STRA Apoteker', status: _apjStraController.text.isNotEmpty ? 'Tercatat' : 'Opsional', isRequired: false),
-                      _buildDocItem(title: 'Surat Penunjukan / SK APJ', status: 'Sesuai Format PBF', isRequired: false),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                          label: const Text('Kelola & Unggah Berkas Dokumen CDOB', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.primaryDark,
-                            side: const BorderSide(color: AppTheme.primary, width: 1.2),
-                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => const DocumentUploadScreen()),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Save Button
               CustomButton(
-                text: 'Kirim Data & Dokumen untuk Verifikasi Admin',
+                text: cust.isVerified ? 'Simpan Perubahan' : 'Kirim untuk Verifikasi',
                 icon: Icons.send_outlined,
-                isLoading: _isLoading,
-                onPressed: _handleSave,
+                isLoading: _saving,
+                onPressed: _save,
               ),
               const SizedBox(height: 20),
-            ],
+            ]),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildDocItem({required String title, required String status, required bool isRequired}) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppTheme.borderLight),
+  Widget _section(String title, List<Widget> children) => Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+              const Divider(height: 18),
+              for (final (i, w) in children.indexed) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 10), child: w),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _pair(Widget a, Widget b) =>
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: a), const SizedBox(width: 10), Expanded(child: b)]);
+
+  Widget _text(String key, String label, {bool required = false, int lines = 1, TextInputType type = TextInputType.text}) => CustomTextField(
+        label: required ? '$label *' : label,
+        controller: _ctl[key],
+        maxLines: lines,
+        keyboardType: lines > 1 ? TextInputType.multiline : type,
+        validator: required ? (v) => (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null : null,
+      );
+
+  Widget _label(String s) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text(s, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.textSecondary)),
+      );
+
+  Widget _typeField() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _label('Jenis Fasilitas *'),
+        DropdownButtonFormField<String>(
+          key: ValueKey(_type),
+          initialValue: _type,
+          isExpanded: true,
+          decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+          items: [
+            for (final t in pharmacyTypes.entries) DropdownMenuItem(value: t.key, child: Text(t.value)),
+            if (!pharmacyTypes.containsKey(_type)) DropdownMenuItem(value: _type, child: Text(_type)),
+          ],
+          onChanged: (v) => setState(() => _type = v ?? _type),
+        ),
+      ]);
+
+  Widget _date(String key, String label) {
+    final d = _dates[key];
+    final expired = d != null && d.isBefore(DateUtils.dateOnly(DateTime.now()));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _label(label),
+      InkWell(
+        onTap: () async {
+          final now = DateTime.now();
+          final picked = await showDatePicker(
+            context: context,
+            initialDate: d ?? now,
+            firstDate: DateTime(2000),
+            lastDate: DateTime(now.year + 50),
+          );
+          if (picked != null && mounted) setState(() => _dates[key] = picked);
+        },
+        child: InputDecorator(
+          decoration: InputDecoration(
+            suffixIcon: d == null
+                ? const Icon(Icons.calendar_today_outlined, size: 18)
+                : IconButton(icon: const Icon(Icons.close, size: 18), tooltip: 'Kosongkan', onPressed: () => setState(() => _dates[key] = null)),
+            errorText: expired ? 'Masa berlaku sudah habis' : null,
+          ),
+          child: Text(d == null ? 'Pilih tanggal' : DateFormat('dd/MM/yyyy').format(d),
+              style: TextStyle(fontSize: 12.5, color: d == null ? AppTheme.textMuted : AppTheme.textPrimary)),
+        ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.description, size: 14, color: AppTheme.primaryDark),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
-              ),
-              if (isRequired)
-                const Text(' *', style: TextStyle(color: AppTheme.error, fontWeight: FontWeight.bold)),
-            ],
+    ]);
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  final CustomerModel cust;
+  const _StatusCard(this.cust);
+
+  @override
+  Widget build(BuildContext context) {
+    final at = DateTime.tryParse(cust.verifiedAt ?? '')?.toLocal();
+    final notes = (cust.verifiedNotes ?? '').trim();
+    final (bg, color, icon, info) = cust.isVerified
+        ? (
+            const Color(0xFFF0FDF4),
+            AppTheme.success,
+            Icons.verified,
+            'Usaha Anda sudah disetujui Admin${at == null ? '' : ' pada ${DateFormat('dd/MM/yyyy HH:mm').format(at)}'}.'
+          )
+        : cust.isRejected
+            ? (
+                const Color(0xFFFFF1F2),
+                AppTheme.error,
+                Icons.cancel,
+                '${notes.isEmpty ? 'Data atau dokumen belum memenuhi syarat' : notes}\nPerbaiki data atau dokumen, lalu kirim ulang.'
+              )
+            : (
+                const Color(0xFFFFFBEB),
+                AppTheme.warning,
+                Icons.schedule,
+                notes.isEmpty ? 'Lengkapi data dan dokumen. Admin akan memeriksanya.' : notes
+              );
+    return Card(
+      margin: EdgeInsets.zero,
+      color: bg,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(children: [
+          Icon(icon, color: color, size: 32),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(cust.verificationStatus, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
+              const SizedBox(height: 2),
+              Text(info, style: const TextStyle(fontSize: 12.5, color: AppTheme.textPrimary, height: 1.35)),
+              const SizedBox(height: 2),
+              Text('Kode pelanggan: ${cust.code}', style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
+            ]),
           ),
-          Text(
-            status,
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.bold,
-              color: status == 'Tercatat' ? AppTheme.success : AppTheme.textMuted,
-            ),
-          ),
-        ],
+        ]),
       ),
     );
   }

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
 import { MasterToolbarButtons } from "@/components/common/MasterToolbarButtons";
+import ImportBarcodeModal from "@/components/master/ImportBarcodeModal";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
 
 export default function ItemListPage() {
@@ -86,6 +87,7 @@ export default function ItemListPage() {
 
   // Modal states for extra toolbar buttons
   const [showUnitCheckModal, setShowUnitCheckModal] = useState(false);
+  const [showBarcodeImport, setShowBarcodeImport] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showApplyMarginModal, setShowApplyMarginModal] = useState(false);
   const [marginProfitInput, setMarginProfitInput] = useState("");
@@ -590,6 +592,15 @@ export default function ItemListPage() {
 
                 <button
                   type="button"
+                  onClick={() => setShowBarcodeImport(true)}
+                  className="h-6 px-3 bg-white hover:bg-slate-50 border border-slate-300 rounded text-slate-700 text-xs font-semibold transition shadow-2xs flex items-center gap-1"
+                  title="Impor barcode kemasan pabrik (per satuan) lewat Excel"
+                >
+                  <span>Impor Barcode</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setShowApplyMarginModal(true)}
                   className="h-6 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-semibold transition shadow-2xs flex items-center gap-1.5 active:scale-95 cursor-pointer"
                   title="Update Otomatis Seluruh Harga Jual Sesuai Margin Profit (Tanpa Set Satu-Satu)"
@@ -864,6 +875,10 @@ export default function ItemListPage() {
       {/* =========================================================================
           MODAL: VALIDASI SATUAN SALAH
          ========================================================================= */}
+      {showBarcodeImport && (
+        <ImportBarcodeModal onClose={() => setShowBarcodeImport(false)} onDone={() => queryClient.invalidateQueries({ queryKey: ["products"] })} />
+      )}
+
       {showUnitCheckModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-lg w-full p-4 space-y-3">

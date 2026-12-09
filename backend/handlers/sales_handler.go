@@ -59,6 +59,9 @@ func isUserGudang(c *gin.Context) bool {
 func (h *SalesHandler) GetSalesOrders(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	query := database.DB.Scopes(branchScope(c, "sales_orders.branch_id")).Where("sales_orders.company_id = ?", companyID)
+	if isUserSales(c) {
+		query = query.Where("sales_orders.created_by = ?", c.MustGet("user_id").(uuid.UUID))
+	}
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN customers ON customers.id = sales_orders.customer_id").
@@ -75,7 +78,7 @@ func (h *SalesHandler) GetSalesOrders(c *gin.Context) {
 	}
 
 	if source := c.Query("source"); source != "" && source != "all" && source != "Semua" {
-		query = query.Where("sales_orders.source = ?", strings.ToUpper(source))
+		query = query.Where("sales_orders.source IN ?", strings.Split(strings.ToUpper(source), ","))
 	}
 
 	if processStatus := c.Query("process_status"); processStatus != "" && processStatus != "Semua" {
@@ -113,7 +116,7 @@ func (h *SalesHandler) GetSalesOrders(c *gin.Context) {
 	case "no_transaksi", "order_no", "code", "kode":
 		query = query.Order("sales_orders.order_no " + sortDir)
 	case "pelanggan", "customer", "name", "nama":
-		query = query.Joins("LEFT JOIN customers ON customers.id = sales_orders.customer_id").Order("customers.name " + sortDir)
+		query = query.Order("(SELECT cs.name FROM customers cs WHERE cs.id = sales_orders.customer_id) " + sortDir)
 	case "total":
 		query = query.Order("sales_orders.total_amount " + sortDir)
 	case "created_at", "waktu_input", "terbaru":
@@ -140,6 +143,9 @@ func (h *SalesHandler) GetSalesOrders(c *gin.Context) {
 		return
 	}
 
+	for i := range sos {
+		fillOrderStage(&sos[i])
+	}
 	utils.SendSuccess(c, "Daftar pesanan penjualan (SO)", sos)
 }
 
@@ -152,7 +158,7 @@ func (h *SalesHandler) GetSalesOrder(c *gin.Context) {
 	}
 
 	var so models.SalesOrder
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).
+	if err := database.DB.Scopes(salesOwnOrders(c)).Where("id = ? AND company_id = ?", id, companyID).
 		Preload("Warehouse").
 		Preload("Customer").
 		Preload("SalesRep").
@@ -167,6 +173,15 @@ func (h *SalesHandler) GetSalesOrder(c *gin.Context) {
 		return
 	}
 
+	if so.WarehouseID != nil {
+		own := uuid.Nil
+		if so.SaleInvoiceID != nil {
+			own = *so.SaleInvoiceID
+		}
+		for i := range so.Items {
+			attachStock(so.Items[i].Product, *so.WarehouseID, own)
+		}
+	}
 	utils.SendSuccess(c, "Detail pesanan penjualan", so)
 }
 
@@ -180,6 +195,7 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 
 	var req struct {
+		ID                  string     `json:"id"` // ID draf dari form web: dokumen SP sudah diunggah ke ID ini sebelum disimpan
 		WarehouseID         *uuid.UUID `json:"warehouse_id"`
 		CustomerID          *uuid.UUID `json:"customer_id"`
 		SalesRepID          *uuid.UUID `json:"sales_rep_id"`
@@ -192,6 +208,7 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 		MarketplaceOrderNo  string     `json:"marketplace_order_no"`
 		Notes               string     `json:"notes"`
 		TaxPercent          float64    `json:"tax_percent"`
+		TaxInclude          bool       `json:"tax_include"`
 		Discount            float64    `json:"discount"`
 		DiscountPercent     float64    `json:"discount_percent"`
 		NotaDiscountPercent float64    `json:"nota_discount_percent"`
@@ -205,6 +222,7 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 		CustomerSPType      string     `json:"customer_sp_type"`
 		PBFOriginInvoiceNo  string     `json:"pbf_origin_invoice_no"`
 		ComputerName        string     `json:"computer_name"`
+		MergeOrderIDs       *[]uuid.UUID `json:"merge_order_ids"` // gabung pengiriman; kosong (tidak dikirim) = tidak diubah
 		Items               []struct {
 			ProductID   uuid.UUID  `json:"product_id" binding:"required"`
 			UnitID      uuid.UUID  `json:"unit_id" binding:"required"`
@@ -221,6 +239,10 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 		return
 	}
 
+	if isUserSales(c) {
+		req.PaidAmount = 0 // DP hanya dicatat Admin / kasir
+	}
+
 	tx := database.DB.Begin()
 
 	soNo, err := services.GenerateDocNumber(tx, companyID, "SO")
@@ -235,8 +257,8 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 		subtotal += (it.Qty * it.UnitPrice) - it.Discount
 	}
 
-	taxAmount := (subtotal - req.Discount) * (req.TaxPercent / 100)
-	totalAmount := subtotal - req.Discount + taxAmount + req.ShippingFee
+	taxAmount, taxAddOn := salesTax(subtotal-req.Discount, req.TaxPercent, req.TaxInclude)
+	totalAmount := subtotal - req.Discount + taxAddOn + req.ShippingFee
 	remainingAmount := math.Max(0, totalAmount-req.PaidAmount)
 
 	// Kontrol CDOB PBF: izin sarana, golongan obat, SP khusus, plafon kredit
@@ -275,6 +297,18 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 		orderSource = "MOBILE"
 	}
 
+	// Akun Sales: SO selalu masuk sebagai "SO Masuk" menunggu Admin. SALES_APP = dari HP, SALES_WEB = dari web ERP.
+	if isUserSales(c) {
+		if orderSource == "SALES_APP" {
+			req.MarketplaceStore = "Aplikasi Sales"
+		} else {
+			orderSource = "SALES_WEB"
+			req.MarketplaceStore = "Sales (Web ERP)"
+		}
+		orderType, status = "BACKOFFICE", "PENDING"
+		req.SalesRepID = salesRepOfUser(companyID, userID)
+	}
+
 	mpStore := req.MarketplaceStore
 	if mpStore == "" && (orderType == "MARKETPLACE" || orderSource == "MOBILE" || orderSource == "MARKETPLACE") {
 		mpStore = "Mobile App Apotek"
@@ -288,7 +322,7 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 	whID := req.WarehouseID
 	if whID == nil || *whID == uuid.Nil {
 		var defaultWh models.Warehouse
-		if err := tx.Where("company_id = ?", companyID).Order("is_default DESC, name ASC").First(&defaultWh).Error; err == nil {
+		if err := tx.Where("branch_id = ?", branchID).Order("created_at").First(&defaultWh).Error; err == nil {
 			whID = &defaultWh.ID
 		}
 	}
@@ -369,6 +403,7 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 		CashAccountID:       req.CashAccountID,
 		Subtotal:            subtotal,
 		TaxPercent:          req.TaxPercent,
+		TaxInclude:          req.TaxInclude,
 		TaxAmount:           taxAmount,
 		Discount:            req.Discount,
 		DiscountPercent:     req.DiscountPercent,
@@ -390,6 +425,20 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 		CreatedBy:           userID,
 	}
 
+	if draftID, errID := uuid.Parse(req.ID); errID == nil {
+		so.ID = draftID
+	}
+
+	if req.MergeOrderIDs != nil {
+		merge, errMerge := mergeOrderIDsValue(tx, companyID, soCustID, so.ID, *req.MergeOrderIDs)
+		if errMerge != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, errMerge.Error(), nil)
+			return
+		}
+		so.MergeOrderIDs = merge
+	}
+
 	if err := tx.Create(&so).Error; err != nil {
 		tx.Rollback()
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat SO", err.Error())
@@ -409,7 +458,20 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 			BatchNumber:  it.BatchNumber,
 			ExpiredDate:  it.ExpiredDate,
 		}
-		tx.Create(&item)
+		if errItem := tx.Create(&item).Error; errItem != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan item pesanan", errItem.Error())
+			return
+		}
+	}
+	if msg, errStock := checkOrderStockTx(tx, &so); errStock != nil || msg != "" {
+		tx.Rollback()
+		if errStock != nil {
+			utils.SendError(c, http.StatusInternalServerError, "Gagal memeriksa stok", errStock.Error())
+		} else {
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+		}
+		return
 	}
 
 	// If customer paid a DP (Uang Muka) on Sales Order, create double-entry journal for DP
@@ -473,8 +535,30 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 		}
 	}
 
-	tx.Commit()
+	if err := tx.Commit().Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan SO", err.Error())
+		return
+	}
+	if so.Source == "SALES_APP" {
+		pushSalesOrderWeb(so.ID)
+	}
 	utils.SendCreated(c, "Pesanan Penjualan (SO) berhasil dibuat", so)
+}
+
+// salesOrderLockMsg: SO yang sudah diproses / punya faktur tidak boleh diubah & dihapus lagi; prosesnya pindah ke menu Penjualan.
+// SO batal tidak terkunci: boleh diisi item baru lalu diproses lagi dari awal (faktur lamanya aktif kembali saat diproses).
+// Kosong = masih boleh diubah.
+func salesOrderLockMsg(db *gorm.DB, so *models.SalesOrder) string {
+	var inv string
+	db.Raw("SELECT invoice_no FROM sales WHERE sales_order_id = ? AND deleted_at IS NULL AND status NOT IN ('CANCELLED', 'BATAL') ORDER BY created_at LIMIT 1", so.ID).Scan(&inv)
+	if inv != "" {
+		return "Pesanan " + so.OrderNo + " sudah menjadi faktur " + inv + " dan terkunci. Lanjutkan di menu Penjualan."
+	}
+	switch strings.ToUpper(so.Status) {
+	case "APPROVED", "DIKIRIM", "DITERIMA", "SELESAI", "COMPLETED":
+		return "Pesanan " + so.OrderNo + " sudah diproses (" + so.Status + ") dan terkunci."
+	}
+	return ""
 }
 
 func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
@@ -491,13 +575,13 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 	}
 
 	var so models.SalesOrder
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&so).Error; err != nil {
+	if err := database.DB.Scopes(salesOwnOrders(c)).Where("id = ? AND company_id = ?", id, companyID).First(&so).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Pesanan penjualan tidak ditemukan", nil)
 		return
 	}
 
-	if so.Status == "SELESAI" || so.Status == "COMPLETED" || so.ProcessStatus == "Selesai" {
-		utils.SendError(c, http.StatusBadRequest, "Pesanan Penjualan sudah selesai. Transaksi yang sudah selesai tidak dapat diedit.", nil)
+	if msg := salesOrderLockMsg(database.DB, &so); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
 		return
 	}
 
@@ -510,6 +594,7 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 		Status              string     `json:"status"`
 		ProcessStatus       string     `json:"process_status"`
 		TaxPercent          float64    `json:"tax_percent"`
+		TaxInclude          bool       `json:"tax_include"`
 		Discount            float64    `json:"discount"`
 		DiscountPercent     float64    `json:"discount_percent"`
 		NotaDiscountPercent float64    `json:"nota_discount_percent"`
@@ -522,6 +607,7 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 		CustomerSPType      string     `json:"customer_sp_type"`
 		PBFOriginInvoiceNo  string     `json:"pbf_origin_invoice_no"`
 		ComputerName        string     `json:"computer_name"`
+		MergeOrderIDs       *[]uuid.UUID `json:"merge_order_ids"` // gabung pengiriman; kosong (tidak dikirim) = tidak diubah
 		Items               []struct {
 			ProductID   uuid.UUID  `json:"product_id" binding:"required"`
 			UnitID      uuid.UUID  `json:"unit_id" binding:"required"`
@@ -535,6 +621,25 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data update tidak valid", err.Error())
 		return
+	}
+
+	if isUserSales(c) { // Sales tidak mengubah status, DP, dan nama sales
+		req.Status, req.ProcessStatus = "", ""
+		req.PaidAmount, req.SalesRepID = so.PaidAmount, so.SalesRepID
+	}
+
+	reopen := isCancelledStatus(so.Status)
+	oldCustomerID := so.CustomerID
+	if reopen {
+		if len(req.Items) == 0 {
+			utils.SendError(c, http.StatusBadRequest, "Pesanan "+so.OrderNo+" sudah dibatalkan. Isi item baru untuk mengaktifkannya kembali.", nil)
+			return
+		}
+		if so.PaidAmount > 0 && req.CustomerID != uuid.Nil && req.CustomerID != so.CustomerID {
+			utils.SendError(c, http.StatusBadRequest, "Pesanan ini sudah menerima DP, pelanggan tidak bisa diganti.", nil)
+			return
+		}
+		req.Status, req.ProcessStatus, req.PaidAmount = "PENDING", "Belum Proses", so.PaidAmount
 	}
 
 	tx := database.DB.Begin()
@@ -573,6 +678,7 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 	so.CustomerSPDate = req.CustomerSPDate
 	so.PBFOriginInvoiceNo = req.PBFOriginInvoiceNo
 	so.TaxPercent = req.TaxPercent
+	so.TaxInclude = req.TaxInclude
 	so.Discount = req.Discount
 	so.DiscountPercent = req.DiscountPercent
 	so.NotaDiscountPercent = req.NotaDiscountPercent
@@ -581,6 +687,18 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 	userIDVal := c.MustGet("user_id").(uuid.UUID)
 	so.UpdatedBy = &userIDVal
 	so.ComputerName = getComputerName(c, req.ComputerName)
+
+	if req.MergeOrderIDs != nil {
+		merge, errMerge := mergeOrderIDsValue(tx, companyID, so.CustomerID, so.ID, *req.MergeOrderIDs)
+		if errMerge != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, errMerge.Error(), nil)
+			return
+		}
+		so.MergeOrderIDs = merge
+	} else if so.CustomerID != oldCustomerID {
+		so.MergeOrderIDs = ""
+	}
 
 	if len(req.Items) > 0 {
 		tx.Where("sales_order_id = ?", so.ID).Delete(&models.SalesOrderItem{})
@@ -602,12 +720,35 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 			}
 			tx.Create(&item)
 		}
-		taxAmount := (subtotal - req.Discount) * (req.TaxPercent / 100)
-		totalAmount := subtotal - req.Discount + taxAmount + req.ShippingFee
+		taxAmount, taxAddOn := salesTax(subtotal-req.Discount, req.TaxPercent, req.TaxInclude)
+		totalAmount := subtotal - req.Discount + taxAddOn + req.ShippingFee
 		so.Subtotal = subtotal
 		so.TaxAmount = taxAmount
 		so.TotalAmount = totalAmount
 		so.RemainingAmount = math.Max(0, totalAmount-req.PaidAmount)
+	}
+
+	if reopen {
+		// Sama seperti SO baru: diperiksa ulang, lalu diproses dari awal (faktur lama aktif lagi saat diproses)
+		lines := make([]saleLine, 0, len(req.Items))
+		for _, it := range req.Items {
+			lines = append(lines, saleLine{ProductID: it.ProductID, Qty: it.Qty, UnitPrice: it.UnitPrice, Discount: it.Discount})
+		}
+		if msg := checkPBFSale(tx, companyID, so.CustomerID, lines, so.CustomerSPType, so.CustomerSPNumber, so.RemainingAmount, nil); msg != "" {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
+		so.PaymentStatus = "TEMPO"
+		if so.PaidAmount >= so.TotalAmount {
+			so.PaymentStatus = "PAID"
+		} else if so.PaidAmount > 0 {
+			so.PaymentStatus = "PARTIAL"
+		}
+		so.SaleInvoiceID, so.AdminApprovedAt, so.AdminApprovedBy, so.RejectReason = nil, nil, nil, ""
+		so.IsPrinted, so.PrintCount, so.PrintedAt, so.PrintedBy = false, 0, nil, nil
+		so.DeliveryOrderNo, so.DeliveryTrackingNo, so.DeliveryCourier = "", "", ""
+		so.WarehouseShippedAt, so.WarehouseShippedBy, so.ReceivedDate, so.ReceivedBy, so.ReceivedProofURL = nil, nil, nil, "", ""
 	}
 
 	if err := tx.Save(&so).Error; err != nil {
@@ -615,8 +756,24 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui SO", err.Error())
 		return
 	}
+	if msg, errStock := checkOrderStockTx(tx, &so); errStock != nil || msg != "" {
+		tx.Rollback()
+		if errStock != nil {
+			utils.SendError(c, http.StatusInternalServerError, "Gagal memeriksa stok", errStock.Error())
+		} else {
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+		}
+		return
+	}
 
-	tx.Commit()
+	if err := tx.Commit().Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui SO", err.Error())
+		return
+	}
+	if reopen {
+		utils.SendSuccess(c, "Pesanan "+so.OrderNo+" aktif kembali dan siap diproses", so)
+		return
+	}
 	utils.SendSuccess(c, "Pesanan penjualan berhasil diperbarui", so)
 }
 
@@ -627,6 +784,10 @@ func (h *SalesHandler) ProcessSalesOrder(c *gin.Context) {
 		return
 	}
 
+	if isUserSales(c) {
+		utils.SendError(c, http.StatusForbidden, "Akses ditolak: pesanan dari Sales diproses oleh Admin.", nil)
+		return
+	}
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -667,6 +828,10 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 		return
 	}
 
+	if isUserSales(c) {
+		utils.SendError(c, http.StatusForbidden, "Akses ditolak: pesanan dari Sales diproses oleh Admin.", nil)
+		return
+	}
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	branchID := c.MustGet("branch_id").(uuid.UUID)
 	userID := c.MustGet("user_id").(uuid.UUID)
@@ -703,6 +868,7 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 	// Step 3: Masuk Menu Penjualan (Konversi Otomatis ke Transaksi Penjualan, cegah duplikasi)
 	var sale models.Sale
 	isAlreadyConverted := false
+	reactivated := false
 	if so.SaleInvoiceID != nil && *so.SaleInvoiceID != uuid.Nil {
 		if errSale := tx.Where("id = ? AND company_id = ?", *so.SaleInvoiceID, companyID).First(&sale).Error; errSale == nil {
 			isAlreadyConverted = true
@@ -710,7 +876,14 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 	}
 
 	if !isAlreadyConverted {
-		invNo, errInv := services.GenerateDocNumber(tx, companyID, "SI")
+		// SO batal yang diaktifkan lagi: faktur lamanya dipakai kembali, tidak membuat nomor baru
+		oldSale, errInv := cancelledSaleOfOrderTx(tx, &so)
+		var invNo string
+		if errInv == nil && oldSale != nil {
+			invNo, reactivated = oldSale.InvoiceNo, true
+		} else if errInv == nil {
+			invNo, errInv = services.GenerateDocNumber(tx, companyID, "SI")
+		}
 		if errInv != nil {
 			tx.Rollback()
 			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat nomor faktur penjualan", errInv.Error())
@@ -763,6 +936,7 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 			PaymentStatus:       paymentStatus,
 			Subtotal:            so.Subtotal,
 			TaxPercent:          so.TaxPercent,
+		TaxInclude:          so.TaxInclude,
 			TaxAmount:           so.TaxAmount,
 			Discount:            so.Discount,
 			DiscountPercent:     so.DiscountPercent,
@@ -795,12 +969,27 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 				return "REGULER"
 			}(),
 			PBFOriginInvoiceNo: so.PBFOriginInvoiceNo,
+			DeliveryMethod: func() string {
+				if so.DeliveryMethod != "" {
+					return so.DeliveryMethod
+				}
+				return "DIKIRIM"
+			}(),
 			AdminApprovedAt:    &now,
 			AdminApprovedBy:    &userID,
 			CreatedBy:          userID,
 		}
+		if fulfillmentEnabled(tx, companyID) {
+			sale.FulfillmentStatus = ffWaitPick
+		}
 
-		if errCreate := tx.Create(&sale).Error; errCreate != nil {
+		if reactivated {
+			if errRe := reactivateSaleTx(tx, oldSale, &sale, userID); errRe != nil {
+				tx.Rollback()
+				utils.SendError(c, http.StatusBadRequest, "Gagal mengaktifkan faktur "+invNo+": "+errRe.Error(), nil)
+				return
+			}
+		} else if errCreate := tx.Create(&sale).Error; errCreate != nil {
 			tx.Rollback()
 			utils.SendError(c, http.StatusInternalServerError, "Gagal mengonversi pesanan ke penjualan", errCreate.Error())
 			return
@@ -819,10 +1008,30 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 				BatchNumber: it.BatchNumber,
 				ExpiredDate: it.ExpiredDate,
 			}
-			tx.Create(&saleItem)
+			if errItem := tx.Create(&saleItem).Error; errItem != nil {
+				tx.Rollback()
+				utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan item penjualan", errItem.Error())
+				return
+			}
+		}
+		// Mulai di sini stok ditahan untuk nota ini sampai lulus cek Checker
+		if holdsStock(sale.FulfillmentStatus) {
+			if msg, errHold := checkStockHoldTx(tx, &sale, nil); errHold != nil || msg != "" {
+				tx.Rollback()
+				if errHold != nil {
+					utils.SendError(c, http.StatusInternalServerError, "Gagal memeriksa stok", errHold.Error())
+				} else {
+					utils.SendError(c, http.StatusBadRequest, msg, nil)
+				}
+				return
+			}
 		}
 
-		if effectivePaid > 0 {
+		var payCount int64 // faktur lama sudah punya catatan pembayarannya
+		if reactivated {
+			tx.Model(&models.SalePayment{}).Where("sale_id = ?", sale.ID).Count(&payCount)
+		}
+		if effectivePaid > 0 && payCount == 0 {
 			sp := models.SalePayment{
 				SaleID:      sale.ID,
 				Method:      "DP_SO",
@@ -841,11 +1050,42 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	var mergeNote string
+	var mergeAdded []uuid.UUID
+	if !isAlreadyConverted && sale.FulfillmentStatus == ffWaitPick {
+		var errMerge error
+		if mergeNote, mergeAdded, errMerge = mergeProcessedOrderTx(tx, &so, &sale, userID); errMerge != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal menggabung pengiriman: "+errMerge.Error(), nil)
+			return
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyetujui pesanan penjualan", err.Error())
+		return
+	}
+	if !isAlreadyConverted && sale.FulfillmentStatus == ffWaitPick {
+		queued := true
+		for _, sid := range mergeAdded { // jadi tugas tambahan picker yang sedang bekerja
+			pushFulfillment(sid, "group_added", userID, "")
+			if sid == sale.ID {
+				queued = false
+			}
+		}
+		if queued {
+			pushFulfillment(sale.ID, "new_pick", userID, "")
+		}
+		database.DB.First(&sale, "id = ?", sale.ID)
+	}
+
+	pushCustomerOrder(so.ID, "diproses", "Pesanan Anda sudah disetujui Admin dan sedang disiapkan.")
 
 	utils.SendSuccess(c, "Pesanan penjualan disetujui Admin dan berhasil masuk ke Menu Penjualan (menunggu pengiriman Gudang)", gin.H{
 		"sales_order": so,
 		"sale":        sale,
+		"merge_note":  mergeNote,
+		"reactivated": reactivated,
 	})
 }
 
@@ -879,6 +1119,14 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 	if so.Status != "APPROVED" && so.Status != "DIPROSES" {
 		utils.SendError(c, http.StatusBadRequest, "Pesanan harus disetujui Admin (APPROVED) terlebih dahulu sebelum dapat disiapkan & dikirim oleh Gudang", nil)
 		return
+	}
+	if so.SaleInvoiceID != nil {
+		var ff string
+		database.DB.Raw("SELECT COALESCE(fulfillment_status, '') FROM sales WHERE id = ?", *so.SaleInvoiceID).Scan(&ff)
+		if ff != "" {
+			utils.SendError(c, http.StatusBadRequest, "Pesanan ini melalui alur picking & pengecekan di HP. Setelah lulus cek, kirim dari menu Pengiriman.", nil)
+			return
+		}
 	}
 
 	var req struct {
@@ -1002,6 +1250,7 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 			ExpiredDate:  itemExp,
 			Notes:        fmt.Sprintf("Pengiriman Gudang Surat Jalan: %s (SO: %s)", delNo, so.OrderNo),
 			CreatedBy:    userID,
+			RespectHold:  true,
 		})
 		if errMut != nil {
 			tx.Rollback()
@@ -1266,6 +1515,10 @@ func (h *SalesHandler) ReceiveSalesOrder(c *gin.Context) {
 		return
 	}
 
+	if so.SaleInvoiceID != nil && !isUserPelanggan(c) && saleNeedsProof(*so.SaleInvoiceID) {
+		utils.SendError(c, http.StatusBadRequest, "Upload foto bukti di menu Pengiriman. Pesanan otomatis Selesai setelah foto diupload.", nil)
+		return
+	}
 	if so.Status != "DIKIRIM" && so.Status != "SHIPPED" && so.Status != "DIPROSES" && so.Status != "APPROVED" {
 		utils.SendError(c, http.StatusBadRequest, "Pesanan harus berstatus DIKIRIM atau DIPROSES terlebih dahulu sebelum dapat dikonfirmasi penerimaan", nil)
 		return
@@ -1352,6 +1605,15 @@ func (h *SalesHandler) ReceiveSale(c *gin.Context) {
 		Preload("SalesOrder").
 		First(&sale).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Faktur penjualan tidak ditemukan", nil)
+		return
+	}
+	if saleNeedsProof(sale.ID) {
+		utils.SendError(c, http.StatusBadRequest, "Upload foto bukti di menu Pengiriman. Nota otomatis Selesai setelah foto diupload.", nil)
+		return
+	}
+	// Nota alur picking: serah terima hanya setelah ditandai Dikirim (tahap Pengiriman)
+	if sale.FulfillmentStatus != "" && sale.Status != "DIKIRIM" {
+		utils.SendError(c, http.StatusBadRequest, "Nota belum ditandai Dikirim. Selesaikan picking, pengecekan, lalu tandai Dikirim terlebih dahulu.", nil)
 		return
 	}
 
@@ -1451,10 +1713,6 @@ func (h *SalesHandler) ReceiveSale(c *gin.Context) {
 
 // 1.3c PENGIRIMAN FAKTUR PENJUALAN (Menu Penjualan - Persiapan & Pengiriman Barang HANYA OLEH PETUGAS GUDANG)
 func (h *SalesHandler) ShipSale(c *gin.Context) {
-	if !isUserGudang(c) {
-		utils.SendError(c, http.StatusForbidden, "Akses ditolak: Persiapan barang, pemeriksaan nomor batch/ED, dan pengiriman surat jalan HANYA DAPAT DILAKUKAN OLEH PETUGAS GUDANG.", nil)
-		return
-	}
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	branchID := c.MustGet("branch_id").(uuid.UUID)
 	userID := c.MustGet("user_id").(uuid.UUID)
@@ -1473,6 +1731,16 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 		Preload("SalesOrder").
 		First(&sale).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Faktur penjualan tidak ditemukan", nil)
+		return
+	}
+
+	// Nota alur picking hanya dikirim dari menu Pengiriman. Faktur lama tetap hanya oleh petugas Gudang.
+	if sale.FulfillmentStatus != "" {
+		utils.SendError(c, http.StatusBadRequest, "Nota ini dikirim dari menu Pengiriman.", nil)
+		return
+	}
+	if !isUserGudang(c) {
+		utils.SendError(c, http.StatusForbidden, "Akses ditolak: Persiapan barang, pemeriksaan nomor batch/ED, dan pengiriman surat jalan HANYA DAPAT DILAKUKAN OLEH PETUGAS GUDANG.", nil)
 		return
 	}
 
@@ -1614,6 +1882,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 			ExpiredDate:  itemExp,
 			Notes:        fmt.Sprintf("Pengiriman Surat Jalan: %s (Faktur: %s)", delNo, sale.InvoiceNo),
 			CreatedBy:    userID,
+			RespectHold:  true,
 		})
 		if errMut != nil {
 			tx.Rollback()
@@ -1778,7 +2047,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 	// Akuntansi: Transaksi Penjualan, HPP, Persediaan, Piutang, PPN Otomatis Terbit Saat Barang Dikirim
 	if alreadyPosted {
 		tx.Commit()
-		utils.SendSuccess(c, "Surat Jalan "+delNo+" berhasil dibuat. Stok & jurnal faktur ini sudah dibukukan saat faktur disimpan.", gin.H{
+		utils.SendSuccess(c, "Surat Jalan "+delNo+" berhasil dibuat. Stok & jurnal faktur ini sudah dibukukan sebelumnya (saat faktur disimpan / lulus pengecekan).", gin.H{
 			"sale":     sale,
 			"delivery": delivery,
 		})
@@ -1887,6 +2156,10 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 
 // 1.4 KONVERSI PESANAN PENJUALAN KE FAKTUR PENJUALAN (Generate Sales Invoice + FEFO + Sinkron Akuntansi)
 func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
+	if isUserSales(c) {
+		utils.SendError(c, http.StatusForbidden, "Akses ditolak: pesanan dari Sales diproses oleh Admin.", nil)
+		return
+	}
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	branchID := c.MustGet("branch_id").(uuid.UUID)
 	userID := c.MustGet("user_id").(uuid.UUID)
@@ -1913,6 +2186,14 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 			utils.SendSuccess(c, "Pesanan Penjualan ini sudah memiliki Faktur Penjualan", existingSale)
 			return
 		}
+	}
+	if isCancelledStatus(so.Status) {
+		utils.SendError(c, http.StatusBadRequest, "Pesanan sudah dibatalkan. Ubah dan simpan pesanan dulu untuk mengaktifkannya kembali.", nil)
+		return
+	}
+	if old, errOld := cancelledSaleOfOrderTx(database.DB, &so); errOld == nil && old != nil {
+		utils.SendError(c, http.StatusBadRequest, "Pesanan ini memakai lagi faktur "+old.InvoiceNo+". Proses lewat tombol Proses → Kirim ke Picker.", nil)
+		return
 	}
 	// SO yang sudah dikirim gudang sudah mengeluarkan stok & membukukan jurnal (SALES_DELIVERY);
 	// konversi ulang akan menggandakan stok keluar, pendapatan dan HPP.
@@ -1975,6 +2256,7 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 		PaymentStatus:       paymentStatus,
 		Subtotal:            so.Subtotal,
 		TaxPercent:          so.TaxPercent,
+		TaxInclude:          so.TaxInclude,
 		TaxAmount:           so.TaxAmount,
 		Discount:            so.Discount,
 		DiscountPercent:     so.DiscountPercent,
@@ -2048,6 +2330,7 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 			ExpiredDate:  it.ExpiredDate,
 			Notes:        fmt.Sprintf("Penjualan Faktur: %s (dari SO: %s)", sale.InvoiceNo, so.OrderNo),
 			CreatedBy:    userID,
+			RespectHold:  true,
 		})
 		if errMut != nil {
 			tx.Rollback()
@@ -2247,7 +2530,7 @@ func (h *SalesHandler) DeleteSalesOrder(c *gin.Context) {
 
 	tx := database.DB.Begin()
 	var so models.SalesOrder
-	if err := tx.Where("id = ? AND company_id = ?", id, companyID).First(&so).Error; err != nil {
+	if err := tx.Scopes(salesOwnOrders(c)).Where("id = ? AND company_id = ?", id, companyID).First(&so).Error; err != nil {
 		tx.Rollback()
 		utils.SendError(c, http.StatusNotFound, "Pesanan penjualan tidak ditemukan", nil)
 		return
@@ -2256,6 +2539,16 @@ func (h *SalesHandler) DeleteSalesOrder(c *gin.Context) {
 	if so.Status == "SELESAI" || so.Status == "COMPLETED" || so.ProcessStatus == "Selesai" {
 		tx.Rollback()
 		utils.SendError(c, http.StatusBadRequest, "Pesanan Penjualan sudah selesai. Transaksi yang sudah selesai tidak dapat dihapus.", nil)
+		return
+	}
+	if so.Status == "CANCELLED" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Pesanan "+so.OrderNo+" yang dibatalkan disimpan sebagai riwayat dan tidak dapat dihapus. Pesanan ini bisa diubah dan diisi item baru.", nil)
+		return
+	}
+	if msg := salesOrderLockMsg(tx, &so); msg != "" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
 		return
 	}
 	if so.Status == "DIKIRIM" || so.Status == "DITERIMA" {
@@ -2320,10 +2613,11 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 	query := database.DB.Scopes(branchScope(c, "sales.branch_id")).Where("sales.company_id = ?", companyID)
 
 	// Filter sumber jika diminta (semua, direct, so)
+	// SO otomatis (sumber FAKTUR) tetap dihitung faktur langsung
 	if source := c.Query("source"); source == "direct" {
-		query = query.Where("sales.sales_order_id IS NULL")
+		query = query.Where("(sales.sales_order_id IS NULL OR EXISTS (SELECT 1 FROM sales_orders so WHERE so.id = sales.sales_order_id AND so.source = 'FAKTUR'))")
 	} else if source == "so" {
-		query = query.Where("sales.sales_order_id IS NOT NULL")
+		query = query.Where("sales.sales_order_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sales_orders so WHERE so.id = sales.sales_order_id AND so.source = 'FAKTUR')")
 	}
 
 	if search := c.Query("search"); search != "" {
@@ -2392,7 +2686,7 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 		Preload("Warehouse").
 		Preload("OriginPurchase.Supplier").
 		Preload("SalesRep").
-		Preload("SalesOrder").
+		Preload("SalesOrder").Preload("SalesOrder.User").
 		Preload("AdminApprover").
 		Preload("WarehouseShipper").
 		Preload("User").
@@ -2405,6 +2699,11 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 		Find(&sales).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil daftar faktur penjualan", err.Error())
 		return
+	}
+
+	revised := ffRevisedSales(companyID)
+	for i := range sales {
+		sales[i].IsRevised = sales[i].FulfillmentStatus != "" && revised[sales[i].ID]
 	}
 
 	utils.SendSuccess(c, "Daftar faktur penjualan & transaksi kasir", sales)
@@ -2439,6 +2738,9 @@ func (h *SalesHandler) GetSale(c *gin.Context) {
 		return
 	}
 
+	for i := range sale.Items {
+		attachStock(sale.Items[i].Product, sale.WarehouseID, sale.ID)
+	}
 	utils.SendSuccess(c, "Detail faktur penjualan", sale)
 }
 
@@ -2463,6 +2765,41 @@ func (h *SalesHandler) PrintSaleInvoice(c *gin.Context) {
 		Preload("Payments.EMoney").
 		First(&sale).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Faktur penjualan tidak ditemukan", nil)
+		return
+	}
+
+	// Alur picking: faktur ASLI dicetak Checker setelah lulus cek (lewat Stasiun Cetak).
+	// Admin hanya boleh cetak ulang bertanda SALINAN dengan alasan.
+	// Pengecualian: nota lama yang sudah SIAP_KIRIM sebelum aturan ini & belum pernah dicetak → cetak asli biasa.
+	if sale.FulfillmentStatus != "" && !(sale.FulfillmentStatus == ffReady && !sale.IsPrinted) {
+		var req struct {
+			Copy   bool   `json:"copy"`
+			Reason string `json:"reason"`
+		}
+		_ = c.ShouldBindJSON(&req)
+		if !sale.IsPrinted {
+			utils.SendError(c, http.StatusForbidden, "Faktur asli dicetak oleh Checker setelah lulus cek (HP Checker → Cetak Faktur). Admin hanya dapat mencetak SALINAN setelah faktur asli dicetak.", nil)
+			return
+		}
+		if !isFulfillmentAdmin(c) {
+			utils.SendError(c, http.StatusForbidden, "Cetak ulang (SALINAN) hanya oleh Admin", nil)
+			return
+		}
+		if !req.Copy || strings.TrimSpace(req.Reason) == "" {
+			utils.SendError(c, http.StatusBadRequest, "Faktur asli sudah dicetak. Cetak ulang sebagai SALINAN wajib diisi alasannya.", nil)
+			return
+		}
+		now := time.Now()
+		database.DB.Exec("UPDATE sales SET print_count = COALESCE(print_count, 0) + 1, updated_at = ? WHERE id = ?", now, sale.ID)
+		reason := strings.TrimSpace(req.Reason)
+		who := ffUserName(userID)
+		ffLog(database.DB, companyID, sale.ID, nil, "ADMIN", "REPRINT", "", "", 0, "Cetak SALINAN oleh "+who+": "+reason, userID)
+		database.DB.Create(&models.AuditLog{
+			CompanyID: companyID, UserID: userID, Category: "TRANSAKSI", Action: "CETAK SALINAN", Entity: "PENJUALAN",
+			EntityID: sale.ID.String(), DocNo: sale.InvoiceNo, Status: "Sukses", IPAddress: c.ClientIP(), CreatedAt: now,
+			Description: fmt.Sprintf("Cetak SALINAN faktur %s ke-%d oleh %s. Alasan: %s", sale.InvoiceNo, sale.PrintCount+1, who, reason),
+		})
+		utils.SendSuccess(c, "SALINAN dicatat", gin.H{"copy_no": sale.PrintCount + 1, "printed_by": who, "printed_at": now, "reason": reason})
 		return
 	}
 
@@ -2543,9 +2880,24 @@ func (h *SalesHandler) GetSalePrintData(c *gin.Context) {
 		},
 	}
 
+	// Alur picking: keterangan revisi otomatis + siapa yang mencetak faktur asli
+	var revisionNotes []string
+	printedByName := ""
+	if sale.FulfillmentStatus != "" {
+		revisionNotes = ffRevisionNotes(sale.ID)
+		if sale.PrintedBy != nil {
+			printedByName = ffUserName(*sale.PrintedBy)
+		}
+	}
+	if revisionNotes == nil {
+		revisionNotes = []string{}
+	}
 	utils.SendSuccess(c, "Data cetak faktur", gin.H{
-		"sale":    sale,
-		"company": companyInfo,
+		"sale":            sale,
+		"company":         companyInfo,
+		"revision_notes":  revisionNotes,
+		"printed_by_name": printedByName,
+		"via_checker":     sale.FulfillmentStatus != "",
 	})
 }
 
@@ -2553,6 +2905,7 @@ type CheckoutPayment struct {
 	Method      string     `json:"method" binding:"required"`
 	BankID      *uuid.UUID `json:"bank_id"`
 	EMoneyID    *uuid.UUID `json:"e_money_id"`
+	AccountID   *uuid.UUID `json:"account_id"` // akun kas/bank khusus pembayaran ini
 	Amount      float64    `json:"amount" binding:"required"`
 	ReferenceNo string     `json:"reference_no"`
 }
@@ -2578,6 +2931,7 @@ type CheckoutRequest struct {
 	Type                string     `json:"type"`    // POS, BACKOFFICE, MARKETPLACE
 	Channel             string     `json:"channel"` // KASIR bila dari menu Kasir
 	TaxPercent          float64    `json:"tax_percent"`
+	TaxInclude          bool       `json:"tax_include"`
 	Discount            float64    `json:"discount"`
 	DiscountPercent     float64    `json:"discount_percent"`
 	NotaDiscountPercent float64    `json:"nota_discount_percent"`
@@ -2661,8 +3015,8 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 		subtotal += (it.Qty * it.UnitPrice) - it.Discount
 	}
 
-	taxAmount := (subtotal - req.Discount) * (req.TaxPercent / 100)
-	totalAmount := subtotal - req.Discount + taxAmount + req.ShippingFee
+	taxAmount, taxAddOn := salesTax(subtotal-req.Discount, req.TaxPercent, req.TaxInclude)
+	totalAmount := subtotal - req.Discount + taxAddOn + req.ShippingFee
 
 	var totalPaid float64
 	for _, p := range req.Payments {
@@ -2687,6 +3041,7 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 			utils.SendError(c, http.StatusBadRequest, msg, nil)
 			return
 		}
+		totalPaid = settleKasirPayment(req.Payments, totalPaid, totalAmount)
 	}
 
 	// Kontrol CDOB PBF (faktur penjualan non-kasir)
@@ -2795,6 +3150,7 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 		PaymentStatus:       paymentStatus,
 		Subtotal:            subtotal,
 		TaxPercent:          req.TaxPercent,
+		TaxInclude:          req.TaxInclude,
 		TaxAmount:           taxAmount,
 		Discount:            req.Discount,
 		DiscountPercent:     req.DiscountPercent,
@@ -2829,9 +3185,37 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 	pointSetting, pointEnabled := loadPointSetting(tx, companyID)
 	sale.PointsEarned = pointsEarnedFor(tx, companyID, custID, pointSetting, pointEnabled, totalAmount-req.ShippingFee, saleDate)
 
+	// PBF: nota non-kasir masuk alur picking & pengecekan HP; stok & jurnal dibukukan saat checker lulus
+	// Faktur dari menu Faktur Penjualan (channel FAKTUR) tetap lewat picking walau type-nya POS (no. SP kosong)
+	isFaktur := strings.EqualFold(strings.TrimSpace(req.Channel), "FAKTUR")
+	useFulfillment := !isKasir && (saleType != "POS" || isFaktur) && fulfillmentEnabled(tx, companyID)
+	if useFulfillment {
+		sale.Status = "MENUNGGU_PENGIRIMAN"
+		sale.FulfillmentStatus = ffWaitPick
+		sale.FulfillmentCashAccount = resolveSaleCashAccountCode(tx, req, saleType)
+	}
+
 	if err := tx.Create(&sale).Error; err != nil {
 		tx.Rollback()
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan penjualan", err.Error())
+		return
+	}
+
+	if useFulfillment {
+		if status, msg := saveUnpostedSaleLinesTx(tx, &sale, req); status != 0 {
+			tx.Rollback()
+			utils.SendError(c, status, msg, nil)
+			return
+		}
+		// Semua order lewat SO: faktur langsung dibuatkan SO di belakangnya
+		if err := ffSyncBackingSOTx(tx, &sale, userID); err != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat SO otomatis", err.Error())
+			return
+		}
+		tx.Commit()
+		pushFulfillment(sale.ID, "new_pick", userID, "")
+		utils.SendCreated(c, "Nota tersimpan dan masuk antrian picking Gudang. Stok & jurnal dibukukan setelah lulus pengecekan Checker.", sale)
 		return
 	}
 
@@ -2864,6 +3248,11 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 		return
 	}
 
+	if isCancelledStatus(sale.Status) {
+		utils.SendError(c, http.StatusBadRequest, "Faktur "+sale.InvoiceNo+" sudah dibatalkan dan terkunci. Ubah pesanannya di menu Pesanan Penjualan.", nil)
+		return
+	}
+
 	// Transaksi kasir (POS) yang sudah diposting boleh diubah: posting lama dibatalkan lalu diposting ulang
 	if sale.Status == "POSTED" && sale.Type == "POS" {
 		updatePostedCashierSale(c, &sale)
@@ -2874,6 +3263,11 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Faktur Penjualan sudah selesai/diposting. Transaksi yang sudah selesai tidak dapat diedit.", nil)
 		return
 	}
+	switch sale.FulfillmentStatus {
+	case ffPicking, ffWaitChk, ffChecking:
+		utils.SendError(c, http.StatusBadRequest, "Nota sedang diproses Gudang/Checker ("+sale.FulfillmentStatus+"). Edit setelah dikembalikan, atau minta picker Lapor Stok Kurang.", nil)
+		return
+	}
 
 	var req struct {
 		WarehouseID         *uuid.UUID `json:"warehouse_id"`
@@ -2881,6 +3275,7 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 		SalesRepID          *uuid.UUID `json:"sales_rep_id"`
 		Notes               string     `json:"notes"`
 		TaxPercent          float64    `json:"tax_percent"`
+		TaxInclude          bool       `json:"tax_include"`
 		Discount            float64    `json:"discount"`
 		DiscountPercent     float64    `json:"discount_percent"`
 		NotaDiscountPercent float64    `json:"nota_discount_percent"`
@@ -2914,7 +3309,16 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 
 	tx := database.DB.Begin()
 
+	heldBefore, errHeld := services.SaleBaseQty(tx, sale.ID)
+	if errHeld != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memeriksa stok", errHeld.Error())
+		return
+	}
 	if req.WarehouseID != nil && *req.WarehouseID != uuid.Nil {
+		if *req.WarehouseID != sale.WarehouseID {
+			heldBefore = nil // pindah gudang: semua obat diperiksa di gudang baru
+		}
 		sale.WarehouseID = *req.WarehouseID
 	}
 	if req.CustomerID != nil && *req.CustomerID != uuid.Nil {
@@ -2925,6 +3329,7 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 	}
 	sale.Notes = req.Notes
 	sale.TaxPercent = req.TaxPercent
+	sale.TaxInclude = req.TaxInclude
 	sale.Discount = req.Discount
 	sale.DiscountPercent = req.DiscountPercent
 	sale.NotaDiscountPercent = req.NotaDiscountPercent
@@ -2967,6 +3372,8 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 	sale.ComputerName = getComputerName(c, req.ComputerName)
 
 	if len(req.Items) > 0 {
+		var oldItems, newItems []models.SaleItem
+		tx.Where("sale_id = ?", sale.ID).Order("created_at").Find(&oldItems)
 		tx.Where("sale_id = ?", sale.ID).Delete(&models.SaleItem{})
 		var subtotal float64
 		for _, it := range req.Items {
@@ -2984,13 +3391,25 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 				ExpiredDate: it.ExpiredDate,
 			}
 			tx.Create(&item)
+			newItems = append(newItems, item)
 		}
-		taxAmount := (subtotal - req.Discount) * (req.TaxPercent / 100)
-		totalAmount := subtotal - req.Discount + taxAmount + req.ShippingFee
+		if sale.FulfillmentStatus != "" {
+			ffLogItemEdits(tx, companyID, sale.ID, oldItems, newItems, userID)
+		}
+		taxAmount, taxAddOn := salesTax(subtotal-req.Discount, req.TaxPercent, req.TaxInclude)
+		totalAmount := subtotal - req.Discount + taxAddOn + req.ShippingFee
 		sale.Subtotal = subtotal
 		sale.TaxAmount = taxAmount
 		sale.TotalAmount = totalAmount
 		sale.RemainingAmount = math.Max(0, totalAmount-sale.PaidAmount)
+	}
+
+	// Nota alur picking yang diedit Admin kembali ke antrian picking dari awal
+	requeued := sale.FulfillmentStatus == ffRevise
+	if sale.FulfillmentStatus == ffRevise || sale.FulfillmentStatus == ffWaitPick {
+		tx.Where("sale_id = ?", sale.ID).Delete(&models.SalePick{})
+		sale.FulfillmentStatus = ffWaitPick
+		sale.PickerID, sale.PickerName, sale.PickStartedAt = nil, "", nil
 	}
 
 	if err := tx.Save(&sale).Error; err != nil {
@@ -2998,7 +3417,24 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui faktur penjualan", err.Error())
 		return
 	}
+	if holdsStock(sale.FulfillmentStatus) {
+		if msg, errHold := checkStockHoldTx(tx, &sale, heldBefore); errHold != nil || msg != "" {
+			tx.Rollback()
+			if errHold != nil {
+				utils.SendError(c, http.StatusInternalServerError, "Gagal memeriksa stok", errHold.Error())
+			} else {
+				utils.SendError(c, http.StatusBadRequest, msg, nil)
+			}
+			return
+		}
+	}
+	if sale.FulfillmentStatus != "" {
+		_ = ffSyncBackingSOTx(tx, &sale, c.MustGet("user_id").(uuid.UUID))
+	}
 	tx.Commit()
+	if requeued {
+		pushFulfillment(sale.ID, "new_pick", uuid.Nil, "")
+	}
 
 	utils.SendSuccess(c, "Faktur penjualan berhasil diperbarui", sale)
 }
@@ -3027,9 +3463,20 @@ func (h *SalesHandler) DeleteSale(c *gin.Context) {
 		return
 	}
 
+	if isCancelledStatus(sale.Status) {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Faktur "+sale.InvoiceNo+" sudah dibatalkan, terkunci sebagai riwayat dan tidak dapat dihapus.", nil)
+		return
+	}
 	if sale.Status == "POSTED" || sale.Status == "SELESAI" || sale.Status == "DIKIRIM" {
 		tx.Rollback()
 		utils.SendError(c, http.StatusBadRequest, "Faktur Penjualan sudah selesai/diposting. Transaksi yang sudah selesai tidak dapat dihapus.", nil)
+		return
+	}
+	switch sale.FulfillmentStatus {
+	case ffPicking, ffWaitChk, ffChecking:
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Nota sedang diproses Gudang/Checker ("+sale.FulfillmentStatus+"). Lepas dulu dari menu Picking & Cek Nota sebelum dihapus.", nil)
 		return
 	}
 
@@ -3079,8 +3526,12 @@ func (h *SalesHandler) DeleteSale(c *gin.Context) {
 		})
 	}
 	deleteExistingJournal(tx, companyID, "SALE", sale.InvoiceNo)
-	// Faktur dari SO yang dihapus sebelum dikirim: SO kembali bisa disetujui ulang
-	if sale.SalesOrderID != nil && *sale.SalesOrderID != uuid.Nil {
+	// Faktur dari SO yang dihapus sebelum dikirim: SO kembali bisa disetujui ulang.
+	// SO otomatis (dibuat dari faktur langsung) ikut dihapus.
+	if ffIsBackingSO(tx, sale.SalesOrderID) {
+		tx.Where("sales_order_id = ?", *sale.SalesOrderID).Delete(&models.SalesOrderItem{})
+		tx.Delete(&models.SalesOrder{}, "id = ?", *sale.SalesOrderID)
+	} else if sale.SalesOrderID != nil && *sale.SalesOrderID != uuid.Nil {
 		tx.Model(&models.SalesOrder{}).
 			Where("id = ? AND status = 'APPROVED'", *sale.SalesOrderID).
 			Updates(map[string]interface{}{"status": "PENDING", "process_status": "Belum Proses"})
@@ -3508,6 +3959,7 @@ func (h *SalesHandler) CreateSalesReturn(c *gin.Context) {
 
 	tx.Commit()
 	database.DB.Preload("Customer").Preload("Warehouse").Preload("Items.Product").Preload("Items.Unit").Preload("StatusLogs.User").First(&salesReturn, salesReturn.ID)
+	pushReturnToGudang("SALES", salesReturn.ID)
 	utils.SendCreated(c, "Retur penjualan berhasil disimpan", salesReturn)
 }
 
@@ -3536,6 +3988,11 @@ func (h *SalesHandler) VerifyWarehouseSalesReturn(c *gin.Context) {
 		return
 	}
 
+	if ret.Status != "DRAFT" && ret.Status != "VERIFIKASI_GUDANG" {
+		utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Status retur (%s) tidak dapat diverifikasi gudang.", ret.Status), nil)
+		return
+	}
+
 	tx := database.DB.Begin()
 	now := time.Now()
 	ret.Status = "VERIFIKASI_GUDANG"
@@ -3559,6 +4016,7 @@ func (h *SalesHandler) VerifyWarehouseSalesReturn(c *gin.Context) {
 
 	tx.Commit()
 	database.DB.Preload("Customer").Preload("Warehouse").Preload("WarehouseVerifier").Preload("Items.Product").Preload("Items.Unit").Preload("StatusLogs.User").First(&ret, ret.ID)
+	pushReturnWeb("SALES", ret.ID)
 	utils.SendSuccess(c, "Pemeriksaan fisik berhasil dikonfirmasi oleh Petugas Gudang", ret)
 }
 
@@ -6067,9 +6525,15 @@ func syncSaleCashTransaction(tx *gorm.DB, sale *models.Sale, companyID, branchID
 	err := tx.Where("company_id = ? AND type = 'IN' AND description LIKE ?", companyID, descPattern).First(&existingCashTrx).Error
 
 	if effectivePaid <= 0 {
-		if err == nil {
-			tx.Where("transaction_id = ?", existingCashTrx.ID).Delete(&models.CashTransactionItem{})
-			tx.Delete(&existingCashTrx)
+		// Bayar multi metode punya beberapa kas masuk: hapus semuanya
+		var olds []models.CashTransaction
+		tx.Where("company_id = ? AND type = 'IN' AND description LIKE ?", companyID, "Penerimaan Kas/Bank Penjualan Faktur "+sale.InvoiceNo+" (%").Find(&olds)
+		if len(olds) == 0 && err == nil {
+			olds = append(olds, existingCashTrx)
+		}
+		for i := range olds {
+			tx.Where("transaction_id = ?", olds[i].ID).Delete(&models.CashTransactionItem{})
+			tx.Delete(&olds[i])
 		}
 		return
 	}
@@ -6185,6 +6649,7 @@ func (h *SalesHandler) GetSalesOrderPrintData(c *gin.Context) {
 		"subtotal":         so.Subtotal,
 		"discount":         so.Discount,
 		"tax_amount":       so.TaxAmount,
+		"tax_include":      so.TaxInclude,
 		"total_amount":     so.TotalAmount,
 		"paid_amount":      so.PaidAmount,
 		"remaining_amount": so.RemainingAmount,
@@ -6391,9 +6856,42 @@ func (h *SalesHandler) GetSalePaymentHistory(c *gin.Context) {
 	var history []PaymentHistoryItem
 
 	// 1. Initial Cash Transaction for Sale
+	// Transaksi kasir: satu baris per metode bayar
+	var salePays []models.SalePayment
+	if s.Channel == "KASIR" {
+		database.DB.Preload("EMoney").Where("sale_id = ? AND account_id IS NOT NULL", s.ID).Order("created_at asc").Find(&salePays)
+	}
 	var cashTrx models.CashTransaction
 	descPattern := "%" + s.InvoiceNo + "%"
-	if err := database.DB.Preload("Account").Preload("User").
+	if len(salePays) > 0 {
+		creator := "Petugas"
+		if s.User != nil && s.User.FullName != "" {
+			creator = s.User.FullName
+		}
+		for _, p := range salePays {
+			var acc models.Account
+			accName := "-"
+			if err := database.DB.Select("id, code, name").First(&acc, *p.AccountID).Error; err == nil {
+				accName = fmt.Sprintf("%s (%s)", acc.Name, acc.Code)
+			}
+			label := salePaymentLabel(p)
+			note := "Pembayaran kasir " + label
+			if p.ReferenceNo != "" && p.ReferenceNo != "TUNAI" {
+				note += " - Ref: " + p.ReferenceNo
+			}
+			history = append(history, PaymentHistoryItem{
+				ID:            p.ID.String(),
+				Date:          s.Date,
+				TrxNo:         s.InvoiceNo,
+				Category:      "Pembayaran Kasir",
+				PaymentMethod: label,
+				AccountName:   accName,
+				Amount:        p.Amount,
+				Notes:         note,
+				CreatedBy:     creator,
+			})
+		}
+	} else if err := database.DB.Preload("Account").Preload("User").
 		Where("company_id = ? AND type = 'IN' AND (trx_no = ? OR description LIKE ?)", companyID, s.InvoiceNo, descPattern).
 		First(&cashTrx).Error; err == nil {
 		accName := "KAS KECIL"
@@ -6658,8 +7156,8 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 	for _, it := range req.Items {
 		subtotal += (it.Qty * it.UnitPrice) - it.Discount
 	}
-	taxAmount := (subtotal - req.Discount) * (req.TaxPercent / 100)
-	totalAmount := subtotal - req.Discount + taxAmount + req.ShippingFee
+	taxAmount, taxAddOn := salesTax(subtotal-req.Discount, req.TaxPercent, req.TaxInclude)
+	totalAmount := subtotal - req.Discount + taxAddOn + req.ShippingFee
 	var totalPaid float64
 	for _, p := range req.Payments {
 		totalPaid += p.Amount
@@ -6684,6 +7182,7 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 			utils.SendError(c, http.StatusBadRequest, msg, nil)
 			return
 		}
+		totalPaid = settleKasirPayment(req.Payments, totalPaid, totalAmount)
 		sale.Channel = "KASIR"
 	}
 	var changeAmount, remainingAmount float64
@@ -6708,6 +7207,7 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 	}
 	sale.Notes = req.Notes
 	sale.TaxPercent = req.TaxPercent
+	sale.TaxInclude = req.TaxInclude
 	sale.TaxAmount = taxAmount
 	sale.Discount = req.Discount
 	sale.DiscountPercent = req.DiscountPercent
@@ -6814,6 +7314,7 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 			ExpiredDate:  it.ExpiredDate,
 			Notes:        fmt.Sprintf("Penjualan Faktur: %s", sale.InvoiceNo),
 			CreatedBy:    userID,
+			RespectHold:  true,
 		})
 		if err != nil {
 			return http.StatusBadRequest, err.Error()
@@ -6875,32 +7376,24 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 		}
 	}
 
-	// Record split payments
+	// Pembayaran bisa beberapa metode; tiap metode punya akun kas/bank sendiri
+	effectivePaid := math.Round(math.Max(0, totalPaid-changeAmount)*100) / 100
+	cashLines, errPay := resolveSalePaymentAccounts(tx, companyID, &req, saleType, effectivePaid)
+	if errPay != nil {
+		return http.StatusBadRequest, errPay.Error()
+	}
 	for _, pay := range req.Payments {
 		sp := models.SalePayment{
 			SaleID:      sale.ID,
 			Method:      pay.Method,
 			BankID:      pay.BankID,
 			EMoneyID:    pay.EMoneyID,
+			AccountID:   pay.AccountID,
 			Amount:      pay.Amount,
 			ReferenceNo: pay.ReferenceNo,
 		}
-		tx.Create(&sp)
-	}
-
-	// Resolve Cash / Bank Account Code
-	cashAccountCode := "1-1110" // Default Kas Kecil / Kasir
-	if req.CashAccountID != nil {
-		var customAcc models.Account
-		if err := tx.First(&customAcc, *req.CashAccountID).Error; err == nil && customAcc.Code != "" {
-			cashAccountCode = customAcc.Code
-		}
-	} else if len(req.Payments) > 0 {
-		firstPay := req.Payments[0]
-		if firstPay.Method == "TRANSFER" || firstPay.Method == "BANK" || firstPay.Method == "CARD" || firstPay.Method == "EMONEY" || firstPay.Method == "QRIS" || firstPay.BankID != nil || firstPay.EMoneyID != nil {
-			cashAccountCode = "1-1120" // Bank BCA
-		} else if firstPay.Method == "CASH" && saleType != "POS" {
-			cashAccountCode = "1-1121" // Kas Besar untuk transaksi B2B/PBF
+		if err := tx.Create(&sp).Error; err != nil {
+			return http.StatusInternalServerError, "Gagal menyimpan pembayaran"
 		}
 	}
 
@@ -6920,18 +7413,21 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 
 	// Double-entry journal entries (rounded consistently so Debit == Credit to 0.00)
 	var journalEntries []services.JournalEntryParam
-	effectivePaid := math.Round(math.Max(0, totalPaid-changeAmount)*100) / 100
 	remainingRounded := math.Round(math.Max(0, remainingAmount)*100) / 100
 	taxCredit := math.Round(math.Max(0, taxAmount)*100) / 100
 	if taxCredit > effectivePaid+remainingRounded+totalDiscount {
 		taxCredit = math.Round((effectivePaid+remainingRounded+totalDiscount)*100) / 100
 	}
-	if effectivePaid > 0 {
+	for _, l := range cashLines {
+		desc := fmt.Sprintf("Penerimaan Kas/Bank Faktur %s", sale.InvoiceNo)
+		if len(cashLines) > 1 {
+			desc += " - " + l.Label
+		}
 		journalEntries = append(journalEntries, services.JournalEntryParam{
-			AccountCode: cashAccountCode,
-			Debit:       effectivePaid,
+			AccountCode: l.Account.Code,
+			Debit:       l.Amount,
 			Credit:      0,
-			Description: fmt.Sprintf("Penerimaan Kas/Bank Faktur %s", sale.InvoiceNo),
+			Description: desc,
 		})
 	}
 
@@ -6993,8 +7489,12 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 		return http.StatusInternalServerError, "Gagal membuat jurnal transaksi penjualan: " + err.Error()
 	}
 
-	if effectivePaid > 0 {
-		syncSaleCashTransaction(tx, sale, companyID, branchID, userID, cashAccountCode, effectivePaid)
+	if len(cashLines) == 1 {
+		syncSaleCashTransaction(tx, sale, companyID, branchID, userID, cashLines[0].Account.Code, effectivePaid)
+	} else if len(cashLines) > 1 {
+		if err := createSplitSaleCashTransactions(tx, sale, companyID, branchID, userID, cashLines); err != nil {
+			return http.StatusInternalServerError, "Gagal mencatat kas masuk: " + err.Error()
+		}
 	}
 	return 0, ""
 }
@@ -7055,6 +7555,9 @@ func validateKasirPayment(payments []CheckoutPayment, totalPaid, totalAmount flo
 		return "Transaksi kasir wajib dibayar."
 	}
 	for _, p := range payments {
+		if p.Amount <= 0 {
+			return "Nominal setiap metode bayar harus lebih dari 0."
+		}
 		if strings.EqualFold(p.Method, "EMONEY") && p.EMoneyID == nil {
 			return "Pilih jenis E-Money / QRIS untuk pembayaran."
 		}

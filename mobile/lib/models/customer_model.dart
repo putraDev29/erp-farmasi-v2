@@ -19,7 +19,13 @@ class CustomerModel {
   final String? verifiedNotes;
   final String? verifiedAt;
 
-  String get verificationStatus => isVerified ? 'APPROVED' : customerStatus;
+  /// Status yang sama dengan kolom "Status Legalitas" di web.
+  String get verificationStatus => isVerified
+      ? 'Terverifikasi'
+      : isRejected
+          ? 'Ditolak'
+          : 'Menunggu Verifikasi';
+  bool get isRejected => !isVerified && customerStatus == 'Ditolak';
 
   // CDOB Compliance & Legal Documents
   final String? nib;
@@ -65,9 +71,14 @@ class CustomerModel {
     this.apjSipaExpiryDate,
     this.apjPhone,
     this.apjEmail,
+    this.raw = const {},
   });
 
-  bool get isApproved => isVerified || customerStatus == 'Disetujui' || customerStatus == 'Terverifikasi';
+  /// Data asli dari server; form Registrasi Usaha memakai nama kolom yang sama dengan web.
+  final Map<String, dynamic> raw;
+  String? get updatedAt => raw['updated_at'];
+
+
 
   factory CustomerModel.fromJson(Map<String, dynamic> json) {
     return CustomerModel(
@@ -101,6 +112,7 @@ class CustomerModel {
       apjSipaExpiryDate: json['apj_sipa_expiry_date'],
       apjPhone: json['apj_phone'],
       apjEmail: json['apj_email'],
+      raw: json,
     );
   }
 

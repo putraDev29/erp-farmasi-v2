@@ -4,7 +4,10 @@ import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../auth/login_screen.dart';
 import 'purchase_receive_list_screen.dart';
-import 'sales_shipment_list_screen.dart';
+import '../../services/notification_service.dart';
+import '../fulfillment/cancel_alert_screen.dart';
+import '../fulfillment/picking_tab.dart';
+import 'return_tab.dart';
 
 class WarehouseMainScreen extends StatefulWidget {
   const WarehouseMainScreen({super.key});
@@ -20,7 +23,10 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
+    NotificationService.start();
+    // Peringatan merah "item dibatalkan" muncul di layar mana pun
+    WidgetsBinding.instance.addPostFrameCallback((_) => CancelAlert.start());
   }
 
   @override
@@ -212,12 +218,12 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
                           children: [
                             Icon(Icons.warehouse_rounded, size: 12, color: AppTheme.textMuted),
                             SizedBox(width: 4),
-                            Text(
-                              'Gudang Utama Farmasi',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppTheme.textSecondary,
-                                fontWeight: FontWeight.w500,
+                            Flexible(
+                              child: Text(
+                                'Gudang Utama Farmasi',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w500),
                               ),
                             ),
                           ],
@@ -263,6 +269,7 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
                           ),
                         ],
                       ),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                       labelColor: AppTheme.primaryDark,
                       unselectedLabelColor: AppTheme.textSecondary,
                       labelStyle: const TextStyle(
@@ -279,9 +286,9 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.inventory_2_rounded, size: 16),
-                              SizedBox(width: 6),
-                              Text('Penerimaan (PO)'),
+                              Icon(Icons.qr_code_scanner_rounded, size: 16),
+                              SizedBox(width: 4),
+                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Picking'))),
                             ],
                           ),
                         ),
@@ -290,9 +297,20 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.local_shipping_rounded, size: 16),
-                              SizedBox(width: 6),
-                              Text('Pengiriman (SJ)'),
+                              Icon(Icons.inventory_2_rounded, size: 16),
+                              SizedBox(width: 4),
+                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Terima PO'))),
+                            ],
+                          ),
+                        ),
+                        Tab(
+                          iconMargin: EdgeInsets.zero,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.assignment_return_rounded, size: 16),
+                              SizedBox(width: 4),
+                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Retur'))),
                             ],
                           ),
                         ),
@@ -306,8 +324,9 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
           body: TabBarView(
             controller: _tabController,
             children: const [
+              PickingTab(),
               PurchaseReceiveListScreen(),
-              SalesShipmentListScreen(),
+              ReturnTab(),
             ],
           ),
         ),

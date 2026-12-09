@@ -48,6 +48,21 @@ export default function SalesRepsPage() {
     email: "",
     notes: "",
     commission_rate: 2.5,
+    user_id: "",
+  });
+
+  // Akun login yang bisa dihubungkan (role Sales)
+  const { data: salesUsers = [] } = useQuery({
+    queryKey: ["sales-login-users"],
+    queryFn: async () => {
+      const res = await api.get("/users?limit=500");
+      const d = res.data?.data;
+      const list = Array.isArray(d) ? d : d?.items || d?.users || [];
+      return list.filter((u: any) => u.roles?.some((r: any) => {
+        const n = String(typeof r === "string" ? r : r?.name || "").toUpperCase();
+        return n.includes("SALES") && !n.includes("ADMIN");
+      }));
+    },
   });
 
   // Fetch Sales Reps
@@ -63,7 +78,9 @@ export default function SalesRepsPage() {
 
   // Save Mutation
   const saveMutation = useMutation({
-    mutationFn: async (payload: typeof formData) => {
+    mutationFn: async (form: typeof formData) => {
+      const { id, ...rest } = form;
+      const payload = { ...rest, ...(id ? { id } : {}), user_id: form.user_id || null } as any;
       if (isEditing && payload.id) {
         return await api.put(`/sales-reps/${payload.id}`, payload);
       }
@@ -106,6 +123,7 @@ export default function SalesRepsPage() {
       email: "",
       notes: "",
       commission_rate: 2.5,
+      user_id: "",
     });
     setIsEditing(false);
   };
@@ -134,6 +152,7 @@ export default function SalesRepsPage() {
       email: target.email || "",
       notes: target.notes || "",
       commission_rate: target.commission_rate || 2.5,
+      user_id: target.user_id || "",
     });
     setSelectedId(target.id);
     setIsEditing(true);
@@ -468,6 +487,23 @@ export default function SalesRepsPage() {
                     className="w-full h-6 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Akun Login (Aplikasi Sales / Web)</label>
+                <select
+                  value={formData.user_id}
+                  onChange={(e) => setFormData({ ...formData, user_id: e.target.value })}
+                  className="w-full h-7 px-2 rounded border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-sky-500"
+                >
+                  <option value="">-- Belum dihubungkan --</option>
+                  {salesUsers.map((u: any) => (
+                    <option key={u.id} value={u.id}>{u.full_name || u.username} ({u.username})</option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  Pesanan yang diinput akun ini otomatis tercatat atas nama sales ini. Daftar berisi user dengan role Sales.
+                </p>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { sortTableData } from "@/components/common/TableSortSelect";
+import { deliveryTypeLabel, ProofModal } from "@/components/sales/DeliveryProof";
 
 export default function SalesDeliveriesPage() {
   const router = useRouter();
@@ -35,6 +36,7 @@ export default function SalesDeliveriesPage() {
   const pageSize = 15;
 
   const [trackModalOpen, setTrackModalOpen] = useState(false);
+  const [proof, setProof] = useState<any>(null);
 
   // Queries
   const { data: deliveries = [], isLoading } = useQuery({
@@ -137,6 +139,8 @@ export default function SalesDeliveriesPage() {
               <option value="DIPROSES">Diproses</option>
               <option value="DIKIRIM">Dikirim</option>
               <option value="DITERIMA">Diterima</option>
+              <option value="SELESAI">Selesai (Ekspedisi)</option>
+              <option value="BATAL">Batal</option>
             </select>
           </div>
         </div>
@@ -242,19 +246,20 @@ export default function SalesDeliveriesPage() {
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Tgl Kirim</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Ekspedisi</th>
-              <th className="py-0.5 px-2.5">No Resi</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200">No Resi</th>
+              <th className="py-0.5 px-2.5">Bukti</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={8} className="text-center py-12 text-slate-400">
+                <td colSpan={9} className="text-center py-12 text-slate-400">
                   Memuat data pengiriman...
                 </td>
               </tr>
             ) : paginatedDeliveries.length === 0 ? (
               <tr>
-                <td colSpan={8} className="text-center py-20 text-slate-400">
+                <td colSpan={9} className="text-center py-20 text-slate-400">
                   No data
                 </td>
               </tr>
@@ -293,8 +298,15 @@ export default function SalesDeliveriesPage() {
                     <td className="py-0.5 px-2.5 border-r border-slate-100">
                       {del.courier || "JNE"}
                     </td>
-                    <td className="py-0.5 px-2.5 font-mono text-slate-700">
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 font-mono text-slate-700">
                       {del.tracking_no || "-"}
+                    </td>
+                    <td className="py-0.5 px-2.5">
+                      {del.proof_urls ? (
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setProof(del); }} className="font-semibold text-sky-700 hover:underline">
+                          Lihat Foto
+                        </button>
+                      ) : "-"}
                     </td>
                   </tr>
                 );
@@ -329,6 +341,8 @@ export default function SalesDeliveriesPage() {
         </div>
       </div>
 
+      {proof && <ProofModal title={`Bukti ${proof.delivery_no}`} urls={proof.proof_urls} onClose={() => setProof(null)} />}
+
       {/* TRACKING MODAL */}
       {trackModalOpen && selectedDelivery && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3">
@@ -354,20 +368,19 @@ export default function SalesDeliveriesPage() {
                 <span className="font-bold text-emerald-600">{selectedDelivery.status}</span>
               </div>
               <div className="border-t pt-2 space-y-2">
-                <div className="flex gap-2">
-                  <div className="w-2 h-2 rounded-full bg-emerald-500 mt-1 shrink-0" />
-                  <div>
-                    <div className="font-semibold text-slate-700">Paket telah diserahkan ke kurir</div>
-                    <div className="text-[10px] text-slate-400">18/11/2026 14:00</div>
+                {[
+                  [`Dikirim${selectedDelivery.delivery_type ? " · " + deliveryTypeLabel(selectedDelivery.delivery_type) : ""}`, selectedDelivery.delivery_date],
+                  ["Foto bukti diupload", selectedDelivery.proof_at],
+                ].filter(([, at]) => at).map(([text, at]) => (
+                  <div key={text} className="flex gap-2">
+                    <div className="w-2 h-2 rounded-full bg-emerald-500 mt-1 shrink-0" />
+                    <div>
+                      <div className="font-semibold text-slate-700">{text}</div>
+                      <div className="text-[10px] text-slate-400">{formatDate(at)}</div>
+                    </div>
                   </div>
-                </div>
-                <div className="flex gap-2">
-                  <div className="w-2 h-2 rounded-full bg-blue-500 mt-1 shrink-0" />
-                  <div>
-                    <div className="font-semibold text-slate-700">Dalam perjalanan menuju kota tujuan</div>
-                    <div className="text-[10px] text-slate-400">18/11/2026 16:30</div>
-                  </div>
-                </div>
+                ))}
+                {selectedDelivery.notes && <div className="text-slate-600 whitespace-pre-wrap">{selectedDelivery.notes}</div>}
               </div>
             </div>
             <div className="flex justify-end pt-2">

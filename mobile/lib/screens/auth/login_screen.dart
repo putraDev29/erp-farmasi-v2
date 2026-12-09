@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../sales/sales_main_screen.dart';
 import 'package:provider/provider.dart';
 import '../../config/api_config.dart';
 import '../../config/app_theme.dart';
@@ -8,6 +9,8 @@ import '../../widgets/custom_text_field.dart';
 import 'register_screen.dart';
 import '../customer/customer_main_screen.dart';
 import '../warehouse/warehouse_main_screen.dart';
+import '../fulfillment/checker_main_screen.dart';
+import '../driver/driver_main_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -86,9 +89,21 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
 
     if (success) {
-      if (auth.isGudang) {
+      if (auth.isSopir) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const DriverMainScreen()),
+        );
+      } else if (auth.isChecker) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const CheckerMainScreen()),
+        );
+      } else if (auth.isGudang) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const WarehouseMainScreen()),
+        );
+      } else if (auth.isSales) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const SalesMainScreen()),
         );
       } else {
         Navigator.of(context).pushReplacement(
@@ -260,8 +275,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 16),
 
                   // Register Link for Customer
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
                     children: [
                       const Text(
                         'Belum memiliki akun pelanggan? ',

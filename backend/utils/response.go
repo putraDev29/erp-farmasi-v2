@@ -1,7 +1,9 @@
 package utils
 
 import (
+	"log"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -38,6 +40,10 @@ func SendCreated(c *gin.Context, message string, data interface{}) {
 }
 
 func SendError(c *gin.Context, statusCode int, message string, err interface{}) {
+	// Alur picking di HP: catat alasan penolakan agar mudah ditelusuri
+	if c.Request != nil && strings.Contains(c.Request.URL.Path, "/fulfillment/") {
+		log.Printf("[Fulfillment] %d %s %s: %s", statusCode, c.Request.Method, c.Request.URL.Path, message)
+	}
 	c.JSON(statusCode, APIResponse{
 		Success: false,
 		Message: message,

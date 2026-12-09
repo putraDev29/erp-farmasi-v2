@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../config/app_theme.dart';
@@ -5,6 +7,7 @@ import '../../models/purchase_model.dart';
 import '../../services/warehouse_service.dart';
 import '../../widgets/status_badge.dart';
 import 'purchase_receive_detail_screen.dart';
+import '../../services/notification_service.dart';
 
 class PurchaseReceiveListScreen extends StatefulWidget {
   const PurchaseReceiveListScreen({super.key});
@@ -20,15 +23,22 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
   String? _errorMessage;
   String _selectedFilter = 'MENUNGGU_PENERIMAAN';
   String _searchQuery = '';
+  int _days = 1;
+  StreamSubscription<FulfillmentEvent>? _sub;
 
   @override
   void initState() {
     super.initState();
     _loadPurchases();
+    // Faktur pembelian baru menunggu verifikasi gudang → daftar langsung diperbarui
+    _sub = NotificationService.events.listen((e) {
+      if (e.event == 'purchase_receive' && mounted) _loadPurchases();
+    });
   }
 
   @override
   void dispose() {
+    _sub?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -60,12 +70,45 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
     }
   }
 
+  bool _inPeriod(PurchaseModel p) {
+    // Faktur yang masih menunggu verifikasi selalu tampil (tugas belum selesai)
+    if (p.verificationStatus == 'MENUNGGU_PENERIMAAN') return true;
+    final d = DateTime.tryParse(p.warehouseVerifiedAt ?? p.date)?.toLocal();
+    if (d == null) return true;
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day).subtract(Duration(days: _days - 1));
+    return !d.isBefore(start);
+  }
+
+  Widget _dayChip(String label, int days) {
+    final sel = _days == days;
+    return InkWell(
+      onTap: () => setState(() => _days = days),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: sel ? const Color(0xFF10B981) : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: sel ? const Color(0xFF10B981) : const Color(0xFFCBD5E1)),
+        ),
+        child: Text(label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: sel ? Colors.white : AppTheme.textPrimary,
+            )),
+      ),
+    );
+  }
+
   List<PurchaseModel> get _filteredPurchases {
+    final base = _purchases.where(_inPeriod).toList();
     if (_searchQuery.trim().isEmpty) {
-      return _purchases;
+      return base;
     }
     final q = _searchQuery.toLowerCase().trim();
-    return _purchases.where((p) {
+    return base.where((p) {
       final matchInvoice = p.invoiceNo.toLowerCase().contains(q);
       final matchSupplier = p.supplierName.toLowerCase().contains(q) ||
           p.supplierCode.toLowerCase().contains(q);
@@ -91,64 +134,6 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
   int _countByStatus(String status) {
     if (status == 'ALL') return _purchases.length;
     return _purchases.where((p) => p.verificationStatus == status).length;
-  }
-
-  Widget _buildSummaryCard({
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-    required Color bgColor,
-  }) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withValues(alpha: 0.25)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, size: 16, color: color),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w600,
-                      color: color,
-                    ),
-                  ),
-                  Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: color,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Widget _buildFilterChip(String label, String value) {
@@ -235,6 +220,17 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Periode
+              Row(
+                children: [
+                  _dayChip('Hari ini', 1),
+                  const SizedBox(width: 8),
+                  _dayChip('7 Hari', 7),
+                  const SizedBox(width: 8),
+                  _dayChip('30 Hari', 30),
+                ],
+              ),
+              const SizedBox(height: 10),
               // Search Box
               Container(
                 height: 40,
@@ -268,36 +264,6 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
                     setState(() => _searchQuery = val);
                   },
                 ),
-              ),
-              const SizedBox(height: 10),
-
-              // Summary Stats Row
-              Row(
-                children: [
-                  _buildSummaryCard(
-                    title: 'Menunggu Datang',
-                    value: '${_countByStatus("MENUNGGU_PENERIMAAN")}',
-                    icon: Icons.hourglass_top_rounded,
-                    color: const Color(0xFFD97706),
-                    bgColor: const Color(0xFFFFFBEB),
-                  ),
-                  const SizedBox(width: 8),
-                  _buildSummaryCard(
-                    title: 'Verif. Gudang',
-                    value: '${_countByStatus("VERIFIKASI_GUDANG")}',
-                    icon: Icons.check_circle_outline_rounded,
-                    color: const Color(0xFF0284C7),
-                    bgColor: const Color(0xFFF0F9FF),
-                  ),
-                  const SizedBox(width: 8),
-                  _buildSummaryCard(
-                    title: 'Disetujui APJ',
-                    value: '${_countByStatus("APPROVED")}',
-                    icon: Icons.verified_rounded,
-                    color: const Color(0xFF16A34A),
-                    bgColor: const Color(0xFFF0FDF4),
-                  ),
-                ],
               ),
               const SizedBox(height: 10),
 
@@ -481,15 +447,18 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
                                                   Row(
                                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                                     children: [
-                                                      Text(
-                                                        p.invoiceNo,
-                                                        style: const TextStyle(
-                                                          fontFamily: 'monospace',
-                                                          fontSize: 13,
-                                                          fontWeight: FontWeight.bold,
-                                                          color: AppTheme.primaryDark,
+                                                      Expanded(
+                                                        child: Text(
+                                                          p.invoiceNo,
+                                                          style: const TextStyle(
+                                                            fontFamily: 'monospace',
+                                                            fontSize: 13,
+                                                            fontWeight: FontWeight.bold,
+                                                            color: AppTheme.primaryDark,
+                                                          ),
                                                         ),
                                                       ),
+                                                      const SizedBox(width: 6),
                                                       StatusBadge(
                                                         status: p.verificationStatus,
                                                         label: isApproved

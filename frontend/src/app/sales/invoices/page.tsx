@@ -20,6 +20,8 @@ import {
   CheckCircle,
   Truck,
   PackageCheck,
+  Ban,
+  Lock,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { KasLaciButton } from "@/components/sales/KasLaciModal";
@@ -29,6 +31,10 @@ import { RiwayatPembayaranSalesModal } from "@/components/sales/RiwayatPembayara
 import { AlurPenjualanModal } from "@/components/sales/AlurPenjualanModal";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
 import { useAuthStore } from "@/lib/auth-store";
+import { CancelSaleModal } from "@/components/sales/FulfillmentShared";
+import { isCancelledDoc, SALE_CANCELLED_TEXT } from "@/lib/salesOrderLock";
+
+import { OrderSourceBadge, isFromSales } from "@/components/sales/OrderSourceBadge";
 
 const formatUserWithRole = (u: any) => {
   if (!u) return "-";
@@ -38,6 +44,18 @@ const formatUserWithRole = (u: any) => {
   if (role) return `${name} (${role})`;
   return name;
 };
+
+/** Lama picker mengambil barang. Belum selesai picking = "Sedang diambil". */
+function pickDuration(s: any): string {
+  if (!s.pick_started_at) return "-";
+  if (!s.picked_at) return s.fulfillment_status === "PICKING" ? "Sedang diambil" : "-";
+  const sec = Math.round((new Date(s.picked_at).getTime() - new Date(s.pick_started_at).getTime()) / 1000);
+  if (!(sec >= 0)) return "-";
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (h > 0) return `${h} jam ${m} mnt`;
+  return m > 0 ? `${m} mnt ${sec % 60} dtk` : `${sec} dtk`;
+}
 
 export default function SalesInvoicesPage() {
   const router = useRouter();
@@ -68,6 +86,7 @@ export default function SalesInvoicesPage() {
 
   // Modals
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [cancelSaleId, setCancelSaleId] = useState<string | null>(null);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [printModalSaleId, setPrintModalSaleId] = useState<string | null>(null);
@@ -229,6 +248,8 @@ export default function SalesInvoicesPage() {
   const totalPages = Math.max(1, Math.ceil(sortedSales.length / pageSize));
   const paginatedSales = sortedSales.slice((page - 1) * pageSize, page * pageSize);
 
+  const selectedCancelled = isCancelledDoc(sales.find((s: any) => s.id === selectedId));
+
   const renderToolbar = (isBottom = false) => (
     <div className="flex items-center gap-1.5 py-1">
       {/* Pagination pill */}
@@ -280,7 +301,8 @@ export default function SalesInvoicesPage() {
       {isAdmin && (
         <button
           type="button"
-          disabled={!selectedId}
+          disabled={!selectedId || selectedCancelled}
+          title={selectedCancelled ? SALE_CANCELLED_TEXT : "Ubah penjualan"}
           onClick={() => selectedId && router.push(`/sales/invoices/${selectedId}/edit`)}
           className="h-6 px-2.5 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
         >
@@ -292,7 +314,7 @@ export default function SalesInvoicesPage() {
       {/* 📦 Alur Transaksi Penjualan Modal */}
       <button
         type="button"
-        disabled={!selectedId}
+        disabled={!selectedId || selectedCancelled}
         onClick={() => {
           if (!selectedId) {
             alert("Silakan pilih baris transaksi penjualan terlebih dahulu.");
@@ -319,6 +341,7 @@ export default function SalesInvoicesPage() {
             }}
             disabled={
               !selectedId ||
+              !!sales.find((s: any) => s.id === selectedId)?.fulfillment_status ||
               (sales.find((s: any) => s.id === selectedId)?.status !== "MENUNGGU_PENGIRIMAN" &&
                 sales.find((s: any) => s.id === selectedId)?.status !== "APPROVED" &&
                 sales.find((s: any) => s.id === selectedId)?.status !== "DIPROSES")
@@ -331,12 +354,26 @@ export default function SalesInvoicesPage() {
           </button>
         )}
 
-      {/* 🗑️ Hapus button (Red) -> Hanya Admin */}
-      {isAdmin && (
+      {/* 🚫 Batal (faktur alur picking: per item / seluruh invoice, HP gudang & checker diberi tahu) */}
+      {isAdmin && sales.find((s: any) => s.id === selectedId)?.fulfillment_status && (
+        <button
+          type="button"
+          disabled={selectedCancelled}
+          onClick={() => selectedId && setCancelSaleId(selectedId)}
+          className="h-6 px-2.5 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
+          title="Batalkan item atau seluruh invoice — HP gudang & checker langsung diberi tahu"
+        >
+          <Ban className="w-3 h-3 stroke-[2.5]" />
+          <span>Batal</span>
+        </button>
+      )}
+
+      {/* 🗑️ Hapus button (Red) -> Hanya Admin, faktur non-picking */}
+      {isAdmin && !sales.find((s: any) => s.id === selectedId)?.fulfillment_status && (
         <button
           type="button"
           onClick={() => setDeleteConfirmOpen(true)}
-          disabled={!selectedId}
+          disabled={!selectedId || selectedCancelled}
           className="h-6 px-2.5 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
         >
           <Trash2 className="w-3 h-3 stroke-[2.5]" />
@@ -477,6 +514,9 @@ export default function SalesInvoicesPage() {
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Bayar</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Alur</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Cetak</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Faktur</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200">Picker</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title="Dari picker mengambil nota sampai selesai picking">Durasi Ambil</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Keterangan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">User Buat</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">User Ubah</th>
@@ -486,31 +526,39 @@ export default function SalesInvoicesPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={18} className="text-center py-12 text-slate-400">
+                <td colSpan={21} className="text-center py-12 text-slate-400">
                   Memuat data transaksi penjualan...
                 </td>
               </tr>
             ) : paginatedSales.length === 0 ? (
               <tr>
-                <td colSpan={18} className="text-center py-20 text-slate-400">
+                <td colSpan={21} className="text-center py-20 text-slate-400">
                   No data
                 </td>
               </tr>
             ) : (
               paginatedSales.map((s: any) => {
                 const isSelected = selectedId === s.id;
+                const cancelled = isCancelledDoc(s);
                 const isPrinted = s.is_printed || (s.print_count || 0) > 0;
+                // Faktur alur picking yang sudah dicetak: Admin boleh cetak ulang sebagai SALINAN
+                const printLocked = isPrinted && !(isAdmin && s.fulfillment_status);
 
                 return (
                   <tr
                     key={s.id}
                     onClick={() => setSelectedId(isSelected ? null : s.id)}
-                    onDoubleClick={() => isAdmin && router.push(`/sales/invoices/${s.id}/edit`)}
+                    onDoubleClick={() => isAdmin && !cancelled && router.push(`/sales/invoices/${s.id}/edit`)}
                     className={`border-b border-slate-100 cursor-pointer h-6 transition-colors ${
                       isSelected ? "bg-sky-50 text-sky-900 font-medium" : "hover:bg-slate-50/80"
                     }`}
                   >
                     <td className="py-0.5 px-1.5 border-r border-slate-100 text-center" onClick={(e) => e.stopPropagation()}>
+                      {cancelled ? (
+                        <span className="flex justify-center text-slate-400 cursor-not-allowed" title={SALE_CANCELLED_TEXT}>
+                          <Lock className="w-3 h-3" />
+                        </span>
+                      ) : (
                       <div className="flex items-center justify-center gap-1">
                         {isAdmin && (
                           <button
@@ -526,9 +574,9 @@ export default function SalesInvoicesPage() {
                         {/* Cetak Faktur Dot Matrix (Hanya Boleh 1 Kali) */}
                         <button
                           type="button"
-                          disabled={isPrinted}
+                          disabled={printLocked}
                           onClick={() => {
-                            if (isPrinted) {
+                            if (printLocked) {
                               alert("Faktur ini sudah pernah dicetak sebelumnya! Berdasarkan regulasi farmasi, cetak hanya boleh 1 kali.");
                               return;
                             }
@@ -536,14 +584,14 @@ export default function SalesInvoicesPage() {
                             setIsPrintModalOpen(true);
                           }}
                           className={`p-0.5 rounded transition ${
-                            isPrinted
+                            printLocked
                               ? "text-slate-300 cursor-not-allowed opacity-40"
                               : "text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 cursor-pointer"
                           }`}
                           title={
-                            isPrinted
+                            printLocked
                               ? `Faktur sudah dicetak (${formatDate(s.printed_at || s.date)}) - Hanya boleh 1 kali`
-                              : "Cetak Faktur Penjualan (Kertas Continuous Form Dot Matrix)"
+                              : isPrinted ? "Cetak Ulang (SALINAN) — wajib isi alasan" : "Cetak Faktur Penjualan (Kertas Continuous Form Dot Matrix)"
                           }
                         >
                           <Printer className="w-3 h-3" />
@@ -562,18 +610,20 @@ export default function SalesInvoicesPage() {
                           <Printer className="w-3 h-3 text-amber-600" />
                         </button>
                       </div>
+                      )}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 font-semibold text-emerald-700">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (cancelled) return;
                             setSelectedSaleForAlur(s);
                             setSelectedId(s.id);
                             setIsAlurModalOpen(true);
                           }}
-                          className="hover:underline cursor-pointer font-bold text-emerald-700"
-                          title="Klik untuk melihat alur transaksi penjualan"
+                          className={cancelled ? "font-bold text-slate-400 line-through cursor-not-allowed" : "hover:underline cursor-pointer font-bold text-emerald-700"}
+                          title={cancelled ? SALE_CANCELLED_TEXT : "Klik untuk melihat alur transaksi penjualan"}
                         >
                           {s.invoice_no}
                         </span>
@@ -613,10 +663,14 @@ export default function SalesInvoicesPage() {
                       {s.customer?.name || "Pelanggan Umum"}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-slate-500">
-                      {s.sales_rep?.name || "-"}
+                      {isFromSales(s.sales_order?.source) ? (
+                        <OrderSourceBadge source={s.sales_order.source} salesName={s.sales_rep?.name || s.sales_order?.user?.full_name} />
+                      ) : (
+                        s.sales_rep?.name || "-"
+                      )}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100">
-                      {s.tax_percent > 0 ? `${s.tax_percent}%` : "Non"}
+                      {s.tax_percent > 0 ? `${s.tax_percent}%${s.tax_include ? " Incl" : ""}` : "Non"}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-bold text-slate-800">
                       {formatCurrency(s.total_amount)}
@@ -649,7 +703,7 @@ export default function SalesInvoicesPage() {
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
                             {isGudang ? "📦 Siap Kirim" : "📦 Menunggu Gudang"}
                           </span>
-                          {isGudang && (
+                          {isGudang && !s.fulfillment_status && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -674,6 +728,10 @@ export default function SalesInvoicesPage() {
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
                           ✓ Selesai
                         </span>
+                      ) : cancelled ? (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                          Dibatalkan
+                        </span>
                       ) : (
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
                           {s.status || "Transaksi"}
@@ -692,6 +750,24 @@ export default function SalesInvoicesPage() {
                           Belum Cetak
                         </span>
                       )}
+                    </td>
+                    {/* Status Faktur: ASLI / REVISI */}
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 text-center">
+                      {s.is_revised ? (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-100 text-orange-800 border border-orange-300" title="Ada perubahan; rinciannya tercetak di KETERANGAN REVISI faktur">
+                          REVISI
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-50 text-slate-700 border border-slate-300">
+                          ASLI
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 font-medium text-slate-700">
+                      {s.picker_name || "-"}
+                    </td>
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 text-right tabular-nums">
+                      {pickDuration(s)}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 max-w-[120px] truncate text-slate-600">
                       {s.notes || "-"}
@@ -715,6 +791,18 @@ export default function SalesInvoicesPage() {
 
       {/* 5. BOTTOM TOOLBAR (With Kas Laci button as in Image 5) */}
       <div className="shrink-0 pt-0.5">{renderToolbar(true)}</div>
+
+      {cancelSaleId && (
+        <CancelSaleModal
+          saleId={cancelSaleId}
+          onClose={() => setCancelSaleId(null)}
+          onDone={(msg) => {
+            setCancelSaleId(null);
+            alert(msg);
+            queryClient.invalidateQueries();
+          }}
+        />
+      )}
 
       {/* DELETE CONFIRM MODAL */}
       {deleteConfirmOpen && (

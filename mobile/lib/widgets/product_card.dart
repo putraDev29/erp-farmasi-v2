@@ -67,36 +67,11 @@ class ProductCard extends StatelessWidget {
               ),
               const SizedBox(height: 6),
             ],
-            // Row 1: Code & Category Tag
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  product.code,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                if (product.categoryName != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryLight,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      product.categoryName!,
-                      style: const TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.primaryDark,
-                      ),
-                    ),
-                  ),
-              ],
+            Text(
+              product.code,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
             ),
             const SizedBox(height: 4),
 
@@ -117,9 +92,26 @@ class ProductCard extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 'Merek: ${product.brandName}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 10,
                   color: AppTheme.textSecondary,
+                ),
+              ),
+            ],
+
+            // Kategori di baris sendiri: nama panjang tidak mendesak kode obat
+            if (product.categoryName != null && product.categoryName!.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                decoration: BoxDecoration(color: AppTheme.primaryLight, borderRadius: BorderRadius.circular(4)),
+                child: Text(
+                  product.categoryName!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: AppTheme.primaryDark),
                 ),
               ),
             ],
@@ -135,16 +127,18 @@ class ProductCard extends StatelessWidget {
                   color: hasStock ? AppTheme.success : AppTheme.error,
                 ),
                 const SizedBox(width: 4),
-                Text(
+                Expanded(child: Text(
                   hasStock
                       ? 'Stok: ${product.physicalStock.toStringAsFixed(0)} ${product.unitName}'
                       : 'Stok Habis',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
                     color: hasStock ? AppTheme.success : AppTheme.error,
                   ),
-                ),
+                )),
               ],
             ),
             const SizedBox(height: 6),
@@ -154,12 +148,12 @@ class ProductCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
-                  child: Text(
-                    _formatCurrency(product.sellingPrice),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.primaryDark,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _formatCurrency(product.sellingPrice),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.primaryDark),
                     ),
                   ),
                 ),

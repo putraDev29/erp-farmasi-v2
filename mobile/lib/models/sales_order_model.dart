@@ -85,6 +85,10 @@ class SalesOrderModel {
   final String? receivedBy;
   final String? receivedNotes;
   final String? notes;
+  final String stage; // SO_MASUK, DIPROSES, PICKING, PENGECEKAN, SIAP_KIRIM, DIKIRIM, SELESAI, BATAL
+  final String spSource; // AUTO atau UPLOAD
+  final String rejectReason, invoiceNo, courier;
+  final List<({String name, String path})> spFiles;
   final List<SalesOrderItemModel> items;
 
   SalesOrderModel({
@@ -111,27 +115,20 @@ class SalesOrderModel {
     this.receivedBy,
     this.receivedNotes,
     this.notes,
+    this.stage = '',
+    this.spSource = '',
+    this.rejectReason = '',
+    this.invoiceNo = '',
+    this.courier = '',
+    this.spFiles = const [],
     required this.items,
   });
 
-  bool get isApproved =>
-      status == 'CONFIRMED' ||
-      status == 'APPROVED' ||
-      status == 'DIPROSES' ||
-      processStatus.toLowerCase().contains('setuju') ||
-      processStatus.toLowerCase().contains('proses');
+  bool get isShipped => stage == 'DIKIRIM';
+  bool get isReceived => stage == 'SELESAI';
 
-  bool get isShipped =>
-      status == 'SHIPPED' ||
-      status == 'DIKIRIM' ||
-      processStatus.toLowerCase().contains('kirim');
-
-  bool get isReceived =>
-      status == 'COMPLETED' ||
-      status == 'SELESAI' ||
-      status == 'DITERIMA' ||
-      processStatus.toLowerCase().contains('selesai') ||
-      processStatus.toLowerCase().contains('terima');
+  /// Kode warna StatusBadge
+  String get badge => switch (stage) { 'SO_MASUK' => 'PENDING', 'BATAL' || 'SELESAI' || 'DIKIRIM' => stage, _ => 'SHIPPED' };
 
   factory SalesOrderModel.fromJson(Map<String, dynamic> json) {
     String cName = json['customer_name'] ?? '';
@@ -177,6 +174,12 @@ class SalesOrderModel {
       receivedBy: json['received_by'],
       receivedNotes: json['received_notes'],
       notes: json['notes'],
+      stage: json['stage'] ?? '',
+      spSource: json['customer_sp_source'] ?? '',
+      rejectReason: json['reject_reason'] ?? '',
+      invoiceNo: json['invoice_no'] ?? '',
+      courier: json['delivery_courier'] ?? '',
+      spFiles: ((json['sp_files'] as List?) ?? []).map((f) => (name: '${f['name']}', path: '${f['path']}')).toList(),
       items: itemsList,
     );
   }

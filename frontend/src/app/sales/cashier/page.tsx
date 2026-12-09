@@ -21,7 +21,7 @@ import {
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { KasLaciButton } from "@/components/sales/KasLaciModal";
 import { StrukKasirThermalModal } from "@/components/sales/StrukKasirThermalModal";
-import { KASIR_METHOD_LABEL, kasirMethodFromPayment } from "@/components/sales/KasirPayment";
+import { kasirPaymentName } from "@/components/sales/KasirPayment";
 
 export default function CashierListPage() {
   const router = useRouter();
@@ -404,13 +404,17 @@ export default function CashierListPage() {
                       {s.sales_rep?.name || "-"}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100">
-                      {s.tax_percent > 0 ? `${s.tax_percent}%` : "Non"}
+                      {s.tax_percent > 0 ? `${s.tax_percent}%${s.tax_include ? " Incl" : ""}` : "Non"}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-bold text-slate-800">
                       {formatCurrency(s.total_amount)}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100">
-                      {(() => { const p = s.payments?.[0]; if (!p) return "-"; const m = kasirMethodFromPayment(p); return m === "EMONEY" && p.e_money ? `E-Money: ${p.e_money.code}` : KASIR_METHOD_LABEL[m]; })()}
+                      {!s.payments?.length
+                        ? "-"
+                        : s.payments.length === 1
+                        ? kasirPaymentName(s.payments[0])
+                        : s.payments.map((p: any) => `${kasirPaymentName(p)} ${formatCurrency(p.amount)}`).join(" + ")}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-center">
                       <span className="px-2 py-0.5 bg-[#00c875] text-white rounded font-bold text-[10px]">

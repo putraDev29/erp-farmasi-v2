@@ -24,7 +24,9 @@ import {
   Clock,
   XCircle,
   RotateCcw,
+  Barcode,
 } from "lucide-react";
+import ExpiryLabelPrintModal from "@/components/inventory/ExpiryLabelPrintModal";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
@@ -81,6 +83,7 @@ export default function PurchaseInvoicesPage() {
 
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [labelFor, setLabelFor] = useState<string | null>(null);
   const [page, setPage] = usePersistedState("purchasing/invoices:page", 1);
   const pageSize = 15;
 
@@ -249,6 +252,17 @@ export default function PurchaseInvoicesPage() {
         title="Hapus Pembelian"
       >
         <Trash2 className="w-3.5 h-3.5 stroke-[2.5]" />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => selectedId && setLabelFor(selectedId)}
+        disabled={!selectedId || !isInvoiceVerified}
+        className="h-6 px-2.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
+        title="Cetak label barcode ED untuk ditempel di setiap kemasan (setelah diverifikasi Admin)"
+      >
+        <Barcode className="w-3 h-3 stroke-[2.5]" />
+        <span>Label ED</span>
       </button>
 
       {/* Tombol Alur Pembelian (Pusat Kendali Tahapan, Verifikasi, Dokumen & Bets) */}
@@ -725,6 +739,7 @@ export default function PurchaseInvoicesPage() {
         isGudang={isGudang}
         isAdmin={isAdmin}
       />
+      {labelFor && <ExpiryLabelPrintModal source="PURCHASE" id={labelFor} onClose={() => setLabelFor(null)} />}
     </div>
   );
 }

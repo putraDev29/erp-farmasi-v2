@@ -100,6 +100,8 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
       return res.data?.data;
     },
     enabled: isOpen && !!invoiceId,
+    // Tahap ikut maju sendiri saat gudang memverifikasi dari HP (cadangan bila kabar realtime terlewat)
+    refetchInterval: (q: any) => (q?.state?.data && !(q.state.data.verification_status === "APPROVED" || q.state.data.is_verified) ? 8000 : false),
   });
 
   // Fetch Warehouses for dropdown in Step 2 & Step 3

@@ -343,7 +343,7 @@ export default function SalesInvoicePrintPage() {
               </span>
             </div>
             <div className="flex justify-between">
-              <span>Pajak {sale.tax_percent ? `${sale.tax_percent}%` : "0,00 %"}</span>
+              <span>Pajak {sale.tax_percent ? `${sale.tax_percent}%${sale.tax_include ? " (Incl)" : ""}` : "0,00 %"}</span>
               <span>:</span>
               <span className="font-medium text-right w-28">
                 {formatDotMatrixNum(sale.tax_amount || 0)}

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import '../models/user_model.dart';
 import '../models/customer_model.dart';
 import '../services/auth_service.dart';
+import '../services/notification_service.dart';
+import '../services/fulfillment_service.dart';
+import '../screens/fulfillment/cancel_alert_screen.dart';
 
 enum AuthStatus { uninitialized, authenticated, unauthenticated, loading }
 
@@ -17,6 +20,9 @@ class AuthProvider with ChangeNotifier {
   bool get isAuthenticated => _status == AuthStatus.authenticated;
   bool get isGudang => _user?.isGudang ?? false;
   bool get isPelanggan => _user?.isPelanggan ?? false;
+  bool get isChecker => _user?.isChecker ?? false;
+  bool get isSales => _user?.isSales ?? false;
+  bool get isSopir => _user?.isSopir ?? false;
   CustomerModel? get customer => _user?.customer;
 
   Future<void> init() async {
@@ -99,11 +105,10 @@ class AuthProvider with ChangeNotifier {
 
   Future<void> refreshProfile() async {
     try {
-      final user = await AuthService.getCurrentUser();
-      if (user != null) {
-        _user = user;
-        notifyListeners();
-      }
+      final user = await AuthService.fetchMe();
+      if (_user?.id != user.id) return; // sudah keluar / ganti akun
+      _user = user;
+      notifyListeners();
     } catch (_) {}
   }
 
@@ -125,6 +130,15 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<void> logout() async {
+    if (isGudang || isChecker) {
+      // Petugas keluar = tidak READY lagi, supaya nota baru tidak dikirim ke HP ini
+      try {
+        await FulfillmentService.setReady(false);
+      } catch (_) {}
+      CancelAlert.stop();
+      CheckerCancelAlert.stop();
+    }
+    await NotificationService.stop(); // lepas token HP sebelum sesi dihapus
     await AuthService.logout();
     _user = null;
     _status = AuthStatus.unauthenticated;

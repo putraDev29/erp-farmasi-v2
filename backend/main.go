@@ -6,6 +6,7 @@ import (
 
 	"farmasi/backend/config"
 	"farmasi/backend/database"
+	"farmasi/backend/handlers"
 	"farmasi/backend/routes"
 )
 
@@ -29,6 +30,12 @@ func main() {
 	if err := database.SeedInitialData(db); err != nil {
 		log.Printf("[Server] Seeding notice: %v", err)
 	}
+
+	// Role Checker untuk alur picking & pengecekan PBF
+	database.EnsureCheckerRole(db)
+	database.EnsureSalesRole(db)
+	database.EnsureDriverRole(db)
+	handlers.StartFulfillmentWatcher()
 
 	// Pastikan seluruh data audit log ternormalisasi dengan komputer & IP riil
 	database.CleanAndNormalizeAuditLogs(db)

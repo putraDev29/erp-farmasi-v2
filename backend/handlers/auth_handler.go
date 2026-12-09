@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"fmt"
 	"net/http"
 	"time"
 
@@ -100,15 +99,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	})
 
 	// Check if this user is a customer / has linked customer record
-	var customer *models.Customer
-	var cust models.Customer
-	if err := database.DB.Where("company_id = ? AND user_id = ?", user.CompanyID, user.ID).First(&cust).Error; err == nil && cust.ID != uuid.Nil {
-		customer = &cust
-	} else if err := database.DB.Where("company_id = ? AND (email = ? OR phone = ? OR contact_person = ?)", user.CompanyID, user.Email, user.Phone, user.FullName).First(&cust).Error; err == nil && cust.ID != uuid.Nil {
-		cust.UserID = &user.ID
-		database.DB.Model(&cust).Update("user_id", user.ID)
-		customer = &cust
-	}
+	customer := customerOfUser(&user)
 
 	utils.SendSuccess(c, "Login berhasil", gin.H{
 		"token": token,
@@ -166,15 +157,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	}
 
 	// Check if this user is a customer / has linked customer record
-	var customer *models.Customer
-	var cust models.Customer
-	if err := database.DB.Where("company_id = ? AND user_id = ?", user.CompanyID, user.ID).First(&cust).Error; err == nil && cust.ID != uuid.Nil {
-		customer = &cust
-	} else if err := database.DB.Where("company_id = ? AND (email = ? OR phone = ? OR contact_person = ?)", user.CompanyID, user.Email, user.Phone, user.FullName).First(&cust).Error; err == nil && cust.ID != uuid.Nil {
-		cust.UserID = &user.ID
-		database.DB.Model(&cust).Update("user_id", user.ID)
-		customer = &cust
-	}
+	customer := customerOfUser(&user)
 
 	utils.SendSuccess(c, "Data pengguna", gin.H{
 		"id":          user.ID,
@@ -216,7 +199,8 @@ func (h *AuthHandler) RegisterCustomer(c *gin.Context) {
 
 	// 1. Get default company & branch
 	var company models.Company
-	if err := database.DB.First(&company).Error; err != nil {
+	// Aplikasi pelanggan = pemesanan ke PBF, jadi akun baru masuk ke unit PBF (bukan unit apotek)
+	if err := database.DB.Where("is_active = ?", true).Order("CASE WHEN business_type = 'PBF' THEN 0 ELSE 1 END, created_at").Limit(1).Take(&company).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Data perusahaan belum siap", err.Error())
 		return
 	}
@@ -274,9 +258,7 @@ func (h *AuthHandler) RegisterCustomer(c *gin.Context) {
 	}
 
 	// 6. Generate Customer Code (e.g. PL-00001)
-	var custCount int64
-	database.DB.Model(&models.Customer{}).Where("company_id = ?", company.ID).Count(&custCount)
-	custCode := fmt.Sprintf("PL-%05d", custCount+1)
+	custCode := nextAutoCode(&models.Customer{}, company.ID, "PL-%05d")
 
 	pharmType := req.PharmacyType
 	if pharmType == "" {
@@ -305,6 +287,8 @@ func (h *AuthHandler) RegisterCustomer(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mencatat data sarana pelanggan", err.Error())
 		return
 	}
+
+	pushCustomerWeb(&customer, "customer_new", "warning", "Pelanggan baru mendaftar", customer.Name+" mendaftar dari aplikasi. Menunggu verifikasi Admin.")
 
 	// 8. Generate JWT Token
 	roleNames := []string{"PELANGGAN"}

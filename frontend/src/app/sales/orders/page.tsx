@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import { isSalesOrderLocked, isCancelledDoc, SO_LOCKED_TEXT } from "@/lib/salesOrderLock";
+
 import { usePersistedState } from "@/lib/navigation";
 import React, { useState } from "react";
 import Link from "next/link";
@@ -30,6 +32,7 @@ import { TableSortSelect, parseSortValue, sortTableData } from "@/components/com
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { CariObatSalesModal } from "@/components/sales/CariObatSalesModal";
 import { useAuthStore } from "@/lib/auth-store";
+import { OrderSourceBadge, isFromSales } from "@/components/sales/OrderSourceBadge";
 import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
 
 const formatUserWithRole = (u: any) => {
@@ -68,6 +71,15 @@ export default function SalesOrdersPage() {
         }) ||
         user?.username?.toLowerCase() === "admin")
   );
+
+  // Akun Sales boleh input / ubah pesanannya sendiri; memproses tetap Admin
+  const isSales = Boolean(
+    user?.roles?.some((r: any) => {
+      const roleName = (typeof r === "string" ? r : r?.name || "").toUpperCase();
+      return roleName.includes("SALES") && !roleName.includes("ADMIN");
+    })
+  );
+  const canInput = isAdmin || isSales;
 
   // Filters matching Ketoko Spec (Image 1)
   const [keyword, setKeyword] = usePersistedState("sales/orders:keyword", "");
@@ -118,10 +130,14 @@ export default function SalesOrdersPage() {
     }>
   >([]);
 
+  // Tab pintu masuk order (semua order wajib lewat SO)
+  const [sourceTab, setSourceTab] = useState("");
+
   // Queries
   const { data: orders = [], isLoading } = useQuery({
     queryKey: [
       "sales-orders",
+      sourceTab,
       keyword,
       selectedWarehouse,
       startDate,
@@ -138,6 +154,7 @@ export default function SalesOrdersPage() {
       if (startDate) params.append("start_date", startDate);
       if (endDate) params.append("end_date", endDate);
       if (orderStatus && orderStatus !== "Semua") params.append("status", orderStatus);
+      if (sourceTab) params.append("source", sourceTab);
       params.append("sort_by", sortBy);
       params.append("sort_dir", sortDir);
 
@@ -226,11 +243,13 @@ export default function SalesOrdersPage() {
     mutationFn: async (id: string) => {
       return await api.put(`/sales/orders/${id}/approve`);
     },
-    onSuccess: () => {
+    onSuccess: (res: any) => {
+      const mergeNote = res.data?.data?.merge_note;
+      const invoiceText = res.data?.data?.reactivated ? `Invoice ${res.data.data.sale?.invoice_no} aktif lagi` : "Invoice otomatis dibuat";
       queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
       queryClient.invalidateQueries({ queryKey: ["sales-invoices"] });
       queryClient.invalidateQueries({ queryKey: ["sales"] });
-      alert("✅ Pesanan penjualan berhasil disetujui Admin!\nDokumen otomatis masuk ke Menu Penjualan (menunggu Gudang menyiapkan & mengirim barang).");
+      alert("✅ Pesanan diproses!\n" + invoiceText + " dan nota dikirim ke antrian Picker (HP gudang). Pantau di menu Picking & Cek Nota." + (mergeNote ? "\n\nProses digabung (nota tetap sendiri-sendiri): " + mergeNote : ""));
     },
     onError: (err: any) => {
       alert("Gagal menyetujui pesanan: " + (err.response?.data?.message || err.message));
@@ -346,6 +365,8 @@ export default function SalesOrdersPage() {
   // Render Toolbar Component (Used top and bottom as in screenshot)
   const renderToolbar = () => {
     const selectedSO = orders.find((o: any) => o.id === selectedId);
+    const locked = isSalesOrderLocked(selectedSO);
+    const cancelled = isCancelledDoc(selectedSO);
 
     return (
       <div className="flex flex-wrap items-center justify-between gap-1.5 py-1 w-full">
@@ -384,7 +405,7 @@ export default function SalesOrdersPage() {
           </button>
 
         {/* + Tambah button (Green) -> HANYA ADMIN */}
-        {isAdmin && (
+        {canInput && (
           <Link
             href="/sales/orders/new"
             className="h-6 px-2.5 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95"
@@ -396,11 +417,12 @@ export default function SalesOrdersPage() {
         )}
 
         {/* ✏️ Ubah button (Blue) -> HANYA ADMIN */}
-        {isAdmin && (
+        {canInput && (
           <button
             type="button"
             onClick={() => selectedId && router.push(`/sales/orders/${selectedId}/edit`)}
-            disabled={!selectedId}
+            disabled={!selectedId || locked}
+            title={locked ? SO_LOCKED_TEXT : cancelled ? "Isi item baru dan aktifkan kembali pesanan batal" : "Ubah pesanan"}
             className="h-6 px-2.5 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
           >
             <Pencil className="w-3 h-3 stroke-[2.5]" />
@@ -416,7 +438,7 @@ export default function SalesOrdersPage() {
               if (!selectedSO) return;
               if (
                 confirm(
-                  `Verifikasi dan setujui pesanan ${selectedSO.order_no}?\n\nPesanan akan otomatis dikonversi masuk ke Menu Penjualan dan diteruskan ke Gudang untuk penyiapan obat.`
+                  `Proses pesanan ${selectedSO.order_no}?\n\nInvoice disiapkan otomatis dan tugas picking (urut rak A-Z) dikirim ke HP picker yang READY.`
                 )
               ) {
                 approveMutation.mutate(selectedSO.id);
@@ -427,16 +449,17 @@ export default function SalesOrdersPage() {
             title="Verifikasi ketersediaan stok, harga, & termin, lalu setujui pesanan (otomatis masuk Menu Penjualan)"
           >
             <ShieldCheck className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>Setujui Pesanan</span>
+            <span>Proses → Kirim ke Picker</span>
           </button>
         )}
 
         {/* 🗑️ Hapus button (Red) -> HANYA ADMIN */}
-        {isAdmin && (
+        {canInput && (
           <button
             type="button"
             onClick={() => setDeleteConfirmOpen(true)}
-            disabled={!selectedId}
+            disabled={!selectedId || locked || selectedSO?.status === "CANCELLED"}
+            title={locked ? SO_LOCKED_TEXT : selectedSO?.status === "CANCELLED" ? "Pesanan batal disimpan sebagai riwayat, tetapi bisa diubah dan diisi item baru" : "Hapus pesanan"}
             className="h-6 px-2.5 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
           >
             <Trash2 className="w-3 h-3 stroke-[2.5]" />
@@ -479,6 +502,22 @@ export default function SalesOrdersPage() {
           </span>
           <span>ADMIN2</span>
         </div>
+      </div>
+
+      {/* 1b. PINTU MASUK ORDER */}
+      <div className="shrink-0 flex flex-wrap gap-1">
+        {[
+          { v: "", t: "Semua" },
+          { v: "SALES_APP,SALES_WEB", t: "SO Masuk (Sales)" },
+          { v: "BACKOFFICE", t: "SO Manual (WA / Telepon)" },
+          { v: "MOBILE,MARKETPLACE", t: "Order Marketplace / Online" },
+          { v: "FAKTUR", t: "Otomatis dari Faktur" },
+        ].map((t) => (
+          <button key={t.v} type="button" onClick={() => setSourceTab(t.v)}
+            className={"h-6 px-2.5 rounded border text-[11px] font-semibold " + (sourceTab === t.v ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50")}>
+            {t.t}
+          </button>
+        ))}
       </div>
 
       {/* 2. FILTER SECTION (Ketoko Spec - 2 Rows) */}
@@ -603,6 +642,7 @@ export default function SalesOrdersPage() {
             <tr>
               <th className="py-0.5 px-2 border-r border-slate-200 text-center w-14">Aksi</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">No Transaksi</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200">Asal / Nama Sales</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Tanggal</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Tanggal Kirim</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Dept/Gudang</th>
@@ -623,13 +663,13 @@ export default function SalesOrdersPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={17} className="text-center py-12 text-slate-400">
+                <td colSpan={18} className="text-center py-12 text-slate-400">
                   Memuat data pesanan penjualan...
                 </td>
               </tr>
             ) : paginatedOrders.length === 0 ? (
               <tr>
-                <td colSpan={17} className="text-center py-20 text-slate-400">
+                <td colSpan={18} className="text-center py-20 text-slate-400">
                   Belum ada transaksi pesanan penjualan ditemukan
                 </td>
               </tr>
@@ -653,35 +693,19 @@ export default function SalesOrdersPage() {
                     <td className="py-0.5 px-1.5 border-r border-slate-100 text-center" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-center gap-1">
                         {/* Edit icon (Blue Pencil) -> Admin Only */}
-                        {isAdmin && (
+                        {canInput && isSalesOrderLocked(so) && (
+                          <span className="p-0.5 text-slate-300 cursor-not-allowed" title={SO_LOCKED_TEXT}>
+                            <Pencil className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                        {canInput && !isSalesOrderLocked(so) && (
                           <Link
                             href={`/sales/orders/${so.id}/edit`}
                             className="p-0.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded"
-                            title="Ubah / Buka Pesanan"
+                            title={isCancelledDoc(so) ? "Isi item baru dan aktifkan kembali pesanan batal" : "Ubah / Buka Pesanan"}
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </Link>
-                        )}
-
-                        {/* Step 2: Verifikasi & Setujui Pesanan -> Admin Only */}
-                        {isAdmin && (so.status === "PENDING" || so.status === "DRAFT" || !so.status) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (
-                                confirm(
-                                  `Verifikasi & setujui pesanan ${so.order_no}?\n\nPesanan akan otomatis masuk ke Menu Penjualan dan diteruskan ke Gudang untuk penyiapan obat.`
-                                )
-                              ) {
-                                approveMutation.mutate(so.id);
-                              }
-                            }}
-                            className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700 transition cursor-pointer shadow-2xs inline-flex items-center gap-1"
-                            title="Verifikasi stok & syarat, lalu setujui pesanan (otomatis masuk Menu Penjualan)"
-                          >
-                            <ShieldCheck className="w-3 h-3" />
-                            <span>Setujui</span>
-                          </button>
                         )}
                       </div>
                     </td>
@@ -691,6 +715,14 @@ export default function SalesOrdersPage() {
                       <Link href={`/sales/orders/${so.id}/edit`} className="hover:text-emerald-700 hover:underline">
                         {so.order_no}
                       </Link>
+                    </td>
+
+                    {/* Asal pesanan + nama sales */}
+                    <td className="py-0.5 px-2.5 border-r border-slate-100">
+                      <OrderSourceBadge
+                        source={so.source}
+                        salesName={so.sales_rep?.name || (isFromSales(so.source) ? so.user?.full_name || so.user?.username : "")}
+                      />
                     </td>
 
                     {/* Tanggal */}
@@ -750,12 +782,12 @@ export default function SalesOrdersPage() {
                             ? "bg-indigo-100 text-indigo-800 border border-indigo-300"
                             : so.status === "APPROVED" || so.status === "DIPROSES"
                             ? "bg-blue-100 text-blue-800 border border-blue-300"
-                            : so.status === "BATAL"
+                            : isCancelledDoc(so)
                             ? "bg-red-100 text-red-800 border border-red-300"
                             : "bg-amber-100 text-amber-800 border border-amber-300"
                         }`}
                       >
-                        {so.status === "APPROVED" ? "MASUK PENJUALAN" : (so.status || "PENDING")}
+                        {so.status === "APPROVED" ? "MASUK PENJUALAN" : isCancelledDoc(so) ? "DIBATALKAN" : (so.status || "PENDING")}
                       </span>
                     </td>
 

@@ -1369,3 +1369,58 @@ func seedWarehouseBranch(db *gorm.DB, warehouseID uuid.UUID) uuid.UUID {
 	db.Select("id", "branch_id").First(&w, "id = ?", warehouseID)
 	return w.BranchID
 }
+
+// EnsureCheckerRole membuat role "Checker" bila belum ada. Hak menu disalin dari role Gudang
+// supaya checker bisa membuka menu gudang yang sama di web; tugas utamanya lewat aplikasi HP.
+func EnsureCheckerRole(db *gorm.DB) {
+	var cnt int64
+	db.Model(&models.Role{}).Where("UPPER(name) = 'CHECKER'").Count(&cnt)
+	if cnt > 0 {
+		return
+	}
+	role := models.Role{Name: "Checker", Description: "Pemeriksa barang (scan barcode obat & ED) sebelum dikirim"}
+	if err := db.Create(&role).Error; err != nil {
+		log.Printf("[Seed] Gagal membuat role Checker: %v", err)
+		return
+	}
+	var gudang models.Role
+	if db.Where("UPPER(name) = 'GUDANG'").First(&gudang).Error == nil {
+		var perms []models.RoleModulePermission
+		db.Where("role_id = ?", gudang.ID).Find(&perms)
+		for _, p := range perms {
+			p.ID = uuid.Nil
+			p.RoleID = role.ID
+			db.Create(&p)
+		}
+	}
+	log.Println("[Seed] Role Checker dibuat")
+}
+
+// EnsureSalesRole membuat role Sales (aplikasi HP sales lapangan: buat SO & pantau status pesanan).
+func EnsureSalesRole(db *gorm.DB) {
+	var cnt int64
+	db.Model(&models.Role{}).Where("UPPER(name) = 'SALES'").Count(&cnt)
+	if cnt > 0 {
+		return
+	}
+	role := models.Role{Name: "Sales", Description: "Sales lapangan: input pesanan (SO) dari aplikasi HP"}
+	if err := db.Create(&role).Error; err != nil {
+		log.Printf("[Seed] Gagal membuat role Sales: %v", err)
+		return
+	}
+	log.Println("[Seed] Role Sales dibuat")
+}
+
+// EnsureDriverRole membuat role Sopir (aplikasi HP: antar barang & foto surat jalan).
+func EnsureDriverRole(db *gorm.DB) {
+	var cnt int64
+	db.Model(&models.Role{}).Where("UPPER(name) = 'SOPIR'").Count(&cnt)
+	if cnt > 0 {
+		return
+	}
+	if err := db.Create(&models.Role{Name: "Sopir", Description: "Sopir perusahaan: antar barang & foto surat jalan dari aplikasi HP"}).Error; err != nil {
+		log.Printf("[Seed] Gagal membuat role Sopir: %v", err)
+		return
+	}
+	log.Println("[Seed] Role Sopir dibuat")
+}

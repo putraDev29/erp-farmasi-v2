@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../models/sales_order_model.dart';
-import '../../providers/auth_provider.dart';
+import '../../services/notification_service.dart';
 import '../../services/order_service.dart';
 import '../../widgets/status_badge.dart';
 import 'order_detail_screen.dart';
@@ -19,23 +19,33 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   List<SalesOrderModel> _orders = [];
   bool _isLoading = true;
   String? _errorMessage;
+  StreamSubscription? _sub;
 
   @override
   void initState() {
     super.initState();
     _loadOrders();
+    // Status berubah di web → daftar ikut diperbarui
+    _sub = NotificationService.events.listen((e) {
+      if (e.event.startsWith('customer_order')) _loadOrders();
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadOrders() async {
+    if (!mounted) return;
     setState(() {
-      _isLoading = true;
+      _isLoading = _orders.isEmpty;
       _errorMessage = null;
     });
 
     try {
-      final auth = Provider.of<AuthProvider>(context, listen: false);
-      final custId = auth.customer?.id;
-      final orders = await OrderService.getCustomerOrders(customerId: custId);
+      final orders = await OrderService.getCustomerOrders();
 
       if (mounted) {
         setState(() {
@@ -60,7 +70,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
 
   String _formatDate(String dateStr) {
     try {
-      final d = DateTime.parse(dateStr);
+      final d = DateTime.parse(dateStr).toLocal();
       return DateFormat('dd/MM/yyyy HH:mm').format(d);
     } catch (_) {
       return dateStr;
@@ -135,7 +145,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Text(
+                                        Expanded(child: Text(
                                           o.orderNo,
                                           style: const TextStyle(
                                             fontFamily: 'monospace',
@@ -143,8 +153,8 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                             fontWeight: FontWeight.bold,
                                             color: AppTheme.primaryDark,
                                           ),
-                                        ),
-                                        StatusBadge(status: o.status, label: o.processStatus),
+                                        )),
+                                        StatusBadge(status: o.badge, label: o.rejectReason.isNotEmpty ? 'Ditolak' : o.processStatus),
                                       ],
                                     ),
                                     const SizedBox(height: 4),
@@ -152,6 +162,10 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                       'Waktu: ${_formatDate(o.date)}',
                                       style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondary),
                                     ),
+                                    if (o.customerSpNumber?.isNotEmpty == true)
+                                      Text('SP: ${o.customerSpNumber}', style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondary)),
+                                    if (o.rejectReason.isNotEmpty)
+                                      Text('Alasan: ${o.rejectReason}', style: const TextStyle(fontSize: 11, color: AppTheme.error)),
                                     const Divider(height: 16),
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -182,10 +196,10 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                           children: [
                                             const Icon(Icons.local_shipping_outlined, size: 14, color: AppTheme.secondary),
                                             const SizedBox(width: 6),
-                                            Text(
+                                            Expanded(child: Text(
                                               'Surat Jalan: ${o.deliveryOrderNo}',
                                               style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppTheme.secondary),
-                                            ),
+                                            )),
                                           ],
                                         ),
                                       ),

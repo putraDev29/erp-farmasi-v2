@@ -1139,6 +1139,7 @@ func (h *PurchaseHandler) CreatePurchase(c *gin.Context) {
 	}
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("Verifier").Preload("PurchaseOrder").Preload("Items.Product").Preload("Items.Unit").First(&purchase, purchase.ID)
+	pushPurchaseToGudang(purchase.ID)
 	utils.SendCreated(c, "Faktur pembelian berhasil dicatat. Status: Menunggu Penerimaan Fisik Gudang.", purchase)
 }
 
@@ -1297,18 +1298,18 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 		if wasVerified {
 			for _, oldIt := range oldItems {
 				_, _ = services.MutateStock(tx, services.StockMutationParams{
-					CompanyID:    companyID,
-					BranchID:     purchase.BranchID,
-					WarehouseID:  purchase.WarehouseID,
-					ProductID:    oldIt.ProductID,
-					DocType:      "PURCHASE_CANCEL",
+					CompanyID:     companyID,
+					BranchID:      purchase.BranchID,
+					WarehouseID:   purchase.WarehouseID,
+					ProductID:     oldIt.ProductID,
+					DocType:       "PURCHASE_CANCEL",
 					ReverseAtCost: true,
-					DocNo:        purchase.InvoiceNo,
-					MovementType: "OUT",
-					Qty:          oldIt.Qty,
-					UnitCost:     oldIt.UnitPrice,
-					Notes:        fmt.Sprintf("Update Pembelian Batal Lama: %s", purchase.InvoiceNo),
-					CreatedBy:    userID,
+					DocNo:         purchase.InvoiceNo,
+					MovementType:  "OUT",
+					Qty:           oldIt.Qty,
+					UnitCost:      oldIt.UnitPrice,
+					Notes:         fmt.Sprintf("Update Pembelian Batal Lama: %s", purchase.InvoiceNo),
+					CreatedBy:     userID,
 				})
 			}
 		}
@@ -1560,18 +1561,18 @@ func (h *PurchaseHandler) DeletePurchase(c *gin.Context) {
 		tx.Where("purchase_id = ?", purchase.ID).Find(&items)
 		for _, it := range items {
 			_, _ = services.MutateStock(tx, services.StockMutationParams{
-				CompanyID:    companyID,
-				BranchID:     purchase.BranchID,
-				WarehouseID:  purchase.WarehouseID,
-				ProductID:    it.ProductID,
-				DocType:      "PURCHASE_CANCEL",
+				CompanyID:     companyID,
+				BranchID:      purchase.BranchID,
+				WarehouseID:   purchase.WarehouseID,
+				ProductID:     it.ProductID,
+				DocType:       "PURCHASE_CANCEL",
 				ReverseAtCost: true,
-				DocNo:        purchase.InvoiceNo,
-				MovementType: "OUT",
-				Qty:          it.Qty,
-				UnitCost:     it.UnitPrice,
-				Notes:        fmt.Sprintf("Pembatalan Faktur: %s", purchase.InvoiceNo),
-				CreatedBy:    purchase.CreatedBy,
+				DocNo:         purchase.InvoiceNo,
+				MovementType:  "OUT",
+				Qty:           it.Qty,
+				UnitCost:      it.UnitPrice,
+				Notes:         fmt.Sprintf("Pembatalan Faktur: %s", purchase.InvoiceNo),
+				CreatedBy:     purchase.CreatedBy,
 			})
 		}
 	}
@@ -2157,6 +2158,7 @@ func (h *PurchaseHandler) ReceiveAndVerifyPO(c *gin.Context) {
 	tx.Commit()
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("WarehouseVerifier").Preload("PurchaseOrder").Preload("Items.Product").Preload("Items.Unit").First(&purchase, purchase.ID)
+	pushPurchaseWeb(purchase.ID, "purchase_verified")
 	utils.SendSuccess(c, "Barang berhasil diverifikasi oleh Gudang dan diteruskan ke Admin untuk persetujuan akhir!", purchase)
 }
 
@@ -2201,16 +2203,11 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 			Discount    float64     `json:"discount"`
 			BatchNumber string      `json:"batch_number"`
 			ExpiredDate interface{} `json:"expired_date"`
-		} `json:"items" binding:"required"`
+		} `json:"items"` // kosong = gudang hanya memverifikasi fisik, data faktur (input Admin) tidak diubah
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data penerimaan barang tidak valid", err.Error())
-		return
-	}
-
-	if len(req.Items) == 0 {
-		utils.SendError(c, http.StatusBadRequest, "Daftar barang yang diterima tidak boleh kosong", nil)
 		return
 	}
 
@@ -2257,62 +2254,65 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 		existingDiscountMap[oldIt.ProductID] = oldIt.Discount
 	}
 
-	tx.Exec("DELETE FROM purchase_items WHERE purchase_id = ?", purchase.ID)
-	purchase.Items = nil
+	verifyOnly := len(req.Items) == 0
+	if !verifyOnly {
+		tx.Exec("DELETE FROM purchase_items WHERE purchase_id = ?", purchase.ID)
+		purchase.Items = nil
 
-	var subtotal float64
-	for _, it := range req.Items {
-		unitPrice := it.UnitPrice
-		if unitPrice == 0 {
-			unitPrice = existingPriceMap[it.ProductID]
-		}
-		discount := it.Discount
-		if discount == 0 {
-			discount = existingDiscountMap[it.ProductID]
-		}
-		lineTotal := (it.Qty * unitPrice) - discount
-		subtotal += lineTotal
+		var subtotal float64
+		for _, it := range req.Items {
+			unitPrice := it.UnitPrice
+			if unitPrice == 0 {
+				unitPrice = existingPriceMap[it.ProductID]
+			}
+			discount := it.Discount
+			if discount == 0 {
+				discount = existingDiscountMap[it.ProductID]
+			}
+			lineTotal := (it.Qty * unitPrice) - discount
+			subtotal += lineTotal
 
-		unitID := it.UnitID
-		if unitID == uuid.Nil {
-			var prod models.Product
-			if err := tx.Select("base_unit_id").First(&prod, it.ProductID).Error; err == nil && prod.BaseUnitID != nil {
-				unitID = *prod.BaseUnitID
-			} else {
-				var fallbackUnit models.Unit
-				if err := tx.Where("company_id = ?", companyID).First(&fallbackUnit).Error; err == nil {
-					unitID = fallbackUnit.ID
+			unitID := it.UnitID
+			if unitID == uuid.Nil {
+				var prod models.Product
+				if err := tx.Select("base_unit_id").First(&prod, it.ProductID).Error; err == nil && prod.BaseUnitID != nil {
+					unitID = *prod.BaseUnitID
+				} else {
+					var fallbackUnit models.Unit
+					if err := tx.Where("company_id = ?", companyID).First(&fallbackUnit).Error; err == nil {
+						unitID = fallbackUnit.ID
+					}
 				}
 			}
+
+			batchNo := strings.TrimSpace(it.BatchNumber)
+			if batchNo == "" {
+				batchNo = fmt.Sprintf("BATCH-%s", time.Now().Format("20060102"))
+			}
+
+			item := models.PurchaseItem{
+				PurchaseID:  purchase.ID,
+				ProductID:   it.ProductID,
+				UnitID:      unitID,
+				Qty:         it.Qty,
+				UnitPrice:   unitPrice,
+				Discount:    discount,
+				TotalAmount: lineTotal,
+				BatchNumber: batchNo,
+				ExpiredDate: parseFlexibleDate(it.ExpiredDate),
+			}
+			tx.Create(&item)
 		}
 
-		batchNo := strings.TrimSpace(it.BatchNumber)
-		if batchNo == "" {
-			batchNo = fmt.Sprintf("BATCH-%s", time.Now().Format("20060102"))
+		purchase.Subtotal = subtotal
+		purchase.TaxAmount = (subtotal - purchase.Discount) * (purchase.TaxPercent / 100)
+		purchase.TotalAmount = subtotal - purchase.Discount + purchase.TaxAmount + purchase.ShippingFee
+		remaining := purchase.TotalAmount - purchase.PaidAmount
+		if remaining < 0 {
+			remaining = 0
 		}
-
-		item := models.PurchaseItem{
-			PurchaseID:  purchase.ID,
-			ProductID:   it.ProductID,
-			UnitID:      unitID,
-			Qty:         it.Qty,
-			UnitPrice:   unitPrice,
-			Discount:    discount,
-			TotalAmount: lineTotal,
-			BatchNumber: batchNo,
-			ExpiredDate: parseFlexibleDate(it.ExpiredDate),
-		}
-		tx.Create(&item)
+		purchase.RemainingAmount = remaining
 	}
-
-	purchase.Subtotal = subtotal
-	purchase.TaxAmount = (subtotal - purchase.Discount) * (purchase.TaxPercent / 100)
-	purchase.TotalAmount = subtotal - purchase.Discount + purchase.TaxAmount + purchase.ShippingFee
-	remaining := purchase.TotalAmount - purchase.PaidAmount
-	if remaining < 0 {
-		remaining = 0
-	}
-	purchase.RemainingAmount = remaining
 
 	if err := tx.Omit("Items").Save(&purchase).Error; err != nil {
 		tx.Rollback()
@@ -2340,6 +2340,7 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 	tx.Commit()
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("WarehouseVerifier").Preload("PurchaseOrder").Preload("Items.Product").Preload("Items.Unit").First(&purchase, purchase.ID)
+	pushPurchaseWeb(purchase.ID, "purchase_verified")
 	utils.SendSuccess(c, "Barang berhasil diverifikasi oleh Gudang dan diteruskan ke Admin untuk persetujuan akhir!", purchase)
 }
 
@@ -3048,6 +3049,9 @@ func (h *PurchaseHandler) FulfillPurchaseOrderItems(c *gin.Context) {
 
 	tx.Commit()
 
+	for _, cp := range createdPurchases {
+		pushPurchaseToGudang(cp.ID)
+	}
 	utils.SendSuccess(c, fmt.Sprintf("%d item berhasil dipindahkan ke menu Pembelian!", len(itemsToFulfill)), gin.H{
 		"purchases":       createdPurchases,
 		"fulfilled_count": len(itemsToFulfill),
@@ -3174,6 +3178,7 @@ func (h *PurchaseHandler) SendPOToSupplier(c *gin.Context) {
 
 	tx.Commit()
 
+	pushPurchasesOfPO(po.ID)
 	utils.SendSuccess(c, "PO berhasil dikirim ke supplier dan dipindahkan ke proses Pembelian (menunggu penerimaan barang)", po)
 }
 
@@ -3827,6 +3832,7 @@ func (h *PurchaseHandler) CreatePurchaseReturn(c *gin.Context) {
 		Preload("StatusLogs.User").
 		First(&ret, ret.ID)
 
+	pushReturnToGudang("PURCHASE", ret.ID)
 	utils.SendCreated(c, "Draft retur pembelian berhasil dibuat", ret)
 }
 
@@ -3908,6 +3914,7 @@ func (h *PurchaseHandler) WarehouseVerifyPurchaseReturn(c *gin.Context) {
 	tx.Commit()
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("WarehouseVerifier").Preload("Items.Product").Preload("StatusLogs.User").First(&ret, ret.ID)
+	pushReturnWeb("PURCHASE", ret.ID)
 	utils.SendSuccess(c, "Verifikasi fisik gudang berhasil disimpan", ret)
 }
 
@@ -3949,20 +3956,20 @@ func (h *PurchaseHandler) AdminApprovePurchaseReturn(c *gin.Context) {
 	if !ret.IsStockDeducted {
 		for _, it := range ret.Items {
 			_, err := services.MutateStock(tx, services.StockMutationParams{
-				CompanyID:    companyID,
-				BranchID:     branchID,
-				WarehouseID:  ret.WarehouseID,
-				ProductID:    it.ProductID,
-				DocType:      "PURCHASE_RETURN",
+				CompanyID:     companyID,
+				BranchID:      branchID,
+				WarehouseID:   ret.WarehouseID,
+				ProductID:     it.ProductID,
+				DocType:       "PURCHASE_RETURN",
 				ReverseAtCost: true,
-				DocNo:        ret.ReturnNo,
-				MovementType: "OUT",
-				Qty:          it.Qty,
-				UnitCost:     it.UnitPrice,
-				BatchNumber:  it.BatchNumber,
-				ExpiredDate:  it.ExpiredDate,
-				Notes:        fmt.Sprintf("Retur Pembelian (%s): %s", ret.DeliveryMethod, ret.ReturnNo),
-				CreatedBy:    userID,
+				DocNo:         ret.ReturnNo,
+				MovementType:  "OUT",
+				Qty:           it.Qty,
+				UnitCost:      it.UnitPrice,
+				BatchNumber:   it.BatchNumber,
+				ExpiredDate:   it.ExpiredDate,
+				Notes:         fmt.Sprintf("Retur Pembelian (%s): %s", ret.DeliveryMethod, ret.ReturnNo),
+				CreatedBy:     userID,
 			})
 			if err != nil {
 				tx.Rollback()
@@ -4150,20 +4157,20 @@ func (h *PurchaseHandler) ShipPurchaseReturn(c *gin.Context) {
 	// INTEGRASI STOK: Keluarkan barang dari stok fisik & catat mutasi keluar
 	for _, it := range ret.Items {
 		_, err := services.MutateStock(tx, services.StockMutationParams{
-			CompanyID:    companyID,
-			BranchID:     branchID,
-			WarehouseID:  ret.WarehouseID,
-			ProductID:    it.ProductID,
-			DocType:      "PURCHASE_RETURN",
+			CompanyID:     companyID,
+			BranchID:      branchID,
+			WarehouseID:   ret.WarehouseID,
+			ProductID:     it.ProductID,
+			DocType:       "PURCHASE_RETURN",
 			ReverseAtCost: true,
-			DocNo:        ret.ReturnNo,
-			MovementType: "OUT",
-			Qty:          it.Qty,
-			UnitCost:     it.UnitPrice,
-			BatchNumber:  it.BatchNumber,
-			ExpiredDate:  it.ExpiredDate,
-			Notes:        fmt.Sprintf("Pengiriman Retur Pembelian: %s ke PBF", ret.ReturnNo),
-			CreatedBy:    userID,
+			DocNo:         ret.ReturnNo,
+			MovementType:  "OUT",
+			Qty:           it.Qty,
+			UnitCost:      it.UnitPrice,
+			BatchNumber:   it.BatchNumber,
+			ExpiredDate:   it.ExpiredDate,
+			Notes:         fmt.Sprintf("Pengiriman Retur Pembelian: %s ke PBF", ret.ReturnNo),
+			CreatedBy:     userID,
 		})
 		if err != nil {
 			tx.Rollback()

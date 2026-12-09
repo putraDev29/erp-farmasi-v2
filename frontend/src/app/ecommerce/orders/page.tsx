@@ -1,17 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  Search,
   ChevronLeft,
   ChevronRight,
   ArrowUpDown,
-  Download,
   FileText,
-  ClipboardList,
   ChevronLeft as BackIcon,
   CheckCircle2,
   Truck,
@@ -24,10 +21,59 @@ import {
   AlertCircle,
   Building,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, API_BASE_URL, formatCurrency, formatDate } from "@/lib/api";
+import { useAuthStore } from "@/lib/auth-store";
+
+/** Surat Pesanan yang dilampirkan pelanggan (diunggah atau dibuat otomatis). */
+function SpFiles({ orderId }: { orderId: string }) {
+  const { data: docs = [], isLoading, isError } = useQuery({
+    queryKey: ["documents", "sales_order", orderId, "SURAT_PESANAN"],
+    queryFn: async () => (await api.get(`/documents?entity_type=sales_order&entity_id=${orderId}&document_type=SURAT_PESANAN`)).data?.data || [],
+  });
+  if (isLoading) return <span className="text-slate-400">Memuat berkas SP...</span>;
+  if (isError) return <span className="text-rose-600">Berkas SP gagal dimuat.</span>;
+  if (docs.length === 0) return <span className="text-rose-600 font-semibold">Belum ada berkas SP.</span>;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {docs.map((d: any) => (
+        <a
+          key={d.id}
+          href={API_BASE_URL.replace(/\/api\/v1\/?$/, "") + d.file_path}
+          target="_blank"
+          rel="noreferrer"
+          className="h-6 px-2 rounded border border-sky-300 bg-white hover:bg-sky-50 text-sky-700 font-semibold inline-flex items-center gap-1"
+        >
+          <FileText className="w-3 h-3" />
+          <span className="max-w-[220px] truncate">{d.original_name}</span>
+          <ExternalLink className="w-3 h-3" />
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function SpBadge({ source }: { source?: string }) {
+  if (!source) return null;
+  const auto = source === "AUTO";
+  return (
+    <span className={`px-1 rounded border text-[10px] font-bold ${auto ? "bg-violet-50 text-violet-700 border-violet-200" : "bg-sky-50 text-sky-700 border-sky-200"}`}>
+      {auto ? "SP Otomatis" : "SP Upload"}
+    </span>
+  );
+}
 
 export default function MarketplaceOrdersPage() {
+  return (
+    <Suspense>
+      <MarketplaceOrders />
+    </Suspense>
+  );
+}
+
+function MarketplaceOrders() {
   const router = useRouter();
+  const focusId = useSearchParams().get("focus");
+  const { user } = useAuthStore();
   const queryClient = useQueryClient();
 
   // Filters
@@ -46,7 +92,7 @@ export default function MarketplaceOrdersPage() {
   const [orderFilter, setOrderFilter] = useState("Semua Pesanan Marketplace");
   const [processStatus, setProcessStatus] = useState("Semua");
   const [orderStatus, setOrderStatus] = useState("");
-  const [sortBy, setSortBy] = useState("Tanggal");
+  const [sortBy, setSortBy] = useState("date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   // Selection & Pagination
@@ -55,13 +101,24 @@ export default function MarketplaceOrdersPage() {
   const pageSize = 15;
 
   // Modals state
-  const [logModalOpen, setLogModalOpen] = useState(false);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
-  const [shipModalOpen, setShipModalOpen] = useState(false);
-  const [courierName, setCourierName] = useState("Kurir Internal Apotek");
-  const [trackingNo, setTrackingNo] = useState("");
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
 
-  // Live Query - Auto-sync with mobile app every 3 seconds
+  // Dibuka dari notifikasi: ?focus=<id> langsung membuka detail pesanan itu
+  useEffect(() => {
+    if (!focusId) return;
+    setKeyword("");
+    setSelectedWarehouse("all");
+    setOrderFilter("Semua Pesanan Marketplace");
+    setProcessStatus("Semua");
+    setOrderStatus("");
+    setSelectedId(focusId);
+    setDetailModalOpen(true);
+  }, [focusId]);
+  useEffect(() => setPage(1), [keyword, selectedWarehouse, startDate, endDate, orderFilter, processStatus, orderStatus]);
+
+  // Live Query - pesanan baru juga langsung dimuat lewat notifikasi realtime
   const { data: orders = [], isLoading, isFetching } = useQuery({
     queryKey: [
       "marketplace-orders",
@@ -84,7 +141,7 @@ export default function MarketplaceOrdersPage() {
       if (orderStatus && orderStatus !== "Semua") params.append("status", orderStatus);
       if (processStatus && processStatus !== "Semua") params.append("process_status", processStatus);
       if (orderFilter && orderFilter !== "Semua Pesanan Marketplace") {
-        if (orderFilter === "Mobile App") params.append("source", "MOBILE");
+        if (orderFilter === "Mobile App") params.append("source", "MOBILE,MARKETPLACE");
         else params.append("source", orderFilter);
       }
       params.append("type", "MARKETPLACE");
@@ -94,7 +151,7 @@ export default function MarketplaceOrdersPage() {
       const res = await api.get(`/sales/orders?${params.toString()}`);
       return res.data?.data || [];
     },
-    refetchInterval: 3000, // Otomatis sinkron realtime data order mobile & web
+    refetchInterval: 10000, // Otomatis sinkron realtime data order mobile & web
   });
 
   const { data: warehouses = [] } = useQuery({
@@ -113,30 +170,29 @@ export default function MarketplaceOrdersPage() {
       return await api.post(`/sales/orders/${orderId}/approve`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["marketplace-orders"] });
-      alert("✅ Pesanan berhasil diverifikasi dan disetujui! Faktur Penjualan otomatis dibuat dan siap disiapkan gudang.");
+      ["marketplace-orders", "sales", "sales-invoices", "sales-orders", "dashboard-alerts"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+      alert("Pesanan diproses. Faktur sudah masuk ke menu Penjualan dan tugas dikirim ke Picker.");
     },
     onError: (err: any) => {
-      alert("Gagal memverifikasi: " + (err.response?.data?.message || err.message));
+      alert("Gagal memproses: " + (err.response?.data?.message || err.message));
     },
   });
 
-  const shipMutation = useMutation({
-    mutationFn: async ({ orderId, courier, tracking }: { orderId: string; courier: string; tracking: string }) => {
-      return await api.post(`/sales/orders/${orderId}/ship`, {
-        delivery_courier: courier,
-        delivery_tracking_no: tracking,
-      });
-    },
+  const rejectMutation = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => api.post(`/sales/orders/${id}/reject`, { reason }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["marketplace-orders"] });
-      setShipModalOpen(false);
-      alert("✅ Status pengiriman berhasil diperbarui menjadi 'DIKIRIM'! Pengguna mobile sekarang dapat melacak pesanan.");
+      ["marketplace-orders", "sales-orders", "dashboard-alerts"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+      setRejectOpen(false);
+      setDetailModalOpen(false);
+      setRejectReason("");
     },
-    onError: (err: any) => {
-      alert("Gagal memproses pengiriman: " + (err.response?.data?.message || err.message));
-    },
+    onError: (err: any) => alert("Gagal menolak: " + (err.response?.data?.message || err.message)),
   });
+
+  const processOrder = (o: any) => {
+    const warn = o.customer?.is_verified === false ? "PERHATIAN: data pelanggan ini belum terverifikasi.\n\n" : "";
+    if (confirm(`${warn}Proses ${o.order_no} dan kirim ke Picker? Pastikan Surat Pesanan sudah diperiksa. Faktur akan dibuat di menu Penjualan.`)) approveMutation.mutate(o.id);
+  };
 
   const receiveMutation = useMutation({
     mutationFn: async (orderId: string) => {
@@ -147,7 +203,7 @@ export default function MarketplaceOrdersPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["marketplace-orders"] });
-      alert("✅ Konfirmasi penerimaan berhasil! Pesanan telah selesai (COMPLETED) dan tersinkron ke aplikasi mobile.");
+      alert("Penerimaan dikonfirmasi. Pesanan selesai.");
     },
     onError: (err: any) => {
       alert("Gagal konfirmasi: " + (err.response?.data?.message || err.message));
@@ -157,51 +213,23 @@ export default function MarketplaceOrdersPage() {
   const totalPages = Math.max(1, Math.ceil(orders.length / pageSize));
   const paginatedOrders = orders.slice((page - 1) * pageSize, page * pageSize);
 
-  const renderStatusBadge = (status: string, processStatusStr: string) => {
-    const s = (status || "").toUpperCase();
-    if (s === "PENDING" || s === "DRAFT") {
-      return (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-          <span>Menunggu Verifikasi</span>
-        </span>
-      );
-    }
-    if (s === "APPROVED" || s === "DIPROSES") {
-      return (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-300">
-          <CheckCircle2 className="w-3 h-3 text-blue-600" />
-          <span>Diproses Gudang</span>
-        </span>
-      );
-    }
-    if (s === "DIKIRIM" || s === "SHIPPED") {
-      return (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300">
-          <Truck className="w-3 h-3 text-indigo-600" />
-          <span>Dalam Pengiriman</span>
-        </span>
-      );
-    }
-    if (s === "SELESAI" || s === "COMPLETED" || s === "DITERIMA") {
-      return (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-          <PackageCheck className="w-3 h-3 text-emerald-600" />
-          <span>Selesai (Diterima)</span>
-        </span>
-      );
-    }
-    if (s === "BATAL" || s === "CANCELLED" || s === "REJECTED") {
-      return (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-          <XCircle className="w-3 h-3 text-rose-600" />
-          <span>Dibatalkan</span>
-        </span>
-      );
-    }
+  const renderStatusBadge = (o: any) => {
+    const tones: Record<string, string> = {
+      SO_MASUK: "bg-amber-100 text-amber-800 border-amber-300",
+      DIPROSES: "bg-blue-100 text-blue-800 border-blue-300",
+      PICKING: "bg-blue-100 text-blue-800 border-blue-300",
+      PENGECEKAN: "bg-blue-100 text-blue-800 border-blue-300",
+      SIAP_KIRIM: "bg-indigo-100 text-indigo-800 border-indigo-300",
+      DIKIRIM: "bg-indigo-100 text-indigo-800 border-indigo-300",
+      SELESAI: "bg-emerald-100 text-emerald-800 border-emerald-300",
+      BATAL: "bg-rose-100 text-rose-800 border-rose-300",
+    };
+    const stage = o.stage || "SO_MASUK";
+    const Icon = { SO_MASUK: AlertCircle, DIKIRIM: Truck, SELESAI: PackageCheck, BATAL: XCircle }[stage as string] || CheckCircle2;
     return (
-      <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
-        {status}
+      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border ${tones[stage] || tones.DIPROSES}`}>
+        <Icon className="w-3 h-3" />
+        <span>{o.reject_reason ? "Ditolak" : o.stage_label}</span>
       </span>
     );
   };
@@ -212,7 +240,7 @@ export default function MarketplaceOrdersPage() {
       return (
         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-300 rounded text-[10px] font-bold">
           <Smartphone className="w-3 h-3 text-emerald-600" />
-          <span>Mobile App</span>
+          <span>Aplikasi Pelanggan</span>
         </span>
       );
     }
@@ -284,33 +312,26 @@ export default function MarketplaceOrdersPage() {
         <span>Detail Pesanan</span>
       </button>
 
-      {/* Verifikasi & Setujui Button */}
-      {selectedOrder && (selectedOrder.status === "PENDING" || selectedOrder.status === "DRAFT") && (
-        <button
-          type="button"
-          disabled={approveMutation.isPending}
-          onClick={() => approveMutation.mutate(selectedOrder.id)}
-          className="h-6 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-[11px] inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer active:scale-95"
-        >
-          <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
-          <span>{approveMutation.isPending ? "Memproses..." : "✓ Setujui Pesanan"}</span>
-        </button>
-      )}
-
-      {/* Kirim Barang Button */}
-      {selectedOrder && (selectedOrder.status === "APPROVED" || selectedOrder.status === "DIPROSES") && (
-        <button
-          type="button"
-          onClick={() => {
-            setCourierName(selectedOrder.delivery_courier || "Kurir Apotek");
-            setTrackingNo(selectedOrder.delivery_tracking_no || `SJ/${selectedOrder.order_no}`);
-            setShipModalOpen(true);
-          }}
-          className="h-6 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded text-[11px] inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer active:scale-95"
-        >
-          <Truck className="w-3.5 h-3.5 stroke-[2.5]" />
-          <span>Kirim Barang (Surat Jalan)</span>
-        </button>
+      {selectedOrder?.status === "PENDING" && (
+        <>
+          <button
+            type="button"
+            disabled={approveMutation.isPending}
+            onClick={() => processOrder(selectedOrder)}
+            className="h-6 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-[11px] inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer active:scale-95"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>{approveMutation.isPending ? "Memproses..." : "Proses → Kirim ke Picker"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setRejectOpen(true)}
+            className="h-6 px-2.5 bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-bold rounded text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <XCircle className="w-3.5 h-3.5" />
+            <span>Tolak</span>
+          </button>
+        </>
       )}
 
       {/* Konfirmasi Terima Button */}
@@ -335,15 +356,6 @@ export default function MarketplaceOrdersPage() {
         <span>Daftar Faktur Penjualan</span>
       </Link>
 
-      {/* Log Get Order button */}
-      <button
-        type="button"
-        onClick={() => setLogModalOpen(true)}
-        className="h-6 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded text-[11px] inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-      >
-        <ClipboardList className="w-3 h-3 text-slate-500" />
-        <span>Log Sinkron Mobile</span>
-      </button>
     </div>
   );
 
@@ -362,7 +374,7 @@ export default function MarketplaceOrdersPage() {
           <div>
             <h1 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
               <Smartphone className="w-4 h-4 text-emerald-600" />
-              <span>Daftar Pesanan Marketplace &amp; Mobile</span>
+              <span>Pesanan Marketplace</span>
             </h1>
             
           </div>
@@ -373,7 +385,7 @@ export default function MarketplaceOrdersPage() {
             <span className="text-emerald-700 text-[10px] font-bold">Sinkron Realtime Aktif</span>
           </span>
           <span className="text-slate-300">|</span>
-          <span>APOTEK BERKAT PURNAMA [UTAMA]</span>
+          <span>{(user as any)?.company_name || (user as any)?.company?.name || ""}</span>
         </div>
       </div>
 
@@ -437,7 +449,7 @@ export default function MarketplaceOrdersPage() {
                 className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500 cursor-pointer"
               >
                 <option value="Semua Pesanan Marketplace">Semua Pesanan Marketplace</option>
-                <option value="Mobile App">Mobile App Apotek</option>
+                <option value="Mobile App">Aplikasi Pelanggan</option>
                 <option value="Shopee">Shopee</option>
                 <option value="Tokopedia">Tokopedia</option>
                 <option value="TikTok Shop">TikTok Shop</option>
@@ -465,11 +477,11 @@ export default function MarketplaceOrdersPage() {
               className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500 text-slate-700 cursor-pointer"
             >
               <option value="">Semua Status</option>
-              <option value="PENDING">Menunggu Verifikasi</option>
+              <option value="PENDING">Order Baru</option>
               <option value="APPROVED">Disetujui / Diproses</option>
               <option value="DIKIRIM">Dalam Pengiriman</option>
               <option value="SELESAI">Selesai (Diterima)</option>
-              <option value="BATAL">Dibatalkan</option>
+              <option value="CANCELLED">Ditolak / Dibatalkan</option>
             </select>
           </div>
           <div>
@@ -480,10 +492,10 @@ export default function MarketplaceOrdersPage() {
                 onChange={(e) => setSortBy(e.target.value)}
                 className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500 cursor-pointer"
               >
-                <option value="Tanggal">Tanggal</option>
-                <option value="No Transaksi">No Transaksi</option>
-                <option value="Pelanggan">Nama Pemesan</option>
-                <option value="Total">Total Nilai</option>
+                <option value="date">Tanggal</option>
+                <option value="order_no">No Transaksi</option>
+                <option value="customer">Nama Pemesan</option>
+                <option value="total">Total Nilai</option>
               </select>
               <button
                 type="button"
@@ -507,11 +519,11 @@ export default function MarketplaceOrdersPage() {
           <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 sticky top-0 z-10 shadow-2xs h-6">
             <tr>
               <th className="py-0.5 px-2.5 border-r border-slate-200">No. Transaksi</th>
-              <th className="py-0.5 px-2.5 border-r border-slate-200">No. SP / Nota Mobile</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200">Surat Pesanan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Platform</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Pemesan (Apotek / Sarana)</th>
-              <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Alur</th>
-              <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Faktur</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Pesanan</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Faktur Penjualan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Tanggal</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-right">Jml Item</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Catatan</th>
@@ -542,7 +554,6 @@ export default function MarketplaceOrdersPage() {
               paginatedOrders.map((s: any) => {
                 const isSelected = selectedId === s.id;
                 const totalItemsCount = s.items?.length || 0;
-                const hasInvoice = !!s.sale_invoice_id || (s.process_status && s.process_status.toLowerCase().includes("faktur"));
 
                 return (
                   <tr
@@ -563,7 +574,10 @@ export default function MarketplaceOrdersPage() {
 
                     {/* No SP / Nota */}
                     <td className="py-0.5 px-2.5 border-r border-slate-100 font-mono text-slate-600">
-                      {s.marketplace_order_no || s.customer_sp_number || "-"}
+                      <span className="inline-flex items-center gap-1.5">
+                        {s.customer_sp_number || s.marketplace_order_no || "-"}
+                        <SpBadge source={s.customer_sp_source} />
+                      </span>
                     </td>
 
                     {/* Platform / Source */}
@@ -573,24 +587,21 @@ export default function MarketplaceOrdersPage() {
 
                     {/* Pemesan */}
                     <td className="py-0.5 px-2.5 border-r border-slate-100 font-medium text-slate-800 max-w-[200px] truncate" title={s.customer?.name || s.marketplace_store}>
-                      {s.customer?.name || s.marketplace_store || "Pelanggan Mobile"}
+                      {s.customer?.name || s.marketplace_store || "-"}
+                      {s.customer?.is_verified === false && <span className="ml-1 text-[10px] font-bold text-amber-700">(belum terverifikasi)</span>}
                     </td>
 
                     {/* Status Alur */}
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-center">
-                      {renderStatusBadge(s.status, s.process_status)}
+                      {renderStatusBadge(s)}
                     </td>
 
                     {/* Status Faktur */}
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-center">
-                      {hasInvoice ? (
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          Sudah Faktur
-                        </span>
+                      {s.sale?.invoice_no ? (
+                        <span className="font-mono font-semibold text-emerald-700">{s.sale.invoice_no}</span>
                       ) : (
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-slate-100 text-slate-500">
-                          Belum Faktur
-                        </span>
+                        <span className="text-slate-400">Belum ada</span>
                       )}
                     </td>
 
@@ -633,7 +644,7 @@ export default function MarketplaceOrdersPage() {
               <div className="flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-emerald-600" />
                 <h3 className="font-bold text-slate-800 text-sm">
-                  Detail Pesanan: {selectedOrder.orderNo}
+                  Detail Pesanan: {selectedOrder.order_no}
                 </h3>
                 {renderSourceBadge(selectedOrder.source)}
               </div>
@@ -665,9 +676,9 @@ export default function MarketplaceOrdersPage() {
                 </div>
 
                 <div className="space-y-1">
-                  <div className="text-[11px] text-slate-500">Status Alur Transaksi:</div>
+                  <div className="text-[11px] text-slate-500">Status Pesanan:</div>
                   <div className="pt-0.5">
-                    {renderStatusBadge(selectedOrder.status, selectedOrder.process_status)}
+                    {renderStatusBadge(selectedOrder)}
                   </div>
                   <div className="text-[10.5px] text-slate-600 mt-1">
                     No. SP Pemesan: <span className="font-mono font-bold">{selectedOrder.customer_sp_number || "-"}</span>
@@ -677,6 +688,40 @@ export default function MarketplaceOrdersPage() {
                   </div>
                 </div>
               </div>
+
+              {selectedOrder.customer?.is_verified === false && (
+                <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span className="flex-1">Data pelanggan ini belum terverifikasi. Periksa izin dan SIPA sebelum memproses pesanan.</span>
+                  <Link href={`/master/customers?focus=${selectedOrder.customer_id}`} className="font-bold underline whitespace-nowrap">
+                    Buka data pelanggan
+                  </Link>
+                </div>
+              )}
+              {selectedOrder.reject_reason && (
+                <div className="p-2.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-800">
+                  <strong>Alasan ditolak:</strong> {selectedOrder.reject_reason}
+                </div>
+              )}
+
+              <div className="p-3 rounded-lg border border-slate-200 space-y-2 text-[11px]">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-bold text-slate-700 text-xs">Surat Pesanan</span>
+                  <span className="font-mono">{selectedOrder.customer_sp_number || "-"}</span>
+                  <span className="text-slate-500">
+                    {selectedOrder.customer_sp_type || "REGULER"}
+                    {selectedOrder.customer_sp_date ? ` • ${formatDate(selectedOrder.customer_sp_date)}` : ""}
+                  </span>
+                  <SpBadge source={selectedOrder.customer_sp_source} />
+                </div>
+                <SpFiles orderId={selectedOrder.id} />
+              </div>
+
+              {selectedOrder.sale?.invoice_no && (
+                <div className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800">
+                  Faktur <strong className="font-mono">{selectedOrder.sale.invoice_no}</strong> sudah ada di menu Penjualan. Picking, pengecekan dan pengiriman dilanjutkan dari sana.
+                </div>
+              )}
 
               {/* Items List */}
               <div className="space-y-1.5">
@@ -733,40 +778,28 @@ export default function MarketplaceOrdersPage() {
             {/* Footer Actions */}
             <div className="shrink-0 bg-slate-50 px-4 py-2 border-t border-slate-200 flex justify-between items-center">
               <span className="text-[10.5px] text-slate-400">
-                Aksi verifikasi di sini otomatis mengupdate status di aplikasi mobile pelanggan.
+                Perubahan status langsung terlihat di aplikasi pelanggan.
               </span>
               <div className="flex items-center gap-2">
-                {/* Approve Button */}
-                {(selectedOrder.status === "PENDING" || selectedOrder.status === "DRAFT") && (
-                  <button
-                    type="button"
-                    disabled={approveMutation.isPending}
-                    onClick={() => {
-                      approveMutation.mutate(selectedOrder.id);
-                      setDetailModalOpen(false);
-                    }}
-                    className="h-7 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{approveMutation.isPending ? "Memproses..." : "Setujui Pesanan"}</span>
-                  </button>
-                )}
-
-                {/* Ship Button */}
-                {(selectedOrder.status === "APPROVED" || selectedOrder.status === "DIPROSES") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDetailModalOpen(false);
-                      setCourierName(selectedOrder.delivery_courier || "Kurir Apotek");
-                      setTrackingNo(selectedOrder.delivery_tracking_no || `SJ/${selectedOrder.order_no}`);
-                      setShipModalOpen(true);
-                    }}
-                    className="h-7 px-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                  >
-                    <Truck className="w-3.5 h-3.5" />
-                    <span>Kirim Barang</span>
-                  </button>
+                {selectedOrder.status === "PENDING" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setRejectOpen(true)}
+                      className="h-7 px-3 bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-bold rounded text-xs cursor-pointer"
+                    >
+                      Tolak
+                    </button>
+                    <button
+                      type="button"
+                      disabled={approveMutation.isPending}
+                      onClick={() => processOrder(selectedOrder)}
+                      className="h-7 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{approveMutation.isPending ? "Memproses..." : "Proses → Kirim ke Picker"}</span>
+                    </button>
+                  </>
                 )}
 
                 {/* Receive Button */}
@@ -798,92 +831,33 @@ export default function MarketplaceOrdersPage() {
         </div>
       )}
 
-      {/* MODAL PENGIRIMAN (SURAT JALAN) */}
-      {shipModalOpen && selectedOrder && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-3 animate-fade-in">
+      {rejectOpen && selectedOrder && (
+        <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-3">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-4 space-y-3 border text-xs">
-            <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-bold text-slate-800 flex items-center gap-1.5 text-sm">
-                <Truck className="w-4 h-4 text-indigo-600" />
-                <span>Pengiriman Pesanan ({selectedOrder.orderNo})</span>
-              </h3>
-              <button onClick={() => setShipModalOpen(false)} className="cursor-pointer">✕</button>
+            <h3 className="font-bold text-slate-800 text-sm">Tolak pesanan {selectedOrder.order_no}</h3>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Alasan (dikirim ke aplikasi pelanggan)</label>
+              <textarea
+                autoFocus
+                maxLength={255}
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Contoh: SP belum ditandatangani Apoteker"
+                className="w-full p-2 border border-slate-300 rounded focus:outline-none focus:border-rose-400"
+              />
             </div>
-
-            <div className="space-y-2.5">
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">Nama Kurir / Ekspedisi :</label>
-                <input
-                  type="text"
-                  value={courierName}
-                  onChange={(e) => setCourierName(e.target.value)}
-                  placeholder="Kurir Internal Apotek / JNE / J&T..."
-                  className="w-full h-8 px-2.5 border border-slate-300 rounded text-xs focus:outline-none focus:border-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">No. Surat Jalan / Resi Pelacakan :</label>
-                <input
-                  type="text"
-                  value={trackingNo}
-                  onChange={(e) => setTrackingNo(e.target.value)}
-                  placeholder="SJ/2026/... atau Nomor Resi..."
-                  className="w-full h-8 px-2.5 border border-slate-300 rounded text-xs focus:outline-none focus:border-indigo-500 font-mono"
-                />
-              </div>
-
-              <p className="text-[10.5px] text-slate-500 bg-indigo-50 p-2 rounded border border-indigo-100">
-                Setelah disimpan, status di aplikasi mobile pelanggan otomatis berubah menjadi <strong>Dalam Pengiriman</strong> beserta info nomor resi/kurir.
-              </p>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                onClick={() => setShipModalOpen(false)}
-                className="h-7 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs cursor-pointer"
-              >
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRejectOpen(false)} className="h-7 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded cursor-pointer">
                 Batal
               </button>
               <button
                 type="button"
-                disabled={shipMutation.isPending}
-                onClick={() => shipMutation.mutate({ orderId: selectedOrder.id, courier: courierName, tracking: trackingNo })}
-                className="h-7 px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded text-xs flex items-center gap-1 shadow-2xs cursor-pointer"
+                disabled={!rejectReason.trim() || rejectMutation.isPending}
+                onClick={() => rejectMutation.mutate({ id: selectedOrder.id, reason: rejectReason })}
+                className="h-7 px-3 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded cursor-pointer"
               >
-                <Truck className="w-3.5 h-3.5" />
-                <span>{shipMutation.isPending ? "Menyimpan..." : "Simpan & Kirim"}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* LOG MODAL */}
-      {logModalOpen && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3 animate-fade-in">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-lg p-4 space-y-3 border text-xs">
-            <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-bold text-slate-800 flex items-center gap-1.5">
-                <ClipboardList className="w-4 h-4 text-emerald-600" />
-                <span>Log Sinkronisasi Marketplace &amp; Mobile</span>
-              </h3>
-              <button onClick={() => setLogModalOpen(false)} className="cursor-pointer">✕</button>
-            </div>
-            <div className="bg-slate-900 text-emerald-400 p-3 rounded font-mono text-[11px] h-48 overflow-y-auto space-y-1">
-              <div>[2026-11-23 16:30:00] INFO: Mobile Order API Gateway connected.</div>
-              <div>[2026-11-23 16:30:01] INFO: Listening to mobile checkout events...</div>
-              <div>[2026-11-23 16:30:02] STATUS: Bi-directional synchronization ACTIVE.</div>
-              <div>[2026-11-23 16:30:03] SUCCESS: Live auto-refresh polling interval set to 3000ms.</div>
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setLogModalOpen(false)}
-                className="h-6 px-3 bg-slate-700 text-white rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-              >
-                Tutup
+                {rejectMutation.isPending ? "Menyimpan..." : "Tolak Pesanan"}
               </button>
             </div>
           </div>

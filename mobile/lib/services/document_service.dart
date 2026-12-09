@@ -51,7 +51,9 @@ class DocumentService {
       fields: fields,
     );
 
-    return DocumentModel.fromJson(res['data']);
+    // Server mengembalikan daftar dokumen (bisa lebih dari satu file)
+    final data = res['data'];
+    return DocumentModel.fromJson(Map<String, dynamic>.from(data is List ? data.first : data));
   }
 
   static Future<void> deleteDocument(String documentId) async {

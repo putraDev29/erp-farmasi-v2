@@ -11,10 +11,12 @@ import (
 
 	"farmasi/backend/database"
 	"farmasi/backend/models"
+	"farmasi/backend/services"
 	"farmasi/backend/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type MasterHandler struct{}
@@ -165,6 +167,20 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	var products []models.Product
 	query.Preload("Images").Offset((page - 1) * pageSize).Limit(pageSize).Order(orderClause).Find(&products)
 
+	ids := make([]uuid.UUID, 0, len(products))
+	for _, p := range products {
+		ids = append(ids, p.ID)
+	}
+	heldRows, err := services.HeldByWarehouse(database.DB, ids)
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok yang ditahan", err.Error())
+		return
+	}
+	held := map[[2]uuid.UUID]float64{}
+	for _, r := range heldRows {
+		held[[2]uuid.UUID{r.WarehouseID, r.ProductID}] = r.Qty
+	}
+
 	// Calculate and assign TotalStock and AvgCost per product
 	for i := range products {
 		var totalQty float64
@@ -173,6 +189,7 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 		for _, sb := range products[i].StockBalances {
 			if warehouseID == "" || warehouseID == "all" || warehouseID == "Semua" || sb.WarehouseID.String() == warehouseID {
 				totalQty += sb.Qty
+				products[i].HeldStock += held[[2]uuid.UUID{sb.WarehouseID, sb.ProductID}]
 				if sb.AvgCost > 0 {
 					totalCost += sb.AvgCost
 					countBalance++
@@ -180,6 +197,7 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 			}
 		}
 		products[i].TotalStock = totalQty
+		products[i].AvailableStock = max(totalQty-products[i].HeldStock, 0)
 		products[i].Stock = totalQty
 		if countBalance > 0 {
 			products[i].AvgCost = totalCost / countBalance
@@ -246,6 +264,19 @@ func (h *MasterHandler) GetProductByID(c *gin.Context) {
 		totalQty += sb.Qty
 	}
 	product.TotalStock = totalQty
+	heldRows, err := services.HeldByWarehouse(database.DB, []uuid.UUID{product.ID})
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok yang ditahan", err.Error())
+		return
+	}
+	for _, r := range heldRows {
+		for _, sb := range product.StockBalances {
+			if sb.WarehouseID == r.WarehouseID {
+				product.HeldStock += r.Qty
+			}
+		}
+	}
+	product.AvailableStock = max(totalQty-product.HeldStock, 0)
 	product.Stock = totalQty
 
 	utils.SendSuccess(c, "Detail produk", product)
@@ -674,6 +705,9 @@ func (h *MasterHandler) GetCustomers(c *gin.Context) {
 	sortDir := c.DefaultQuery("sort_dir", "asc")
 
 	query := database.DB.Where("company_id = ?", companyID).Preload("CustomerGroup").Preload("Territory")
+	if isUserPelanggan(c) {
+		query = query.Where("user_id = ?", c.MustGet("user_id").(uuid.UUID))
+	}
 	if search != "" {
 		searchPattern := "%" + strings.ToLower(search) + "%"
 		query = query.Where("LOWER(code) LIKE ? OR LOWER(name) LIKE ? OR LOWER(city) LIKE ? OR LOWER(address) LIKE ? OR LOWER(phone) LIKE ?",
@@ -698,6 +732,21 @@ func (h *MasterHandler) GetCustomers(c *gin.Context) {
 
 	var customers []models.Customer
 	query.Order(orderClause).Find(&customers)
+
+	// Jumlah dokumen yang menunggu diperiksa per pelanggan
+	var pending []struct {
+		EntityID uuid.UUID
+		N        int64
+	}
+	database.DB.Model(&models.DocumentAttachment{}).Select("entity_id, COUNT(*) AS n").
+		Where("company_id = ? AND entity_type = 'customer' AND approval_status = 'PENDING'", companyID).Group("entity_id").Find(&pending)
+	counts := map[uuid.UUID]int64{}
+	for _, p := range pending {
+		counts[p.EntityID] = p.N
+	}
+	for i := range customers {
+		customers[i].PendingDocs = counts[customers[i].ID]
+	}
 	utils.SendSuccess(c, "Daftar pelanggan", customers)
 }
 
@@ -731,6 +780,9 @@ type CustomerInput struct {
 	APJPhone                 string     `json:"apj_phone"`
 	APJEmail                 string     `json:"apj_email"`
 	IsActive                 *bool      `json:"is_active"`
+	// Versi data yang sedang diedit; bila sudah diubah pihak lain (web / aplikasi) penyimpanan ditolak
+	UpdatedAt *time.Time `json:"updated_at"`
+	models.CustomerProfile
 }
 
 func parseCustomerDate(dateStr *string) *time.Time {
@@ -757,6 +809,9 @@ func parseCustomerDate(dateStr *string) *time.Time {
 
 func (h *MasterHandler) CreateCustomer(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
+	if denyPelanggan(c) {
+		return
+	}
 	var req CustomerInput
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data pelanggan tidak valid", err.Error())
@@ -805,6 +860,7 @@ func (h *MasterHandler) CreateCustomer(c *gin.Context) {
 	cust.APJSIPAExpiryDate = parseCustomerDate(req.APJSIPAExpiryDate)
 	cust.APJPhone = req.APJPhone
 	cust.APJEmail = req.APJEmail
+	cust.CustomerProfile = req.CustomerProfile
 	if req.IsActive != nil {
 		cust.IsActive = *req.IsActive
 	} else {
@@ -834,6 +890,9 @@ func (h *MasterHandler) GetCustomerByID(c *gin.Context) {
 		utils.SendError(c, http.StatusNotFound, "Pelanggan tidak ditemukan", err.Error())
 		return
 	}
+	if !ownsCustomer(c, cust.ID) {
+		return
+	}
 	utils.SendSuccess(c, "Detail pelanggan", cust)
 }
 
@@ -849,6 +908,18 @@ func (h *MasterHandler) UpdateCustomer(c *gin.Context) {
 	var req CustomerInput
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
+		return
+	}
+
+	if !ownsCustomer(c, cust.ID) {
+		return
+	}
+	if req.UpdatedAt != nil && req.UpdatedAt.Sub(cust.UpdatedAt).Abs() > time.Millisecond {
+		utils.SendError(c, http.StatusConflict, "Data pelanggan baru saja diubah dari web / aplikasi. Muat ulang data terbaru lalu ulangi perubahan Anda.", nil)
+		return
+	}
+	if isUserPelanggan(c) {
+		updateOwnCustomer(c, &cust, &req)
 		return
 	}
 
@@ -876,8 +947,18 @@ func (h *MasterHandler) UpdateCustomer(c *gin.Context) {
 	if req.PharmacyType != "" {
 		cust.PharmacyType = req.PharmacyType
 	}
-	if req.CustomerStatus != "" {
-		cust.CustomerStatus = req.CustomerStatus
+	// Terverifikasi / Ditolak hanya lewat tombol verifikasi; memilih "Menunggu Verifikasi" membatalkan verifikasi
+	statusChanged := false
+	if s := req.CustomerStatus; s != "" && s != cust.CustomerStatus && s != custVerified && s != custRejected {
+		if s == custWaiting {
+			if cust.IsVerified && !canVerifyCustomer(c) {
+				return
+			}
+			statusChanged = cust.IsVerified
+			setCustomerVerification(&cust, custWaiting, "")
+		} else {
+			cust.CustomerStatus = s
+		}
 	}
 	cust.NIB = req.NIB
 	cust.OperationalLicenseNumber = req.OperationalLicenseNumber
@@ -890,6 +971,7 @@ func (h *MasterHandler) UpdateCustomer(c *gin.Context) {
 	cust.APJSIPAExpiryDate = parseCustomerDate(req.APJSIPAExpiryDate)
 	cust.APJPhone = req.APJPhone
 	cust.APJEmail = req.APJEmail
+	cust.CustomerProfile = req.CustomerProfile
 	if req.IsActive != nil {
 		cust.IsActive = *req.IsActive
 	}
@@ -898,59 +980,84 @@ func (h *MasterHandler) UpdateCustomer(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui pelanggan", err.Error())
 		return
 	}
+	if statusChanged {
+		pushCustomerVerification(&cust)
+	} else {
+		pushCustomerApp(&cust, "customer_data", "", "") // aplikasi pelanggan memuat data terbaru
+	}
 	utils.SendSuccess(c, "Pelanggan berhasil diperbarui", cust)
 }
 
 func (h *MasterHandler) DeleteCustomer(c *gin.Context) {
+	if denyPelanggan(c) {
+		return
+	}
 	deleteMasterRecord[models.Customer](c, "Pelanggan", customerRefs)
 }
 
+// POST /customers/:id/verify {action: verify | unverify | reject, notes}
+// Tanpa action: membalik status seperti sebelumnya.
 func (h *MasterHandler) VerifyCustomer(c *gin.Context) {
-	id := c.Param("id")
+	if !canVerifyCustomer(c) {
+		return
+	}
 	companyID := c.MustGet("company_id").(uuid.UUID)
+	var req struct {
+		Action string `json:"action"`
+		Notes  string `json:"notes"`
+	}
+	_ = c.ShouldBindJSON(&req)
 	var cust models.Customer
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&cust).Error; err != nil {
+	if err := database.DB.Where("id = ? AND company_id = ?", c.Param("id"), companyID).First(&cust).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Pelanggan tidak ditemukan", err.Error())
 		return
 	}
-
-	cust.IsVerified = !cust.IsVerified
-	now := time.Now()
-	if cust.IsVerified {
-		cust.VerifiedAt = &now
-		cust.VerifiedNotes = "Diverifikasi & Disetujui oleh Apoteker Penanggung Jawab (APJ)"
-		cust.CustomerStatus = "Terverifikasi"
-
-		// Also approve any PENDING documents for this customer
-		userIDVal, hasUser := c.Get("user_id")
-		var approverID *uuid.UUID
-		if hasUser {
-			uid := userIDVal.(uuid.UUID)
-			approverID = &uid
-		}
-		database.DB.Model(&models.DocumentAttachment{}).
-			Where("company_id = ? AND entity_type = 'customer' AND entity_id = ? AND approval_status = 'PENDING'", cust.CompanyID, cust.ID).
-			Updates(map[string]interface{}{
-				"approval_status": "APPROVED",
-				"approval_notes":  "Disetujui bersamaan dengan verifikasi legalitas sarana pelanggan oleh APJ",
-				"approved_by":     approverID,
-				"approved_at":     &now,
-			})
-	} else {
-		cust.VerifiedAt = nil
-		cust.VerifiedNotes = ""
-		cust.CustomerStatus = "Menunggu Verifikasi"
+	if req.Action == "" {
+		req.Action = map[bool]string{true: "unverify", false: "verify"}[cust.IsVerified]
 	}
+	req.Notes = strings.TrimSpace(req.Notes)
 
-	if err := database.DB.Save(&cust).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal mengubah status verifikasi", err.Error())
+	var msg string
+	switch req.Action {
+	case "verify":
+		setCustomerVerification(&cust, custVerified, "Diverifikasi & Disetujui oleh Apoteker Penanggung Jawab (APJ)")
+		msg = "Pelanggan berhasil diverifikasi (Legalitas CDOB Aktif)"
+	case "unverify":
+		setCustomerVerification(&cust, custWaiting, req.Notes)
+		msg = "Verifikasi pelanggan berhasil dibatalkan"
+	case "reject":
+		if req.Notes == "" {
+			utils.SendError(c, http.StatusBadRequest, "Alasan penolakan wajib diisi", nil)
+			return
+		}
+		setCustomerVerification(&cust, custRejected, req.Notes)
+		msg = "Pelanggan ditolak, alasan dikirim ke aplikasi pelanggan"
+	default:
+		utils.SendError(c, http.StatusBadRequest, "Aksi verifikasi tidak dikenali", nil)
 		return
 	}
 
-	msg := "Pelanggan berhasil diverifikasi (Legalitas CDOB Aktif)"
-	if !cust.IsVerified {
-		msg = "Verifikasi pelanggan berhasil dibatalkan"
+	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if cust.IsVerified {
+			// Dokumen yang masih menunggu ikut disetujui
+			if err := tx.Model(&models.DocumentAttachment{}).
+				Where("company_id = ? AND entity_type = 'customer' AND entity_id = ? AND approval_status = 'PENDING'", companyID, cust.ID).
+				Updates(map[string]interface{}{
+					"approval_status": "APPROVED",
+					"approval_notes":  "Disetujui bersamaan dengan verifikasi legalitas sarana pelanggan oleh APJ",
+					"approved_by":     c.MustGet("user_id").(uuid.UUID),
+					"approved_at":     cust.VerifiedAt,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Save(&cust).Error
+	})
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengubah status verifikasi", err.Error())
+		return
 	}
+	pushCustomerVerification(&cust)
 	utils.SendSuccess(c, msg, cust)
 }
 

@@ -14,9 +14,11 @@ import {
   ArrowUpDown,
   ChevronLeft as BackIcon,
   ShieldCheck,
+  Barcode,
 } from "lucide-react";
 import { api, formatDate } from "@/lib/api";
 import { sortTableData } from "@/components/common/TableSortSelect";
+import ExpiryLabelPrintModal from "@/components/inventory/ExpiryLabelPrintModal";
 
 export default function ItemInListPage() {
   const router = useRouter();
@@ -36,6 +38,7 @@ export default function ItemInListPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   // Verifikasi Admin: isi No. Batch & ED, stok & jurnal dibukukan saat diverifikasi
   const [verifyEntry, setVerifyEntry] = useState<any | null>(null);
+  const [labelFor, setLabelFor] = useState<string | null>(null);
   const [verifyRows, setVerifyRows] = useState<{ id: string; name: string; qty: number; unit: string; batch_number: string; expired_date: string }[]>([]);
   const openVerify = async (id: string) => {
     try {
@@ -59,8 +62,9 @@ export default function ItemInListPage() {
     },
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ["item-entries"] });
+      const vid = verifyEntry?.id;
       setVerifyEntry(null);
-      alert(res?.data?.message || "Barang masuk terverifikasi");
+      if (confirm((res?.data?.message || "Barang masuk terverifikasi") + "\n\nCetak label barcode ED sekarang?") && vid) setLabelFor(vid);
     },
     onError: (err: any) => alert(err.response?.data?.message || err.message || "Gagal memverifikasi"),
   });
@@ -178,6 +182,17 @@ export default function ItemInListPage() {
       >
         <ShieldCheck className="w-3 h-3 stroke-[2.5]" />
         <span>Verifikasi</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => selectedId && setLabelFor(selectedId)}
+        disabled={!selectedId || selectedPending}
+        className="h-6 px-2.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
+        title="Cetak label barcode ED untuk ditempel di setiap kemasan (setelah diverifikasi Admin)"
+      >
+        <Barcode className="w-3 h-3 stroke-[2.5]" />
+        <span>Label ED</span>
       </button>
 
       <button
@@ -367,6 +382,8 @@ export default function ItemInListPage() {
 
       {/* 5. BOTTOM TOOLBAR */}
       <div className="shrink-0 pt-0.5">{renderToolbar()}</div>
+
+      {labelFor && <ExpiryLabelPrintModal source="ITEM_IN" id={labelFor} onClose={() => setLabelFor(null)} />}
 
       {/* VERIFY MODAL */}
       {verifyEntry && (

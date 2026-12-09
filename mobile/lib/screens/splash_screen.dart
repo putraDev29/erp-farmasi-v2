@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'sales/sales_main_screen.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
 import '../providers/auth_provider.dart';
 import 'auth/login_screen.dart';
+import 'driver/driver_main_screen.dart';
 import 'customer/customer_main_screen.dart';
 import 'warehouse/warehouse_main_screen.dart';
+import 'fulfillment/checker_main_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -29,9 +32,21 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!mounted) return;
 
     if (auth.isAuthenticated) {
-      if (auth.isGudang) {
+      if (auth.isSopir) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const DriverMainScreen()),
+        );
+      } else if (auth.isChecker) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const CheckerMainScreen()),
+        );
+      } else if (auth.isGudang) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const WarehouseMainScreen()),
+        );
+      } else if (auth.isSales) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const SalesMainScreen()),
         );
       } else {
         Navigator.of(context).pushReplacement(

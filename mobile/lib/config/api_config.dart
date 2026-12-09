@@ -24,6 +24,9 @@ class ApiConfig {
   static String get registerCustomer => '$_baseUrl/auth/register-customer';
   static String get me => '$_baseUrl/auth/me';
 
+  // Aplikasi pelanggan (marketplace)
+  static String get customerApp => '$_baseUrl/customer-app';
+
   // Products
   static String get products => '$_baseUrl/products';
   static String get categories => '$_baseUrl/categories';
@@ -38,6 +41,9 @@ class ApiConfig {
   // Warehouse (Pembelian & Penerimaan Barang)
   static String get purchases => '$_baseUrl/purchases';
   static String get purchaseOrders => '$_baseUrl/purchases/orders';
+
+  // Picking & Pengecekan (HP picker & checker)
+  static String get fulfillment => '$_baseUrl/fulfillment';
 
   // Documents Upload & Management (CDOB Compliance)
   static String get documents => '$_baseUrl/documents';

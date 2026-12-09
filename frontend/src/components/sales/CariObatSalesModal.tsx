@@ -62,6 +62,11 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
 
+  // Stok yang tampil mengikuti gudang di form
+  useEffect(() => {
+    if (isOpen && warehouseId) setSelectedWarehouse(warehouseId);
+  }, [isOpen, warehouseId]);
+
   // Queries for dropdown filters
   const { data: warehouses = [] } = useQuery({
     queryKey: ["warehouses"],
@@ -148,9 +153,9 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
   const rawItems: any[] = resultData?.items || [];
   const items: any[] =
     itemChoice === "Ada Stok"
-      ? rawItems.filter((it: any) => (it.total_stock || 0) > 0)
+      ? rawItems.filter((it: any) => (it.available_stock ?? it.total_stock ?? 0) > 0)
       : itemChoice === "Stok Habis"
-      ? rawItems.filter((it: any) => (it.total_stock || 0) <= 0)
+      ? rawItems.filter((it: any) => (it.available_stock ?? it.total_stock ?? 0) <= 0)
       : rawItems;
 
   const total = resultData?.total || 0;
@@ -558,6 +563,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                 <th className="py-0.5 px-2.5 border-r border-slate-200">SKU</th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200 min-w-[200px]">Nama Item</th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200 text-right">Stok Fisik</th>
+                <th className="py-0.5 px-2.5 border-r border-slate-200 text-right">Bisa Dijual</th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200">Satuan</th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200">Jenis</th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200">Merek</th>
@@ -569,13 +575,13 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={12} className="text-center py-12 text-slate-400">
+                  <td colSpan={13} className="text-center py-12 text-slate-400">
                     Memuat data master obat &amp; barang...
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="text-center py-16 text-slate-400">
+                  <td colSpan={13} className="text-center py-16 text-slate-400">
                     Tidak ada item yang ditemukan sesuai filter.
                   </td>
                 </tr>
@@ -650,6 +656,14 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                       {/* Stok Fisik */}
                       <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-mono font-semibold text-slate-800">
                         {(prod.total_stock || 0).toFixed(2)}
+                      </td>
+
+                      {/* Bisa Dijual = stok - ditahan nota di Picker/Checker */}
+                      <td
+                        className={`py-0.5 px-2.5 border-r border-slate-100 text-right font-mono font-bold ${(prod.held_stock || 0) > 0 ? "text-amber-700" : "text-emerald-700"}`}
+                        title={(prod.held_stock || 0) > 0 ? `Ditahan nota yang sedang disiapkan: ${prod.held_stock}` : undefined}
+                      >
+                        {(prod.available_stock ?? prod.total_stock ?? 0).toFixed(2)}
                       </td>
 
                       {/* Satuan */}
@@ -739,9 +753,12 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                 </span>
               </div>
               <div className="flex justify-between border-b pb-1.5">
-                <span className="text-slate-500">Stok Tersedia :</span>
+                <span className="text-slate-500">Bisa Dijual :</span>
                 <span className="font-mono font-bold text-slate-900">
-                  {(selectedProduct.total_stock || 0).toFixed(2)} {selectedProduct.base_unit?.name || "Pcs"}
+                  {(selectedProduct.available_stock ?? selectedProduct.total_stock ?? 0).toFixed(2)} {selectedProduct.base_unit?.name || "Pcs"}
+                  {(selectedProduct.held_stock || 0) > 0 && (
+                    <span className="font-sans font-normal text-amber-700"> (stok {selectedProduct.total_stock}, ditahan {selectedProduct.held_stock})</span>
+                  )}
                 </span>
               </div>
               <div className="flex justify-between border-b pb-1.5">

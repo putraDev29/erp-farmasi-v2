@@ -68,6 +68,12 @@ class AuthService {
     }
   }
 
+  /// Data akun terbaru; gagal jaringan tidak menghapus sesi login.
+  static Future<UserModel> fetchMe() async {
+    final res = await ApiClient.get(ApiConfig.me);
+    return UserModel.fromJson(res['data']);
+  }
+
   static Future<void> logout() async {
     await ApiClient.clearToken();
   }

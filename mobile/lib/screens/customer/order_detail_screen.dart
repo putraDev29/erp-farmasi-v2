@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../config/api_config.dart';
 import '../../config/app_theme.dart';
 import '../../models/sales_order_model.dart';
+import '../../services/notification_service.dart';
 import '../../services/order_service.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_text_field.dart';
@@ -19,12 +23,33 @@ class OrderDetailScreen extends StatefulWidget {
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late SalesOrderModel _order;
   bool _isLoading = false;
+  StreamSubscription? _sub;
 
   @override
   void initState() {
     super.initState();
     _order = widget.order;
     _refreshDetail();
+    _sub = NotificationService.events.listen((e) {
+      if (e.event.startsWith('customer_order')) _refreshDetail();
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _openSp(String path) async {
+    final url = Uri.parse(ApiConfig.baseUrl.replaceAll(RegExp(r'/api/v1/?$'), '') + path);
+    var ok = false;
+    try {
+      ok = await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Berkas SP tidak bisa dibuka di HP ini'), backgroundColor: AppTheme.error));
+    }
   }
 
   Future<void> _refreshDetail() async {
@@ -44,7 +69,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   String _formatDate(String? dateStr) {
     if (dateStr == null || dateStr.isEmpty) return '-';
     try {
-      final d = DateTime.parse(dateStr);
+      final d = DateTime.parse(dateStr).toLocal();
       return DateFormat('dd/MM/yyyy HH:mm').format(d);
     } catch (_) {
       return dateStr;
@@ -54,7 +79,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   void _showConfirmReceiptDialog() {
     final nameController = TextEditingController();
     final notesController = TextEditingController();
-    DateTime receiveDate = DateTime.now();
 
     showDialog(
       context: context,
@@ -107,7 +131,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 try {
                   await OrderService.confirmReceivedOrder(
                     orderId: _order.id,
-                    receivedDate: DateFormat('yyyy-MM-dd HH:mm:ss').format(receiveDate),
                     receivedBy: nameController.text.trim(),
                     notes: notesController.text.trim(),
                   );
@@ -123,7 +146,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 } catch (e) {
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Gagal konfirmasi: $e'), backgroundColor: AppTheme.error),
+                      SnackBar(content: Text('Gagal konfirmasi: ${e.toString().replaceAll('Exception: ', '')}'), backgroundColor: AppTheme.error),
                     );
                   }
                 } finally {
@@ -163,11 +186,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          _order.orderNo,
-                          style: const TextStyle(fontFamily: 'monospace', fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.primaryDark),
+                        Expanded(
+                          child: Text(
+                            _order.orderNo,
+                            style: const TextStyle(fontFamily: 'monospace', fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.primaryDark),
+                          ),
                         ),
-                        StatusBadge(status: _order.status, label: _order.processStatus),
+                        StatusBadge(status: _order.badge, label: _order.rejectReason.isNotEmpty ? 'Ditolak' : _order.processStatus),
                       ],
                     ),
                     const Divider(height: 16),
@@ -175,7 +200,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text('Tanggal Pesan:', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-                        Text(_formatDate(_order.date), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                        Flexible(child: Text(_formatDate(_order.date), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
                       ],
                     ),
                     if (_order.customerSpNumber != null) ...[
@@ -184,8 +209,37 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           const Text('No. Surat Pesanan (SP):', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-                          Text(_order.customerSpNumber!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          const SizedBox(width: 8),
+                          Flexible(child: Text(_order.customerSpNumber!, textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold))),
                         ],
+                      ),
+                    ],
+                    if (_order.invoiceNo.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('No. Faktur:', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                          Flexible(child: Text(_order.invoiceNo, textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold))),
+                        ],
+                      ),
+                    ],
+                    if (_order.rejectReason.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('Alasan ditolak: ${_order.rejectReason}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.error)),
+                      ),
+                    ],
+                    for (final f in _order.spFiles) ...[
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.description_outlined, size: 16),
+                          label: Text('Lihat SP${_order.spSource == 'AUTO' ? ' otomatis' : ''}: ${f.name}', overflow: TextOverflow.ellipsis),
+                          onPressed: () => _openSp(f.path),
+                        ),
                       ),
                     ],
                   ],
@@ -216,26 +270,36 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           const Text('No. Surat Jalan:', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-                          Text(_order.deliveryOrderNo!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                          Flexible(child: Text(_order.deliveryOrderNo!, textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textPrimary))),
                         ],
                       ),
+                      if (_order.courier.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Pengirim:', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                            Flexible(child: Text(_order.courier, textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
+                          ],
+                        ),
+                      ],
                       if (_order.shippingDate != null) ...[
                         const SizedBox(height: 4),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             const Text('Tanggal Dikirim:', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-                            Text(_formatDate(_order.shippingDate), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                            Flexible(child: Text(_formatDate(_order.shippingDate), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
                           ],
                         ),
                       ],
-                      if (_order.receivedBy != null) ...[
+                      if (_order.receivedBy?.isNotEmpty == true) ...[
                         const SizedBox(height: 4),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             const Text('Penerima:', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-                            Text(_order.receivedBy!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.success)),
+                            Flexible(child: Text(_order.receivedBy!, textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.success))),
                           ],
                         ),
                       ],

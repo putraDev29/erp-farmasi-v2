@@ -71,7 +71,7 @@ export function printSalesOrderDocument(so: any, company: any): boolean {
   <table class="tot">
     <tr><td>Subtotal</td><td class="r">${rp(so?.subtotal)}</td></tr>
     ${Number(so?.discount) ? `<tr><td>Diskon</td><td class="r">-${rp(so.discount)}</td></tr>` : ""}
-    ${Number(so?.tax_amount) ? `<tr><td>PPN ${rp(so?.tax_percent)}%</td><td class="r">${rp(so.tax_amount)}</td></tr>` : ""}
+    ${Number(so?.tax_amount) ? `<tr><td>PPN ${rp(so?.tax_percent)}%${so?.tax_include ? " (termasuk)" : ""}</td><td class="r">${rp(so.tax_amount)}</td></tr>` : ""}
     ${Number(so?.shipping_fee) ? `<tr><td>Ongkos Kirim</td><td class="r">${rp(so.shipping_fee)}</td></tr>` : ""}
     <tr class="g"><td>TOTAL</td><td class="r">${rp(so?.total_amount)}</td></tr>
     ${Number(so?.paid_amount) ? `<tr><td>DP / Dibayar</td><td class="r">${rp(so.paid_amount)}</td></tr><tr><td>Sisa</td><td class="r">${rp(so.remaining_amount)}</td></tr>` : ""}

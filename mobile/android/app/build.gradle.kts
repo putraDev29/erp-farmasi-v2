@@ -4,14 +4,21 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Firebase (FCM) aktif bila file google-services.json dari Firebase Console sudah ditaruh di folder ini.
+// Tanpa file itu aplikasi tetap bisa di-build; notifikasi hanya lewat WebSocket saat aplikasi terbuka.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.farmasi.erp.erp_farmasi_mobile"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true // dibutuhkan flutter_local_notifications
     }
 
     defaultConfig {
@@ -46,4 +53,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

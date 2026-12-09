@@ -1,5 +1,8 @@
 "use client";
 
+import { isSalesOrderLocked, isCancelledDoc, SO_LOCKED_TEXT } from "@/lib/salesOrderLock";
+import OrderMergePicker, { useOrderMergeCandidates } from "@/components/sales/OrderMergePicker";
+
 import { useGoBack } from "@/lib/navigation";
 import ItemDiscountBreakdown from "@/components/common/ItemDiscountBreakdown";
 import { SelectedItemImage } from "@/components/common/SelectedItemImage";
@@ -38,6 +41,7 @@ import { CariObatSalesModal } from "./CariObatSalesModal";
 import { CariPelangganModal } from "./CariPelangganModal";
 import { DetailItemSalesModal } from "./DetailItemSalesModal";
 import { PilihBatchEDModal } from "./PilihBatchEDModal";
+import { useStockLimit } from "@/lib/sellableStock";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
@@ -57,7 +61,9 @@ export interface SalesOrderItemRow {
   line_total: number;
   purchase_price?: number;
   margin_profit?: number;
-  stock?: number;
+  stock?: number; // bisa dijual (stok - ditahan nota lain)
+  total_stock?: number;
+  held_stock?: number;
   rack?: string;
   drug_classification?: string;
   distribution_channel?: string;
@@ -81,6 +87,12 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   const goBack = useGoBack("/sales/orders");
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
+  const isSales = Boolean(
+    user?.roles?.some((r: any) => {
+      const roleName = (typeof r === "string" ? r : r?.name || "").toUpperCase();
+      return roleName.includes("SALES") && !roleName.includes("ADMIN");
+    })
+  );
 
   const isGudang = Boolean(
     user?.roles?.some((r: any) => {
@@ -177,6 +189,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
 
   const [selectedCustomer, setSelectedCustomer] = useState<any | null>(null);
   const [orderStatus, setOrderStatus] = useState("Select...");
+  const [mergeOrderIds, setMergeOrderIds] = useState<string[] | null>(null); // nota lain yang prosesnya digabung; null = belum diatur (semua tercentang)
   const [warehouseId, setWarehouseId] = useState("");
   const [salesRepId, setSalesRepId] = useState("");
   const [ppnType, setPpnType] = useState<"Non" | "Include" | "Exclude">("Non");
@@ -302,6 +315,13 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
     }
   }, [warehouses, warehouseId]);
 
+  // Akun Sales: nama sales otomatis dari akun login (Master > Daftar Sales > Akun Login)
+  useEffect(() => {
+    if (!isSales || isEdit) return;
+    const mine = salesReps.find((r: any) => r.user_id && r.user_id === user?.id);
+    if (mine) setSalesRepId(mine.id);
+  }, [isSales, isEdit, salesReps, user?.id]);
+
   // Default customer if none selected
   useEffect(() => {
     if (customers.length > 0 && !selectedCustomer) {
@@ -325,8 +345,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   // Status apakah Pesanan Penjualan sudah selesai -> Transaksi Terkunci
   const isCompleted = Boolean(
     existingSO && (
-      existingSO.status === "SELESAI" ||
-      existingSO.status === "COMPLETED" ||
+      isSalesOrderLocked(existingSO) ||
       existingSO.process_status === "Selesai" ||
       orderStatus === "SELESAI" ||
       orderStatus === "COMPLETED"
@@ -353,8 +372,9 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         setSelectedCustomer(existingSO.customer);
       }
       if (existingSO.status) {
-        setOrderStatus(existingSO.status);
+        setOrderStatus(isCancelledDoc(existingSO) ? "PENDING" : existingSO.status);
       }
+      setMergeOrderIds(isCancelledDoc(existingSO) ? null : (existingSO.merge_order_ids || "").split(",").filter(Boolean));
       if (existingSO.notes) {
         setNotes(existingSO.notes);
       }
@@ -372,7 +392,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
       if (existingSO.tax_percent !== undefined) {
         const tp = Number(existingSO.tax_percent) || 0;
         setTaxPercent(tp);
-        setPpnType(tp > 0 ? "Exclude" : "Non");
+        setPpnType(tp > 0 ? (existingSO.tax_include ? "Include" : "Exclude") : "Non");
         setTaxCheckbox(tp > 0);
       }
       if (existingSO.warehouse_id) {
@@ -417,7 +437,9 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             unit_price: unitPrice,
             discount_percent: Math.round(discPct * 100) / 100,
             line_total: lineTot,
-            stock: prod.total_stock || prod.stock || 0,
+            stock: Number(prod.available_stock ?? prod.total_stock ?? prod.stock ?? 0),
+            total_stock: Number(prod.total_stock ?? prod.stock ?? 0),
+            held_stock: Number(prod.held_stock ?? 0),
             rack: prod.rack || "-",
             drug_classification: prod.drug_classification || "Obat Bebas",
             distribution_channel: prod.distribution_channel || "ALL",
@@ -434,6 +456,9 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
     }
   }, [existingSO]);
 
+  // Stok yang bisa dijual di gudang pesanan ini (stok - ditahan nota lain)
+  const stockLimit = useStockLimit({ warehouseId, items, setItems, enabled: !isCompleted });
+
   // Open Detail Item modal
   const handleOpenEditRow = (targetIdx?: number) => {
     const idx = targetIdx !== undefined ? targetIdx : selectedRowIndex;
@@ -448,6 +473,8 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
 
   const handleSaveDetailItem = (updatedRow: any) => {
     if (selectedRowIndex === null) return;
+    const merged = { ...items[selectedRowIndex], ...updatedRow };
+    if (!stockLimit.checkRow(selectedRowIndex, merged)) return;
     const updated = [...items];
     updated[selectedRowIndex] = {
       ...updated[selectedRowIndex],
@@ -500,7 +527,10 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   }, [afterDiscount, calculatedTaxAmount, ppnType, taxCheckbox, extraFee, extraFeeCheckbox]);
 
   // Handle select product from CariObatSalesModal
-  const handleSelectItem = (prod: any) => {
+  const handleSelectItem = async (prod: any) => {
+    const stock = await stockLimit.checkAdd(prod);
+    if (!stock) return;
+    const items = stockLimit.itemsRef.current;
     const chosenBatch = prod._selectedBatch as
       | { batch_mode: "FEFO" | "MANUAL"; batch_number: string; expired_date: string }
       | undefined;
@@ -550,7 +580,9 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         line_total: price,
         purchase_price: purchasePrice,
         margin_profit: margin,
-        stock: Number(prod.total_stock || prod.stock || 0),
+        stock: stock.available,
+        total_stock: stock.stock,
+        held_stock: stock.held,
         rack: prod.rack || "-",
         drug_classification: prod.drug_classification || "Obat Bebas",
         distribution_channel: prod.distribution_channel || "ALL",
@@ -572,6 +604,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
     field: "qty" | "unit_price" | "discount_percent",
     value: number
   ) => {
+    if (field === "qty") value = stockLimit.limitQty(index, value);
     setItems((prev) =>
       prev.map((item, i) => {
         if (i !== index) return item;
@@ -657,6 +690,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
     }
     setOrderNo("Auto");
     setOrderStatus("Select...");
+    setMergeOrderIds(null);
     setItems([]);
     setSelectedRowIndex(null);
     setNotes("");
@@ -672,13 +706,13 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
 
   // Check minimum stock
   const handleCheckMinimumStock = () => {
-    const lowStockItems = items.filter((it) => (it.stock || 0) < it.qty);
+    const lowStockItems = items.filter(stockLimit.isOver);
     if (lowStockItems.length === 0) {
       alert("Semua stok item dalam tabel pesanan mencukupi.");
     } else {
       alert(
-        `Perhatian: Terdapat ${lowStockItems.length} item dengan jumlah pesanan melebihi sisa stok:\n` +
-        lowStockItems.map((it) => `- ${it.name} (Stok: ${it.stock}, Pesanan: ${it.qty})`).join("\n")
+        `Perhatian: Terdapat ${lowStockItems.length} item dengan jumlah pesanan melebihi stok yang bisa dijual:\n` +
+        lowStockItems.map((it) => `- ${it.name} (Bisa dijual: ${it.stock}, Pesanan: ${it.qty})`).join("\n")
       );
     }
   };
@@ -714,6 +748,20 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
     }
   };
 
+  const { data: mergeCandidates = [], isFetching: mergeLoading } = useOrderMergeCandidates(selectedCustomer?.id, orderId, !isCompleted);
+  const mergeSelected = mergeOrderIds ?? mergeCandidates.filter((c) => !c.linked_back).map((c) => c.id as string);
+  // Dari modal Bayar: bila ada nota lain yang belum dikirim, konfirmasi gabungan dulu
+  const saveFromPayment = (print: boolean) => {
+    if (!stockLimit.checkAll()) return;
+    setIsBayarModalOpen(false);
+    if (mergeLoading || mergeCandidates.length > 0) {
+      setIsSaveConfirmModalOpen(true);
+      return;
+    }
+    saveMutation.mutate();
+    if (print) alert("Mencetak Bukti Pembayaran / DP Pesanan...");
+  };
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!selectedCustomer?.id) {
@@ -743,6 +791,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         sales_rep_id: salesRepId || undefined,
         notes: notes,
         tax_percent: ppnType === "Non" ? 0 : taxPercent,
+        tax_include: ppnType === "Include",
         discount: calculatedNominalDiscount,
         discount_percent: Number(discountPercent) || 0,
         nota_discount_percent: Number(notaDiscountPercent) || 0,
@@ -756,6 +805,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         customer_sp_date: deliveryDate ? new Date(deliveryDate) : undefined,
         customer_sp_type: spType,
         pbf_origin_invoice_no: pbfOriginInvoiceNo,
+        merge_order_ids: mergeSelected,
         items: items.map((it) => {
           let resolvedUnitId = it.unit_id;
           if (!resolvedUnitId || resolvedUnitId.length < 20) {
@@ -792,10 +842,13 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["sales-order-detail", orderId] });
       setIsBayarModalOpen(false);
       setIsSaveConfirmModalOpen(false);
       alert(
-        isEdit
+        isEdit && isCancelledDoc(existingSO)
+          ? "Pesanan aktif kembali. Klik \"Proses → Kirim ke Picker\" di daftar untuk memprosesnya."
+          : isEdit
           ? "Pesanan Penjualan berhasil diperbarui!"
           : "Pesanan Penjualan baru berhasil disimpan!"
       );
@@ -875,12 +928,20 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
             <span className="font-bold">
-              🟢 STATUS: PESANAN PENJUALAN SELESAI (Transaksi Terkunci - Hanya Dapat Dilihat)
+              {["SELESAI", "COMPLETED"].includes(existingSO?.status)
+                ? "🟢 STATUS: PESANAN PENJUALAN SELESAI (Transaksi Terkunci - Hanya Dapat Dilihat)"
+                : "🔒 " + SO_LOCKED_TEXT}
             </span>
           </div>
           <span className="text-[11px] bg-emerald-200/70 text-emerald-900 px-2 py-0.5 rounded font-mono font-bold">
             READ-ONLY
           </span>
+        </div>
+      )}
+
+      {isEdit && !isCompleted && isCancelledDoc(existingSO) && (
+        <div className="shrink-0 px-3 py-1.5 rounded-lg border bg-amber-50 border-amber-300 text-amber-900 text-xs">
+          <b>Pesanan ini dibatalkan.</b> Isi item baru lalu Simpan: pesanan aktif kembali dan diproses dari awal. Saat dikirim ke Picker, invoice lamanya aktif lagi dengan nomor yang sama.
         </div>
       )}
 
@@ -947,7 +1008,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             </label>
             <select
               value={orderStatus}
-              disabled={isCompleted}
+              disabled={isCompleted || isSales}
               onChange={(e) => setOrderStatus(e.target.value)}
               className="w-full h-6 px-1.5 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white focus:outline-none focus:border-sky-500 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
             >
@@ -988,10 +1049,11 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             </label>
             <select
               value={salesRepId}
+              disabled={isSales}
               onChange={(e) => setSalesRepId(e.target.value)}
               className="w-full h-6 px-1.5 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white focus:outline-none focus:border-sky-500 cursor-pointer font-medium"
             >
-              <option value="">-- Tanpa Sales --</option>
+              <option value="">{isSales ? user?.full_name || user?.username : "-- Tanpa Sales --"}</option>
               {salesReps.map((sr: any) => (
                 <option key={sr.id} value={sr.id}>
                   {sr.code ? `[${sr.code}] ` : ""}{sr.name}
@@ -1198,7 +1260,11 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                           onChange={(e) =>
                             handleUpdateItem(idx, "qty", Math.max(1, parseFloat(e.target.value) || 1))
                           }
-                          className="w-14 h-5 px-1 border border-slate-300 rounded text-right text-[11px] bg-white focus:outline-none focus:border-sky-500"
+                          className={`w-14 h-5 px-1 border rounded text-right text-[11px] focus:outline-none ${
+                            stockLimit.isOver(row, idx)
+                              ? "border-rose-500 bg-rose-50 text-rose-700 font-bold"
+                              : "border-slate-300 bg-white focus:border-sky-500"
+                          }`}
                         />
                       </td>
                       {/* Jml Terkirim / Terima */}
@@ -1298,8 +1364,11 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-1 py-1 border-y border-slate-100">
                   <div>
-                    <span className="text-[10px] text-slate-400 block">Stok Gudang:</span>
+                    <span className="text-[10px] text-slate-400 block">Bisa Dijual:</span>
                     <span className="font-bold text-emerald-600">{selectedItem.stock || 0}</span> {selectedItem.unit_name}
+                    {(selectedItem.held_stock || 0) > 0 && (
+                      <span className="text-[10px] text-amber-700 block">Stok {selectedItem.total_stock} · ditahan {selectedItem.held_stock}</span>
+                    )}
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 block">Lokasi Rak:</span>
@@ -1477,7 +1546,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
               onChange={(e) => {
                 const val = parseFloat(e.target.value) || 0;
                 setTaxPercent(val);
-                setPpnType(val > 0 ? "Exclude" : "Non");
+                setPpnType(val > 0 ? (ppnType === "Include" ? "Include" : "Exclude") : "Non");
                 setTaxCheckbox(val > 0);
               }}
               className="w-full h-6 px-1 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white focus:outline-none focus:border-sky-500 cursor-pointer"
@@ -1650,7 +1719,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             disabled={saveMutation.isPending || isGudang || isCompleted}
             onClick={() => {
               if (isCompleted) {
-                alert("Pesanan Penjualan sudah selesai. Transaksi yang sudah selesai tidak dapat diedit.");
+                alert(SO_LOCKED_TEXT);
                 return;
               }
               if (isGudang) {
@@ -1665,13 +1734,13 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                 alert("Tabel item pesanan masih kosong. Silakan klik [+ Item].");
                 return;
               }
-              if (!validateMarginAndHpp()) return;
+              if (!stockLimit.checkAll() || !validateMarginAndHpp()) return;
               setIsSaveConfirmModalOpen(true);
             }}
             className="h-6 px-3 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             title={
               isCompleted
-                ? "Pesanan Penjualan sudah selesai. Transaksi yang sudah selesai tidak dapat diedit."
+                ? SO_LOCKED_TEXT
                 : isGudang
                   ? "Petugas Gudang tidak berwenang mencatat/mengubah SO"
                   : "Simpan Pesanan Penjualan"
@@ -1687,13 +1756,13 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             disabled={isCompleted || isGudang}
             onClick={() => {
               if (isCompleted) {
-                alert("Pesanan Penjualan sudah selesai. Transaksi yang sudah selesai tidak dapat dihapus.");
+                alert(SO_LOCKED_TEXT);
                 return;
               }
               handleResetForm();
             }}
             className="h-6 px-3 bg-white hover:bg-rose-50 border border-slate-300 text-rose-600 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            title={isCompleted ? "Pesanan Penjualan sudah selesai (Tidak dapat dihapus)" : "Hapus / Reset Form"}
+            title={isCompleted ? SO_LOCKED_TEXT : "Hapus / Reset Form"}
           >
             <Trash2 className="w-3 h-3" />
             <span>Hapus</span>
@@ -1713,7 +1782,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
           {/* 💳 Bayar / DP (Membuka Modal Pembayaran) */}
           <button
             type="button"
-            disabled={isPaymentSubmitted}
+            disabled={isPaymentSubmitted || isSales}
             onClick={() => {
               if (isPaymentSubmitted) {
                 alert("Pembayaran/DP pesanan telah disubmit. Pelunasan piutang diproses melalui menu Bayar Piutang.");
@@ -1729,12 +1798,14 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
               }
               setIsBayarModalOpen(true);
             }}
-            className={`h-6 px-3 font-bold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition ${isPaymentSubmitted
+            className={`h-6 px-3 font-bold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition ${isPaymentSubmitted || isSales
               ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60"
               : "bg-white hover:bg-emerald-50 border border-emerald-500 text-emerald-700 cursor-pointer"
               }`}
             title={
-              isPaymentSubmitted
+              isSales
+                ? "DP / pembayaran dicatat oleh Admin"
+                : isPaymentSubmitted
                 ? "Pembayaran/DP pesanan telah disubmit. Pelunasan piutang diproses melalui menu Bayar Piutang."
                 : "Bayar DP / Pembayaran Pesanan"
             }
@@ -1775,6 +1846,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         isOpen={isCustomerModalOpen}
         onClose={() => setIsCustomerModalOpen(false)}
         onSelect={(cust) => {
+          if (cust?.id !== selectedCustomer?.id) setMergeOrderIds(null);
           setSelectedCustomer(cust);
           setIsCustomerModalOpen(false);
         }}
@@ -1934,8 +2006,11 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                   <span className="font-semibold text-slate-800">{selectedItem.brand_name || "-"}</span>
                 </div>
                 <div className="bg-slate-50 p-2 rounded border border-slate-200">
-                  <span className="text-slate-400 block text-[10px]">Stok Tersedia:</span>
+                  <span className="text-slate-400 block text-[10px]">Bisa Dijual:</span>
                   <span className="font-bold text-emerald-700">{selectedItem.stock || 0}</span> {selectedItem.unit_name}
+                  {(selectedItem.held_stock || 0) > 0 && (
+                    <span className="text-[10px] text-amber-700 block">Stok {selectedItem.total_stock} · ditahan {selectedItem.held_stock}</span>
+                  )}
                 </div>
                 <div className="bg-slate-50 p-2 rounded border border-slate-200">
                   <span className="text-slate-400 block text-[10px]">Lokasi Rak:</span>
@@ -2179,10 +2254,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex justify-end items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setIsBayarModalOpen(false);
-                  saveMutation.mutate();
-                }}
+                onClick={() => saveFromPayment(false)}
                 disabled={saveMutation.isPending}
                 className="h-7 px-3.5 bg-white hover:bg-emerald-50 border border-slate-300 text-slate-700 font-semibold rounded text-xs inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50"
               >
@@ -2192,11 +2264,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setIsBayarModalOpen(false);
-                  saveMutation.mutate();
-                  alert("Mencetak Bukti Pembayaran / DP Pesanan...");
-                }}
+                onClick={() => saveFromPayment(true)}
                 disabled={saveMutation.isPending}
                 className="h-7 px-3.5 bg-white hover:bg-sky-50 border border-slate-300 text-slate-700 font-semibold rounded text-xs inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50"
               >
@@ -2274,6 +2342,8 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                 </div>
               </div>
 
+              <OrderMergePicker candidates={mergeCandidates} value={mergeSelected} onChange={setMergeOrderIds} />
+
               <div className="p-2 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-800 flex items-center gap-1.5">
                 <span>💡</span>
                 <span>
@@ -2293,7 +2363,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
               </button>
               <button
                 type="button"
-                disabled={saveMutation.isPending || isGudang}
+                disabled={saveMutation.isPending || isGudang || mergeLoading}
                 onClick={() => {
                   if (isGudang) {
                     alert("Akses ditolak: Petugas Gudang tidak berwenang mencatat atau mengubah Pesanan Penjualan.");

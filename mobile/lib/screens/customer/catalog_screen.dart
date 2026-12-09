@@ -54,14 +54,15 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
+                      Expanded(child: Text(
                         product.code,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 11,
                           color: AppTheme.textSecondary,
                         ),
-                      ),
+                      )),
                       IconButton(
                         icon: const Icon(Icons.close, size: 18),
                         onPressed: () => Navigator.pop(ctx),
@@ -106,7 +107,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         'Jumlah Pesan:',
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                       ),
-                      Row(
+                      Flexible(child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
                             icon: const Icon(Icons.remove_circle_outline),
@@ -115,7 +117,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                 ? () => setSheetState(() => qty -= 1)
                                 : null,
                           ),
-                          Container(
+                          Flexible(child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                             decoration: BoxDecoration(
                               color: const Color(0xFFF1F5F9),
@@ -128,7 +130,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                          ),
+                          )),
                           IconButton(
                             icon: const Icon(Icons.add_circle_outline),
                             color: AppTheme.primaryDark,
@@ -137,7 +139,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                 : null,
                           ),
                         ],
-                      ),
+                      )),
                     ],
                   ),
                   const SizedBox(height: 20),
@@ -303,9 +305,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             onRefresh: () => catalog.loadCatalog(),
                             child: GridView.builder(
                               padding: const EdgeInsets.all(12),
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: 2,
-                                childAspectRatio: 0.76,
+                                // Tinggi mengikuti isi kartu dan ukuran huruf HP, bukan lebar layar
+                                mainAxisExtent: 78 + MediaQuery.textScalerOf(context).scale(102) + (catalog.products.any((p) => p.fullImageUrl != null) ? 82 : 0),
                                 crossAxisSpacing: 10,
                                 mainAxisSpacing: 10,
                               ),

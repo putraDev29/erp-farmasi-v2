@@ -20,7 +20,7 @@ class StatusBadge extends StatelessWidget {
     String display = label ?? status;
 
     final s = status.toUpperCase();
-    if (s == 'APPROVED' || s == 'SELESAI' || s == 'COMPLETED' || s == 'PAID' || s == 'LUNAS' || s == 'DISETUJUI') {
+    if (s == 'APPROVED' || s == 'SELESAI' || s == 'COMPLETED' || s == 'PAID' || s == 'LUNAS' || s == 'DISETUJUI' || s == 'TERVERIFIKASI') {
       bg = const Color(0xFFDCFCE7); // Emerald 100
       text = const Color(0xFF15803D); // Emerald 700
       border = const Color(0xFF86EFAC);

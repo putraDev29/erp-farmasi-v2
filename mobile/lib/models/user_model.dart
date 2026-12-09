@@ -26,6 +26,14 @@ class UserModel {
   bool get isGudang => roles.any((r) =>
       r.toUpperCase().contains('GUDANG') || username.toLowerCase() == 'gudang');
 
+  bool get isChecker => roles.any((r) => r.toUpperCase().contains('CHECKER'));
+
+  /// Akun yang semua role-nya sopir (aturan yang sama dengan server).
+  bool get isSopir => roles.isNotEmpty && roles.every((r) => RegExp('SOPIR|SUPIR|DRIVER').hasMatch(r.toUpperCase()));
+
+  /// Sales lapangan (aplikasi pesanan / SO).
+  bool get isSales => roles.any((r) => r.toUpperCase() == 'SALES');
+
   bool get isPelanggan => roles.any((r) =>
       r.toUpperCase().contains('PELANGGAN') ||
       r.toUpperCase().contains('CUSTOMER'));

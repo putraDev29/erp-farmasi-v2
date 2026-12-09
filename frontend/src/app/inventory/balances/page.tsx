@@ -118,16 +118,17 @@ export default function StockBalancesPage() {
                 <th className="py-3 px-4">Kategori</th>
                 <th className="py-3 px-4">Satuan</th>
                 <th className="py-3 px-4 text-center">Fisik</th>
-                <th className="py-3 px-4 text-center">Tersedia</th>
+                <th className="py-3 px-4 text-center" title="Nota yang sudah dikirim ke Picker tetapi belum lulus cek">Ditahan</th>
+                <th className="py-3 px-4 text-center">Bisa Dijual</th>
                 <th className="py-3 px-4">Harga Pokok Rata-rata</th>
                 <th className="py-3 px-4 text-right">Total Nilai (IDR)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {isLoading ? (
-                <tr><td colSpan={9} className="py-8 text-center text-slate-400">Memuat saldo persediaan...</td></tr>
+                <tr><td colSpan={10} className="py-8 text-center text-slate-400">Memuat saldo persediaan...</td></tr>
               ) : sortedBalances?.length === 0 ? (
-                <tr><td colSpan={9} className="py-8 text-center text-slate-400">Tidak ada saldo stok yang cocok.</td></tr>
+                <tr><td colSpan={10} className="py-8 text-center text-slate-400">Tidak ada saldo stok yang cocok.</td></tr>
               ) : (
                 sortedBalances?.map((b: any) => {
                   const isLow = b.product && b.available_qty <= b.product.min_stock;
@@ -147,6 +148,7 @@ export default function StockBalancesPage() {
                       <td className="py-3 px-4 text-slate-600">{b.product?.category?.name || "-"}</td>
                       <td className="py-3 px-4 font-semibold text-slate-700">{b.product?.base_unit?.name || "-"}</td>
                       <td className="py-3 px-4 text-center font-bold text-slate-900">{b.qty}</td>
+                      <td className={`py-3 px-4 text-center font-semibold ${b.reserved_qty > 0 ? "text-amber-700" : "text-slate-400"}`}>{b.reserved_qty || "-"}</td>
                       <td className="py-3 px-4 text-center">
                         <span className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
                           isLow ? "bg-red-50 text-red-700 border border-red-200" : "bg-emerald-50 text-emerald-700"

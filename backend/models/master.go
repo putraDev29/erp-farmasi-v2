@@ -125,6 +125,8 @@ type Product struct {
 	StockBalances           []StockBalance   `gorm:"foreignKey:ProductID" json:"stock_balances,omitempty"`
 	Stock                   float64          `gorm:"-" json:"stock"`
 	TotalStock              float64          `gorm:"-" json:"total_stock"`
+	HeldStock               float64          `gorm:"-" json:"held_stock"`      // ditahan nota di Picker/Checker
+	AvailableStock          float64          `gorm:"-" json:"available_stock"` // bisa dijual = stok - ditahan
 	AvgCost                 float64          `gorm:"-" json:"avg_cost"`
 }
 
@@ -249,14 +251,36 @@ type Customer struct {
 	APJPhone                 string     `gorm:"size:30" json:"apj_phone"`
 	APJEmail                 string     `gorm:"size:100" json:"apj_email"`
 
+	CustomerProfile
+
 	// Verification Status (CDOB BPOM Compliance)
 	IsVerified    bool       `gorm:"default:false" json:"is_verified"`
 	VerifiedAt    *time.Time `json:"verified_at"`
 	VerifiedNotes string     `gorm:"size:255" json:"verified_notes"`
+	PendingDocs   int64      `gorm:"-" json:"pending_docs"` // dokumen menunggu diperiksa (hanya di daftar)
 
 	CustomerGroup *CustomerGroup `gorm:"foreignKey:CustomerGroupID" json:"customer_group,omitempty"`
 	Territory     *Territory     `gorm:"foreignKey:TerritoryID" json:"territory,omitempty"`
 	User          *User          `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+// CustomerProfile: data kontak, rekening & pajak pelanggan (diisi dari web maupun aplikasi pelanggan).
+type CustomerProfile struct {
+	Country       string `gorm:"size:100" json:"country"`
+	ZipCode       string `gorm:"size:20" json:"zip_code"`
+	Fax           string `gorm:"size:50" json:"fax"`
+	AccountNumber string `gorm:"size:50" json:"account_number"`
+	AccountName   string `gorm:"size:150" json:"account_name"`
+	BankName      string `gorm:"size:100" json:"bank_name"`
+	NIK           string `gorm:"column:nik;size:30" json:"nik"`
+	NITKU         string `gorm:"column:nitku;size:30" json:"nitku"`
+	PassportNo    string `gorm:"size:50" json:"passport_no"`
+	OtherDocID    string `gorm:"column:other_doc_id;size:100" json:"other_doc_id"`
+	TaxName       string `gorm:"size:150" json:"tax_name"`
+	TaxEmail      string `gorm:"size:100" json:"tax_email"`
+	TaxAddress    string `gorm:"type:text" json:"tax_address"`
+	TaxCountry    string `gorm:"size:10" json:"tax_country"`
+	TaxDocType    string `gorm:"size:30" json:"tax_doc_type"`
 }
 
 type Supplier struct {
@@ -372,6 +396,8 @@ type SalesRepresentative struct {
 	Notes          string    `gorm:"type:text" json:"notes"`
 	CommissionRate float64   `gorm:"type:numeric(5,2);default:0" json:"commission_rate"`
 	IsActive       bool      `gorm:"default:true" json:"is_active"`
+	// Akun login aplikasi HP Sales yang mewakili sales ini (opsional)
+	UserID *uuid.UUID `gorm:"type:uuid;index" json:"user_id"`
 }
 
 type PeriodicDiscount struct {

@@ -65,10 +65,10 @@ class CartScreen extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
+                Expanded(child: Text(
                   '${cart.itemCount} Item dalam Keranjang',
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                ),
+                )),
                 TextButton(
                   onPressed: () => cart.clear(),
                   child: const Text('Hapus Semua', style: TextStyle(fontSize: 11, color: AppTheme.error)),
@@ -135,7 +135,7 @@ class CartScreen extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Column(
+                            Expanded(child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
@@ -151,9 +151,10 @@ class CartScreen extends StatelessWidget {
                                   ),
                                 ),
                               ],
-                            ),
+                            )),
                             // Qty Stepper
                             Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
                                   icon: const Icon(Icons.remove_circle_outline, size: 20),
@@ -173,7 +174,7 @@ class CartScreen extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
-                                    '${item.quantity.toInt()} ${p.unitName}',
+                                    '${item.quantity.toInt()}',
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                                   ),
                                 ),

@@ -32,6 +32,8 @@ type StockMutationParams struct {
 	// dinilai dengan HPP rata-rata bergerak saat itu sehingga kartu stok, item faktur dan
 	// jurnal persediaan memakai angka yang sama.
 	ReverseAtCost bool
+	// RespectHold: barang keluar tidak boleh memakai stok yang ditahan nota di Picker/Checker (lihat stock_hold.go).
+	RespectHold bool
 }
 
 type DeductedBatchResult struct {
@@ -111,6 +113,16 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 				balance.ExpiredDate = params.ExpiredDate
 			}
 		} else if params.MovementType == "OUT" {
+			if params.RespectHold {
+				held, err := HeldQty(tx, params.WarehouseID, params.ProductID, uuid.Nil)
+				if err != nil {
+					return nil, nil, err
+				}
+				if free := balance.AvailableQty - held; held > 0 && free+0.0001 < params.Qty {
+					return nil, nil, fmt.Errorf("stok tidak mencukupi (Stok: %.2f, ditahan nota yang sedang disiapkan: %.2f, bisa dipakai: %.2f, diminta: %.2f)",
+						balance.AvailableQty, held, max(free, 0), params.Qty)
+				}
+			}
 			if balance.AvailableQty < params.Qty {
 				return nil, nil, fmt.Errorf("stok tidak mencukupi (Tersedia: %.2f, Diminta: %.2f)", balance.AvailableQty, params.Qty)
 			}
@@ -207,10 +219,12 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 		qBatch := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("warehouse_id = ? AND product_id = ? AND current_qty > 0", params.WarehouseID, params.ProductID)
 		if params.BatchNumber != "" {
-			qBatch = qBatch.Order(clause.Expr{
-				SQL:  "CASE WHEN batch_number = ? THEN 0 ELSE 1 END, expired_date ASC, created_at ASC",
-				Vars: []interface{}{params.BatchNumber},
-			})
+			// Order(clause.Expr) diabaikan GORM (tanpa ORDER BY sama sekali) → pakai klausa OrderBy
+			qBatch = qBatch.Clauses(clause.OrderBy{Expression: clause.Expr{
+				SQL:                "CASE WHEN batch_number = ? THEN 0 ELSE 1 END, expired_date ASC, created_at ASC",
+				Vars:               []interface{}{params.BatchNumber},
+				WithoutParentheses: true,
+			}})
 		} else {
 			qBatch = qBatch.Order("expired_date ASC, created_at ASC")
 		}
@@ -227,10 +241,11 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 					qFallback := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 						Where("warehouse_id = ? AND product_id = ? AND current_qty > 0", params.WarehouseID, relatedProd.ID)
 					if params.BatchNumber != "" {
-						qFallback = qFallback.Order(clause.Expr{
-							SQL:  "CASE WHEN batch_number = ? THEN 0 ELSE 1 END, expired_date ASC, created_at ASC",
-							Vars: []interface{}{params.BatchNumber},
-						})
+						qFallback = qFallback.Clauses(clause.OrderBy{Expression: clause.Expr{
+							SQL:                "CASE WHEN batch_number = ? THEN 0 ELSE 1 END, expired_date ASC, created_at ASC",
+							Vars:               []interface{}{params.BatchNumber},
+							WithoutParentheses: true,
+						}})
 					} else {
 						qFallback = qFallback.Order("expired_date ASC, created_at ASC")
 					}
@@ -244,15 +259,24 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 		}
 
 		remainingQtyToDeduct := params.Qty
+		current, picked := make([]float64, len(batches)), make([]float64, len(batches))
+		var pickedQty map[string]float64
+		if params.RespectHold {
+			var errPick error
+			if pickedQty, errPick = pickedByBatch(tx, params.WarehouseID, params.ProductID); errPick != nil {
+				return nil, nil, errPick
+			}
+		}
+		for i, b := range batches {
+			current[i], picked[i] = b.CurrentQty, pickedQty[b.BatchNumber]
+		}
+		take := planBatchTake(current, picked, params.Qty)
 
 		for i := range batches {
-			if remainingQtyToDeduct <= 0 {
-				break
-			}
 			b := &batches[i]
-			takeQty := b.CurrentQty
-			if takeQty > remainingQtyToDeduct {
-				takeQty = remainingQtyToDeduct
+			takeQty := take[i]
+			if takeQty <= 0 {
+				continue
 			}
 
 			b.CurrentQty -= takeQty

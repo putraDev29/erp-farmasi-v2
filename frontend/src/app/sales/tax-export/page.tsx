@@ -146,7 +146,7 @@ export default function SalesTaxExportPage() {
     <alamatPenjual>Jl. Purnama No. 33</alamatPenjual>
     <npwpLawanTransaksi>${s.customer?.npwp || "0000000000000000"}</npwpLawanTransaksi>
     <namaLawanTransaksi>${s.customer?.name || "PELANGGAN UMUM"}</namaLawanTransaksi>
-    <jumlahDpp>${s.subtotal || s.total_amount}</jumlahDpp>
+    <jumlahDpp>${s.tax_include ? Number(s.subtotal) - Number(s.discount || 0) - Number(s.tax_amount || 0) : s.subtotal || s.total_amount}</jumlahDpp>
     <jumlahPpn>${s.tax_amount || 0}</jumlahPpn>
   </fakturPajak>`
     )

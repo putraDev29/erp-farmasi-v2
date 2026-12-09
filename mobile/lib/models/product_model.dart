@@ -17,6 +17,7 @@ class ProductModel {
   final String? description;
   final bool isPrescriptionRequired;
   final String? imageUrl;
+  final String spType; // REGULER, atau golongan yang wajib SP tersendiri
 
   ProductModel({
     required this.id,
@@ -35,6 +36,7 @@ class ProductModel {
     this.description,
     this.isPrescriptionRequired = false,
     this.imageUrl,
+    this.spType = 'REGULER',
   });
 
   bool get isAvailable => physicalStock > 0;
@@ -121,6 +123,7 @@ class ProductModel {
       description: json['description']?.toString(),
       isPrescriptionRequired: json['is_prescription_required'] == true,
       imageUrl: imgUrl,
+      spType: json['sp_type']?.toString() ?? 'REGULER',
     );
   }
 
