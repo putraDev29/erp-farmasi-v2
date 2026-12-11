@@ -141,7 +141,7 @@ class _FulfillmentHistoryViewState extends State<FulfillmentHistoryView> with Au
       case 'CEK':
         return ('Sedang Dicek', const Color(0xFF7C3AED));
       case 'MENUNGGU_CETAK':
-        return ('Menunggu Cetak', AppTheme.error);
+        return ('Menunggu Cetak / Scan Faktur', AppTheme.error);
       case 'PERLU_REVISI':
       case 'PICKING':
         return ('Revisi Picker', const Color(0xFFD97706));

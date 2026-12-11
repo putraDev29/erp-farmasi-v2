@@ -73,6 +73,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 		{
 			// Auth Profile
 			protected.GET("/auth/me", authHandler.Me)
+			protected.POST("/auth/change-password", authHandler.ChangePassword)
 			protected.GET("/auth/units", authHandler.GetUnits)
 			protected.POST("/auth/switch", authHandler.SwitchUnit)
 
@@ -317,6 +318,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Price History
 			protected.GET("/purchases/price-history", purchaseHandler.GetPriceHistory)
+			protected.GET("/purchases/cheapest-price", purchaseHandler.GetCheapestPrice)
 
 			// Supplier Payments & BG/Cek
 			protected.GET("/purchases/payments", purchaseHandler.GetSupplierPayments)
@@ -380,6 +382,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/fulfillment/my-deliveries", salesHandler.GetMyDeliveries)
 			protected.POST("/fulfillment/ship", salesHandler.ShipFulfillment)
 			protected.POST("/fulfillment/ship/proof", salesHandler.UploadDeliveryProof)
+			protected.POST("/fulfillment/ship/pickup", salesHandler.PickupDelivery)
 			protected.POST("/fulfillment/ship/cancel", salesHandler.CancelDelivery)
 			protected.GET("/fulfillment/:id", salesHandler.GetFulfillmentDetail)
 			protected.GET("/fulfillment/:id/logs", salesHandler.GetFulfillmentLogs)
@@ -444,6 +447,28 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.PUT("/sales/bg-checks/:id", salesHandler.UpdateCustomerBGCheckStatus)
 
 			// Sales Commissions
+			// Insentif sales multi level
+			protected.GET("/sales-incentive/scheme", salesHandler.GetIncentiveScheme)
+			protected.PUT("/sales-incentive/scheme", salesHandler.UpdateIncentiveScheme)
+			protected.GET("/sales-incentive/customers", salesHandler.IncentiveCustomers)
+			protected.POST("/sales-incentive/customers/assign", salesHandler.AssignIncentiveCustomers)
+			protected.GET("/sales-incentive/structure", salesHandler.IncentiveStructure)
+			protected.GET("/sales-incentive/achievement", salesHandler.IncentiveAchievement)
+			protected.GET("/sales-incentive/lines", salesHandler.IncentiveLines)
+			protected.GET("/sales-incentive/receivables", salesHandler.IncentiveReceivables)
+			protected.GET("/sales-incentive/periods", salesHandler.IncentivePeriods)
+			protected.POST("/sales-incentive/periods/calculate", salesHandler.CalculateIncentivePeriod)
+			protected.GET("/sales-incentive/periods/:id", salesHandler.IncentivePeriodDetail)
+			protected.GET("/sales-incentive/periods/:id/slip/:rep_id", salesHandler.IncentiveSlip)
+			protected.POST("/sales-incentive/periods/:id/approve", salesHandler.ApproveIncentivePeriod)
+			protected.POST("/sales-incentive/periods/:id/reopen", salesHandler.ReopenIncentivePeriod)
+			protected.POST("/sales-incentive/periods/:id/pay", salesHandler.PayIncentivePeriod)
+			protected.GET("/sales-incentive/me", salesHandler.MyIncentive)
+			protected.GET("/sales-incentive/me/customers", salesHandler.MyIncentiveCustomers)
+			protected.GET("/sales-incentive/me/receivables", salesHandler.MyIncentiveReceivables)
+			protected.GET("/sales-incentive/me/slips", salesHandler.MyIncentiveSlips)
+			protected.GET("/sales-incentive/me/slips/:id", salesHandler.MyIncentiveSlip)
+
 			protected.GET("/sales/commissions", salesHandler.GetSalesCommissions)
 			protected.POST("/sales/commissions", salesHandler.CreateSalesCommission)
 			protected.DELETE("/sales/commissions/:id", salesHandler.DeleteSalesCommission)

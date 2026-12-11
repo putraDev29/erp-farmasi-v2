@@ -1139,7 +1139,7 @@ func (h *SalesHandler) ffTransition(c *gin.Context, action string) {
 			}
 			upd = map[string]interface{}{"fulfillment_status": ffWaitPrint, "checked_at": now, "status": "POSTED", "fulfillment_note": "", "print_warn_notified_at": nil}
 			tx.Model(&models.SaleItem{}).Where("sale_id = ?", sale.ID).Updates(map[string]interface{}{"check_status": "", "check_note": ""})
-			resultMsg = "Pengecekan lulus. Sekarang CETAK FAKTUR — setelah tercetak, nota otomatis masuk Pengiriman."
+			resultMsg = "Pengecekan lulus. Sekarang CETAK FAKTUR, lalu scan barcode faktur untuk masuk Pengiriman."
 		}
 	}
 

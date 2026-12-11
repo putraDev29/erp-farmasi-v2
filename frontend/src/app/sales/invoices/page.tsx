@@ -57,6 +57,8 @@ function pickDuration(s: any): string {
   return m > 0 ? `${m} mnt ${sec % 60} dtk` : `${sec} dtk`;
 }
 
+import { deliveryTime, DELIVERY_TIME_HINT } from "@/components/sales/deliveryTime";
+
 export default function SalesInvoicesPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -517,6 +519,7 @@ export default function SalesInvoicesPage() {
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Faktur</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Picker</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title="Dari picker mengambil nota sampai selesai picking">Durasi Ambil</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title={DELIVERY_TIME_HINT}>Waktu Pengiriman</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Keterangan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">User Buat</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">User Ubah</th>
@@ -526,13 +529,13 @@ export default function SalesInvoicesPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={21} className="text-center py-12 text-slate-400">
+                <td colSpan={22} className="text-center py-12 text-slate-400">
                   Memuat data transaksi penjualan...
                 </td>
               </tr>
             ) : paginatedSales.length === 0 ? (
               <tr>
-                <td colSpan={21} className="text-center py-20 text-slate-400">
+                <td colSpan={22} className="text-center py-20 text-slate-400">
                   No data
                 </td>
               </tr>
@@ -768,6 +771,13 @@ export default function SalesInvoicesPage() {
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-right tabular-nums">
                       {pickDuration(s)}
+                    </td>
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 text-right tabular-nums whitespace-nowrap">
+                      {(() => {
+                        if (!s.delivery_order_no) return "-";
+                        const t = deliveryTime(s);
+                        return <span className={t.running ? "text-sky-700 font-semibold" : t.waiting ? "text-amber-600" : ""}>{t.running ? `${t.text} (berjalan)` : t.text}</span>;
+                      })()}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 max-w-[120px] truncate text-slate-600">
                       {s.notes || "-"}

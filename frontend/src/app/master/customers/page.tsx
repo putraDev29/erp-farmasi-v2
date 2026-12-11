@@ -179,6 +179,10 @@ function CustomersContent() {
         term_of_payment_days: Number(payload.term_of_payment_days) || 0,
         sia_expiry_date: payload.sia_expiry_date ? payload.sia_expiry_date : null,
         apj_sipa_expiry_date: payload.apj_sipa_expiry_date ? payload.apj_sipa_expiry_date : null,
+        // ID kosong dikirim null (string kosong ditolak server)
+        customer_group_id: payload.customer_group_id || null,
+        territory_id: payload.territory_id || null,
+        sales_rep_id: payload.sales_rep_id || null,
       };
 
       if (isEditing && cleanPayload.id) {
@@ -210,6 +214,16 @@ function CustomersContent() {
     onError: (err: any) => {
       alert("Gagal menghapus pelanggan: " + (err.response?.data?.message || err.message));
     },
+  });
+
+  // Wilayah & sales (penanggung jawab pelanggan untuk insentif)
+  const { data: territoryList = [] } = useQuery({
+    queryKey: ["territories-all"],
+    queryFn: async () => (await api.get("/territories")).data?.data || [],
+  });
+  const { data: salesRepList = [] } = useQuery({
+    queryKey: ["sales-reps-active"],
+    queryFn: async () => (await api.get("/sales-reps?active=1&sort_by=name&sort_dir=asc")).data?.data || [],
   });
 
   // Customer Groups query
@@ -765,6 +779,7 @@ function CustomersContent() {
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[170px]">Status Legalitas CDOB</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[240px]">Alamat</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Kota</th>
+                <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Wilayah / Sales</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Provinsi</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Telepon</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Kontak APJ</th>
@@ -779,13 +794,13 @@ function CustomersContent() {
             <tbody className="divide-y divide-slate-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={15} className="py-8 text-center text-slate-400">
+                  <td colSpan={16} className="py-8 text-center text-slate-400">
                     Memuat data pelanggan...
                   </td>
                 </tr>
               ) : paginatedData.length === 0 ? (
                 <tr>
-                  <td colSpan={15} className="py-8 text-center text-slate-400">
+                  <td colSpan={16} className="py-8 text-center text-slate-400">
                     Tidak ada data pelanggan ditemukan.
                   </td>
                 </tr>
@@ -874,6 +889,10 @@ function CustomersContent() {
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-100 text-slate-700 whitespace-nowrap">
                         {c.city || "-"}
+                      </td>
+                      <td className="py-1.5 px-3 border-r border-slate-100 text-slate-700 whitespace-nowrap text-[11px]">
+                        <div>{c.territory?.name || "-"}</div>
+                        {c.sales_rep?.name && <div className="text-sky-700 font-semibold">{c.sales_rep.name}</div>}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-100 text-slate-700 whitespace-nowrap">
                         {c.province || "-"}
@@ -1552,13 +1571,23 @@ function CustomersContent() {
                       </div>
                       <div>
                         <label className="block text-slate-600 font-medium mb-0.5">Wilayah</label>
-                        <input
-                          type="text"
+                        <select
                           value={formData.territory_id}
-                          onChange={(e) => setFormData({ ...formData, territory_id: e.target.value })}
-                          placeholder="Wilayah..."
-                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                        />
+                          onChange={(e) => {
+                            const territory_id = e.target.value;
+                            // Sales mengikuti wilayah: bila hanya ada satu sales di wilayah itu, langsung dipilih
+                            const inArea = salesRepList.filter((r: any) => r.territory_id === territory_id && (r.level || "SALES") === "SALES");
+                            const current = salesRepList.find((r: any) => r.id === formData.sales_rep_id);
+                            const keep = current && (!territory_id || current.territory_id === territory_id);
+                            setFormData({ ...formData, territory_id, sales_rep_id: keep ? formData.sales_rep_id : inArea.length === 1 ? inArea[0].id : "" });
+                          }}
+                          className="w-full h-7 px-2 rounded border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        >
+                          <option value="">-- Pilih wilayah --</option>
+                          {territoryList.map((t: any) => (
+                            <option key={t.id} value={t.id}>{t.name}</option>
+                          ))}
+                        </select>
                       </div>
                       <div>
                         <label className="block text-slate-600 font-medium mb-0.5">Sub Wilayah</label>
@@ -1572,13 +1601,21 @@ function CustomersContent() {
                       </div>
                       <div>
                         <label className="block text-slate-600 font-medium mb-0.5">Sales</label>
-                        <input
-                          type="text"
+                        <select
                           value={formData.sales_rep_id}
                           onChange={(e) => setFormData({ ...formData, sales_rep_id: e.target.value })}
-                          placeholder="Sales..."
-                          className="w-full h-7 px-2 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                        />
+                          className="w-full h-7 px-2 rounded border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        >
+                          <option value="">-- Belum ada sales --</option>
+                          {salesRepList
+                            .filter((r: any) => !formData.territory_id || !r.territory_id || r.territory_id === formData.territory_id || r.id === formData.sales_rep_id)
+                            .map((r: any) => (
+                              <option key={r.id} value={r.id}>
+                                {r.name}{r.level && r.level !== "SALES" ? ` (${r.level === "SPV" ? "SPV" : "Manager"})` : ""}{r.territory?.name ? ` • ${r.territory.name}` : ""}
+                              </option>
+                            ))}
+                        </select>
+                        <p className="text-[10px] text-slate-500 mt-0.5">Penanggung jawab pelanggan; insentif penjualan tanpa nama sales masuk ke sales ini.</p>
                       </div>
                       <div className="pt-2 border-t border-slate-200">
                         <label className="flex items-center gap-2 cursor-pointer">

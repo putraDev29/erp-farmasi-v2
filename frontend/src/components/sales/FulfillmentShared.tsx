@@ -14,7 +14,7 @@ export const FF_LABEL: Record<string, { text: string; tone: string }> = {
   PERLU_REVISI: { text: "Stok Kurang", tone: "bg-amber-100 text-amber-800" },
   MENUNGGU_CEK: { text: "Menunggu Checker", tone: "bg-indigo-100 text-indigo-800" },
   CEK: { text: "Sedang Dicek", tone: "bg-violet-100 text-violet-800" },
-  MENUNGGU_CETAK: { text: "Lulus Cek · Belum Cetak/Serah", tone: "bg-orange-100 text-orange-800" },
+  MENUNGGU_CETAK: { text: "Lulus Cek · Belum Cetak/Scan Faktur", tone: "bg-orange-100 text-orange-800" },
   SIAP_KIRIM: { text: "Siap Kirim", tone: "bg-emerald-100 text-emerald-800" },
   BATAL: { text: "Dibatalkan", tone: "bg-rose-100 text-rose-800" },
 };

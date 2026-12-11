@@ -2702,8 +2702,30 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 	}
 
 	revised := ffRevisedSales(companyID)
+	ids := make([]uuid.UUID, 0, len(sales))
 	for i := range sales {
 		sales[i].IsRevised = sales[i].FulfillmentStatus != "" && revised[sales[i].ID]
+		if sales[i].DeliveryOrderNo != "" {
+			ids = append(ids, sales[i].ID)
+		}
+	}
+	if len(ids) > 0 {
+		var times []struct {
+			ID              uuid.UUID
+			DeliveryStartAt *time.Time
+			DeliveryEndAt   *time.Time
+		}
+		database.DB.Raw("SELECT s.id, "+deliveryTimeSQL+` FROM sales s LEFT JOIN sales_deliveries sd ON sd.company_id = s.company_id
+			AND sd.delivery_no = s.delivery_order_no AND sd.deleted_at IS NULL WHERE s.id IN ?`, ids).Scan(&times)
+		byID := map[uuid.UUID]int{}
+		for i := range sales {
+			byID[sales[i].ID] = i
+		}
+		for _, t := range times {
+			if i, ok := byID[t.ID]; ok {
+				sales[i].DeliveryStartAt, sales[i].DeliveryEndAt = t.DeliveryStartAt, t.DeliveryEndAt
+			}
+		}
 	}
 
 	utils.SendSuccess(c, "Daftar faktur penjualan & transaksi kasir", sales)
@@ -6101,6 +6123,13 @@ func (h *SalesHandler) DeleteSalesCommission(c *gin.Context) {
 	}
 	tx := database.DB.Begin()
 	deleteExistingJournal(tx, companyID, "SALES_COMMISSION", comm.PaymentNo)
+	// Pembayaran dari Insentif Sales: lepaskan tautannya agar bisa dibayar ulang
+	var incPeriods []uuid.UUID
+	tx.Model(&models.IncentivePayout{}).Where("commission_pay_id = ?", comm.ID).Pluck("period_id", &incPeriods)
+	if len(incPeriods) > 0 {
+		tx.Model(&models.IncentivePayout{}).Where("commission_pay_id = ?", comm.ID).Updates(map[string]interface{}{"commission_pay_id": nil, "payment_no": ""})
+		tx.Model(&models.IncentivePeriod{}).Where("id IN ? AND status = ?", incPeriods, models.IncentivePaid).Updates(map[string]interface{}{"status": models.IncentiveApproved, "paid_at": nil, "paid_by": nil})
+	}
 	if err := tx.Delete(&comm).Error; err != nil {
 		tx.Rollback()
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus komisi sales", err.Error())

@@ -35,6 +35,7 @@ import { BuktiPembayaranModal } from "@/components/purchasing/BuktiPembayaranMod
 import { DokumenSPModal } from "@/components/purchasing/DokumenSPModal";
 import { UploadDokumenPBFModal } from "@/components/purchasing/UploadDokumenPBFModal";
 import { useAuthStore } from "@/lib/auth-store";
+import { CheapestPricePopup, type CheapestRow } from "@/components/purchasing/CheapestPricePopup";
 
 const formatUserWithRole = (u: any) => {
   if (!u) return "-";
@@ -93,6 +94,7 @@ export default function PurchaseOrdersPage() {
 
   // Form state
   const [formSupplierId, setFormSupplierId] = useState("");
+  const [cheap, setCheap] = useState<{ idx: number; name: string; rows: CheapestRow[] } | null>(null);
   const [formWarehouseId, setFormWarehouseId] = useState("");
   const [formExpectedDate, setFormExpectedDate] = useState("");
   const [formNotes, setFormNotes] = useState("");
@@ -344,6 +346,33 @@ export default function PurchaseOrdersPage() {
     setFormItems(formItems.filter((_, i) => i !== index));
   };
 
+  // Popup harga termurah dari semua supplier saat item dipilih
+  const showCheapest = async (index: number, productId: string, manual = false) => {
+    try {
+      const res = await api.get(`/purchases/cheapest-price?product_id=${productId}`);
+      const rows: CheapestRow[] = res.data?.data?.rows || [];
+      const prod = products.find((p: any) => p.id === productId);
+      if (rows.length === 0) {
+        if (manual) alert("Barang ini belum pernah dibeli (belum ada faktur pembelian terverifikasi).");
+        return;
+      }
+      setCheap({ idx: index, name: prod ? `${prod.code} - ${prod.name}` : "", rows });
+    } catch {
+      if (manual) alert("Gagal mengambil harga termurah");
+    }
+  };
+
+  const applyCheapest = (r: CheapestRow) => {
+    if (!cheap) return;
+    if (r.supplier_id !== formSupplierId) {
+      const others = formItems.length > 1 ? `\n\nSemua item di PO ini akan dipesan ke ${r.supplier_name}. Kalau item lain lebih murah di supplier lain, buat PO terpisah.` : "";
+      if (!confirm(`Ganti supplier PO ke ${r.supplier_name}?${others}`)) return;
+      setFormSupplierId(r.supplier_id);
+    }
+    setFormItems((items) => items.map((it, i) => (i === cheap.idx ? { ...it, unit_price: r.base_price, discount: 0 } : it)));
+    setCheap(null);
+  };
+
   const handleItemChange = (index: number, field: string, val: any) => {
     const updated = [...formItems];
     if (field === "product_id") {
@@ -354,6 +383,7 @@ export default function PurchaseOrdersPage() {
         unit_id: prod?.base_unit_id || updated[index].unit_id,
         unit_price: prod?.purchase_price || 0,
       };
+      showCheapest(index, val);
     } else {
       updated[index] = { ...updated[index], [field]: val };
     }
@@ -1160,6 +1190,13 @@ export default function PurchaseOrdersPage() {
                                 }
                                 className="w-full px-2 py-1 border border-slate-300 rounded text-xs text-right"
                               />
+                              <button
+                                type="button"
+                                onClick={() => showCheapest(idx, item.product_id, true)}
+                                className="mt-0.5 text-[10px] font-semibold text-emerald-700 hover:underline"
+                              >
+                                Cek harga termurah
+                              </button>
                             </td>
                             <td className="py-1.5 px-3">
                               <input
@@ -1448,6 +1485,15 @@ export default function PurchaseOrdersPage() {
           queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
         }}
       />
+      {cheap && (
+        <CheapestPricePopup
+          productName={cheap.name}
+          rows={cheap.rows}
+          currentSupplierId={formSupplierId}
+          onUse={applyCheapest}
+          onClose={() => setCheap(null)}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pill, Lock, User, AlertCircle } from "lucide-react";
 import { api } from "@/lib/api";
@@ -9,10 +9,18 @@ import { useAuthStore } from "@/lib/auth-store";
 export default function LoginPage() {
   const router = useRouter();
   const { setAuth } = useAuthStore();
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("admin123");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Keluar otomatis karena tidak aktif: tampilkan alasannya sekali
+  useEffect(() => {
+    const r = sessionStorage.getItem("logout_reason");
+    if (r) {
+      sessionStorage.removeItem("logout_reason");
+      setError(r);
+    }
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,34 +92,6 @@ export default function LoginPage() {
                 className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition"
                 suppressHydrationWarning
               />
-            </div>
-          </div>
-
-          <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-xl text-[11px] text-emerald-800 space-y-1.5">
-            <p className="font-semibold text-emerald-900">Kredensial Bawaan Sistem (Klik untuk isi otomatis):</p>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername("admin");
-                  setPassword("admin123");
-                }}
-                className="px-2 py-1.5 bg-white hover:bg-emerald-100/80 border border-emerald-200 rounded-lg text-slate-800 font-medium text-left transition shadow-2xs cursor-pointer"
-              >
-                <span className="block font-bold text-emerald-900">Akun Admin</span>
-                <span className="block text-[10px] text-slate-500 font-mono">admin / admin123</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername("gudang");
-                  setPassword("gudang123");
-                }}
-                className="px-2 py-1.5 bg-white hover:bg-emerald-100/80 border border-emerald-200 rounded-lg text-slate-800 font-medium text-left transition shadow-2xs cursor-pointer"
-              >
-                <span className="block font-bold text-emerald-900">Akun Gudang</span>
-                <span className="block text-[10px] text-slate-500 font-mono">gudang / gudang123</span>
-              </button>
             </div>
           </div>
 

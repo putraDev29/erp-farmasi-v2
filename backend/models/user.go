@@ -60,6 +60,9 @@ type User struct {
 	LoginWithShift      bool       `gorm:"default:false" json:"login_with_shift"`
 	WaDeviceID          string     `gorm:"size:100" json:"wa_device_id"`
 	WarehouseAccessType string     `gorm:"size:50;default:'ALL'" json:"warehouse_access_type"`
+	FailedLogins        int        `gorm:"default:0" json:"failed_logins"`          // salah password berturut-turut
+	LockedUntil         *time.Time `json:"locked_until"`                             // terkunci sementara setelah 5x salah
+	MustChangePassword  bool       `gorm:"default:false" json:"must_change_password"` // wajib ganti password saat login berikutnya
 
 	Company         *Company          `gorm:"foreignKey:CompanyID" json:"company,omitempty"`
 	Branch          *Branch           `gorm:"foreignKey:BranchID" json:"branch,omitempty"`

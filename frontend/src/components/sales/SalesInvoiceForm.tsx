@@ -61,6 +61,7 @@ import {
   kasirPaysTotal,
   newKasirPay,
 } from "./KasirPayment";
+import { useFormDraft } from "@/lib/formDraft";
 
 export interface SalesInvoiceItemRow {
   sale_item_id?: string;
@@ -1021,6 +1022,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       });
     },
     onSuccess: async (res) => {
+      formDraft.clear();
       queryClient.invalidateQueries({ queryKey: ["sales-invoices"] });
       queryClient.invalidateQueries({ queryKey: ["cashier-sales"] });
       queryClient.invalidateQueries({ queryKey: ["inventory-balances"] });
@@ -1101,8 +1103,50 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
     );
   }
 
+  // Draft otomatis (jaringan putus / PC mati / logout otomatis)
+  const formDraft = useFormDraft({
+    key: `${mode === "CASHIER" ? "kasir" : "si"}:${isEdit && invoiceId ? invoiceId : "new"}`,
+    label: "Penjualan",
+    data: { invoiceDate, selectedCustomer, warehouseId, salesRepId, ppnType, spType, spNumber, apjName, apjSipaNo, pbfOriginInvoiceNo, items, deliveryDate, notes, deliveryMethod, taxPercent, taxCheckbox, nominalDiscount, discountPercent, applyPeriodicDiscount, redeemPoints, notaDiscountPercent, extraFee, extraFeeCheckbox, paymentMethod, kasirPays, cashAccountId, dpAmount, bayarTunai, bayarDeposit, bayarKredit },
+    apply: (d: any) => {
+      if ("invoiceDate" in d) setInvoiceDate(d.invoiceDate as any);
+      if ("selectedCustomer" in d) setSelectedCustomer(d.selectedCustomer as any);
+      if ("warehouseId" in d) setWarehouseId(d.warehouseId as any);
+      if ("salesRepId" in d) setSalesRepId(d.salesRepId as any);
+      if ("ppnType" in d) setPpnType(d.ppnType as any);
+      if ("spType" in d) setSpType(d.spType as any);
+      if ("spNumber" in d) setSpNumber(d.spNumber as any);
+      if ("apjName" in d) setApjName(d.apjName as any);
+      if ("apjSipaNo" in d) setApjSipaNo(d.apjSipaNo as any);
+      if ("pbfOriginInvoiceNo" in d) setPbfOriginInvoiceNo(d.pbfOriginInvoiceNo as any);
+      if ("items" in d) setItems(d.items as any);
+      if ("deliveryDate" in d) setDeliveryDate(d.deliveryDate as any);
+      if ("notes" in d) setNotes(d.notes as any);
+      if ("deliveryMethod" in d) setDeliveryMethod(d.deliveryMethod as any);
+      if ("taxPercent" in d) setTaxPercent(d.taxPercent as any);
+      if ("taxCheckbox" in d) setTaxCheckbox(d.taxCheckbox as any);
+      if ("nominalDiscount" in d) setNominalDiscount(d.nominalDiscount as any);
+      if ("discountPercent" in d) setDiscountPercent(d.discountPercent as any);
+      if ("applyPeriodicDiscount" in d) setApplyPeriodicDiscount(d.applyPeriodicDiscount as any);
+      if ("redeemPoints" in d) setRedeemPoints(d.redeemPoints as any);
+      if ("notaDiscountPercent" in d) setNotaDiscountPercent(d.notaDiscountPercent as any);
+      if ("extraFee" in d) setExtraFee(d.extraFee as any);
+      if ("extraFeeCheckbox" in d) setExtraFeeCheckbox(d.extraFeeCheckbox as any);
+      if ("paymentMethod" in d) setPaymentMethod(d.paymentMethod as any);
+      if ("kasirPays" in d) setKasirPays(d.kasirPays as any);
+      if ("cashAccountId" in d) setCashAccountId(d.cashAccountId as any);
+      if ("dpAmount" in d) setDpAmount(d.dpAmount as any);
+      if ("bayarTunai" in d) setBayarTunai(d.bayarTunai as any);
+      if ("bayarDeposit" in d) setBayarDeposit(d.bayarDeposit as any);
+      if ("bayarKredit" in d) setBayarKredit(d.bayarKredit as any);
+    },
+    ready: !isEdit || items.length > 0,
+    hasContent: items.length > 0,
+  });
+
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs select-none gap-1 overflow-y-auto md:overflow-hidden">
+      {formDraft.banner}
       {/* 1. Header: [< Penjualan Baru] + User Profile matching Screenshot */}
       <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-1 gap-1 shrink-0">
         <div className="flex items-center gap-1.5">

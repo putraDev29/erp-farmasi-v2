@@ -704,7 +704,7 @@ func (h *MasterHandler) GetCustomers(c *gin.Context) {
 	sortBy := c.DefaultQuery("sort_by", "name")
 	sortDir := c.DefaultQuery("sort_dir", "asc")
 
-	query := database.DB.Where("company_id = ?", companyID).Preload("CustomerGroup").Preload("Territory")
+	query := database.DB.Where("company_id = ?", companyID).Preload("CustomerGroup").Preload("Territory").Preload("SalesRep", func(db *gorm.DB) *gorm.DB { return db.Select("id, code, name") })
 	if isUserPelanggan(c) {
 		query = query.Where("user_id = ?", c.MustGet("user_id").(uuid.UUID))
 	}
@@ -756,6 +756,7 @@ type CustomerInput struct {
 	Name                     string     `json:"name"`
 	CustomerGroupID          *uuid.UUID `json:"customer_group_id"`
 	TerritoryID              *uuid.UUID `json:"territory_id"`
+	SalesRepID               *uuid.UUID `json:"sales_rep_id"`
 	Phone                    string     `json:"phone"`
 	Email                    string     `json:"email"`
 	Address                  string     `json:"address"`
@@ -827,6 +828,10 @@ func (h *MasterHandler) CreateCustomer(c *gin.Context) {
 	cust.Name = strings.TrimSpace(req.Name)
 	cust.CustomerGroupID = req.CustomerGroupID
 	cust.TerritoryID = req.TerritoryID
+	cust.SalesRepID = cleanUUIDPtr(req.SalesRepID)
+	if cust.SalesRepID == nil {
+		cust.SalesRepID = defaultSalesForTerritory(database.DB, companyID, cust.TerritoryID)
+	}
 	cust.Phone = req.Phone
 	cust.Email = req.Email
 	cust.Address = req.Address
@@ -934,6 +939,7 @@ func (h *MasterHandler) UpdateCustomer(c *gin.Context) {
 	}
 	cust.CustomerGroupID = req.CustomerGroupID
 	cust.TerritoryID = req.TerritoryID
+	cust.SalesRepID = cleanUUIDPtr(req.SalesRepID)
 	cust.Phone = req.Phone
 	cust.Email = req.Email
 	cust.Address = req.Address
@@ -1087,36 +1093,18 @@ func (h *MasterHandler) GetSalesReps(c *gin.Context) {
 		orderClause = "city " + sortDir
 	}
 
+	if v := c.Query("level"); v != "" {
+		query = query.Where("level = ?", normSalesLevel(v))
+	}
+	if c.Query("active") == "1" {
+		query = query.Where("is_active = true")
+	}
 	var reps []models.SalesRepresentative
-	query.Order(orderClause).Find(&reps)
+	query.Preload("Territory").Order(orderClause).Find(&reps)
 	utils.SendSuccess(c, "Daftar sales", reps)
 }
 
-func (h *MasterHandler) CreateSalesRep(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	var rep models.SalesRepresentative
-	if err := c.ShouldBindJSON(&rep); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data sales tidak valid", err.Error())
-		return
-	}
-	rep.CompanyID = companyID
-	if isAutoCode(rep.Code) {
-		rep.Code = nextAutoCode(&models.SalesRepresentative{}, companyID, "SLS-%03d")
-	}
-	rep.Code = strings.TrimSpace(rep.Code)
-	if rejectDuplicateCode(c, &models.SalesRepresentative{}, companyID, rep.Code, uuid.Nil, "sales") {
-		return
-	}
-	if err := database.DB.Create(&rep).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat data sales", err.Error())
-		return
-	}
-	utils.SendCreated(c, "Sales berhasil dibuat", rep)
-}
-
-func (h *MasterHandler) UpdateSalesRep(c *gin.Context) {
-	updateMasterRecord[models.SalesRepresentative](c, "Sales", "sales")
-}
+// CreateSalesRep / UpdateSalesRep: lihat sales_incentive_master.go (validasi struktur & riwayat atasan).
 
 func (h *MasterHandler) DeleteSalesRep(c *gin.Context) {
 	deleteMasterRecord[models.SalesRepresentative](c, "Sales", salesRepRefs)

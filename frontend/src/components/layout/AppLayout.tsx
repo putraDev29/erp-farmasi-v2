@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { useAuthStore } from "@/lib/auth-store";
+import { IdleLogout } from "./IdleLogout";
+import { ChangePasswordForm } from "./ChangePassword";
 
 function TopProgressBar() {
   const pathname = usePathname();
@@ -70,7 +72,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const pathname = usePathname();
   const router = useRouter();
-  const { isAuthenticated, isLoading, initialize } = useAuthStore();
+  const { isAuthenticated, isLoading, initialize, user } = useAuthStore();
 
   useEffect(() => {
     initialize();
@@ -105,9 +107,19 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
     );
   }
 
+  // Wajib ganti password (akun baru dari Admin / password lama lemah)
+  if ((user as any)?.must_change_password) {
+    return (
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+        <ChangePasswordForm forced />
+      </div>
+    );
+  }
+
   return (
     <div className="h-screen bg-[#f8fafc] flex text-slate-800 overflow-hidden">
       <TopProgressBar />
+      <IdleLogout />
 
       {/* Mobile overlay */}
       {sidebarOpen && (

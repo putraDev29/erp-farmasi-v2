@@ -174,6 +174,11 @@ func MigrateDB(db *gorm.DB) error {
 		&models.CustomerPayment{},
 		&models.CustomerPaymentDetail{},
 		&models.SalesCommissionPayment{},
+		&models.SalesRepHistory{},
+		&models.IncentiveScheme{},
+		&models.IncentivePeriod{},
+		&models.IncentiveLine{},
+		&models.IncentivePayout{},
 		&models.SalesDelivery{},
 
 		// Assembly

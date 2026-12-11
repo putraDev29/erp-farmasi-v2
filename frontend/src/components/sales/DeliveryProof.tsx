@@ -5,7 +5,7 @@ import { resolveAssetUrl } from "@/lib/api";
 import { FfModal } from "./FulfillmentShared";
 
 export const deliveryTypeLabel = (t?: string) =>
-  ({ DIAMBIL: "Diambil Langsung", SOPIR: "Sopir Perusahaan", EKSPEDISI: "Ekspedisi", APOTEK: "Kirim ke Apotek", RS: "Kirim ke RS" } as Record<string, string>)[t || ""] || t || "-";
+  ({ EKSPEDISI: "Dikirim ke Ekspedisi", SOPIR: "Dikirim ke Pelanggan", SALES: "Dibawa Sales", DIAMBIL: "Diambil Pelanggan", APOTEK: "Kirim ke Apotek", RS: "Kirim ke RS" } as Record<string, string>)[t || ""] || t || "-";
 
 /** Foto bukti pengiriman. urls = satu alamat berkas per baris. */
 export function ProofModal({ title, urls, onClose }: { title: string; urls: string; onClose: () => void }) {

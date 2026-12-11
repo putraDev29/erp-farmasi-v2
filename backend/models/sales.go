@@ -164,6 +164,8 @@ type Sale struct {
 	PickerName             string     `gorm:"size:100" json:"picker_name"`
 	PickStartedAt          *time.Time `json:"pick_started_at"`
 	PickedAt               *time.Time `json:"picked_at"`
+	DeliveryStartAt        *time.Time `gorm:"-" json:"delivery_start_at"` // mulai pengiriman (lihat deliveryTimeSQL)
+	DeliveryEndAt          *time.Time `gorm:"-" json:"delivery_end_at"`   // pengiriman selesai
 	IsRevised              bool       `gorm:"-" json:"is_revised"` // diisi di daftar: faktur punya KETERANGAN REVISI
 	CheckerID              *uuid.UUID `gorm:"type:uuid;index" json:"checker_id"`
 	CheckerName            string     `gorm:"size:100" json:"checker_name"`
@@ -179,8 +181,8 @@ type Sale struct {
 	PrintWarnNotifiedAt *time.Time `json:"-"` // peringatan "lulus cek tapi faktur belum dicetak" sudah dikirim
 	ClaimWarnNotifiedAt *time.Time `json:"-"` // peringatan "nota belum diambil picker" sudah dikirim
 	// Pengiriman: jenis kirim (label & laporan) dan grup kirim gabungan
-	DeliveryType string     `gorm:"size:20" json:"delivery_type"` // DIAMBIL, SOPIR, EKSPEDISI (nota lama: APOTEK, RS)
-	ShipGroupID  *uuid.UUID `gorm:"type:uuid;index" json:"ship_group_id"`
+	DeliveryType  string     `gorm:"size:20" json:"delivery_type"` // DIAMBIL, SOPIR, EKSPEDISI (nota lama: APOTEK, RS)
+	ShipGroupID   *uuid.UUID `gorm:"type:uuid;index" json:"ship_group_id"`
 	ReactivatedAt *time.Time `json:"reactivated_at"` // faktur batal diaktifkan kembali dari SO; riwayat sebelum waktu ini milik proses lama
 	// Cetak Faktur (Hanya Boleh 1 Kali)
 	IsPrinted    bool          `gorm:"default:false;not null" json:"is_printed"`
@@ -478,6 +480,7 @@ type SalesDelivery struct {
 	ProofURLs    string     `gorm:"column:proof_urls;type:text;not null;default:''" json:"proof_urls"` // foto bukti, satu alamat per baris
 	ProofBy      *uuid.UUID `gorm:"type:uuid" json:"proof_by"`
 	ProofAt      *time.Time `json:"proof_at"`
+	PickedUpAt   *time.Time `json:"picked_up_at"` // SOPIR: jam sopir scan label box di gudang
 
 	User *User `gorm:"foreignKey:CreatedBy" json:"user,omitempty"`
 }

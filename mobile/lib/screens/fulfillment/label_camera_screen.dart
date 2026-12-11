@@ -19,7 +19,15 @@ class ScanView {
 class LabelCameraScreen extends StatefulWidget {
   final ValueNotifier<ScanView?> view;
   final Future<void> Function(String code) onCode;
-  const LabelCameraScreen({super.key, required this.view, required this.onCode});
+  final String title;
+  final String hint;
+  const LabelCameraScreen({
+    super.key,
+    required this.view,
+    required this.onCode,
+    this.title = 'Scan label ED',
+    this.hint = 'Satu label = satu barang. Jauhkan barang dari kamera, lalu scan barang berikutnya.',
+  });
 
   @override
   State<LabelCameraScreen> createState() => _LabelCameraScreenState();
@@ -52,7 +60,7 @@ class _LabelCameraScreenState extends State<LabelCameraScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('Scan label ED', style: TextStyle(fontSize: 15)),
+        title: Text(widget.title, style: const TextStyle(fontSize: 15)),
         actions: [
           IconButton(icon: const Icon(Icons.flash_on_rounded), tooltip: 'Senter', onPressed: () => _controller.toggleTorch()),
         ],
@@ -83,8 +91,7 @@ class _LabelCameraScreenState extends State<LabelCameraScreen> {
                 builder: (_, v, __) => ScanResultPanel(view: v),
               ),
               const SizedBox(height: 8),
-              const Text('Satu label = satu barang. Jauhkan barang dari kamera, lalu scan barang berikutnya.',
-                  textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 12)),
+              Text(widget.hint, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12)),
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,

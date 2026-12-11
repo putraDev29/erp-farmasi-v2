@@ -2,23 +2,24 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, CheckCircle2, Image as ImageIcon, Layers, Package, Printer, RefreshCw, Store, Tag, Truck, Undo2, X } from "lucide-react";
+import { Camera, CheckCircle2, UserRound, Image as ImageIcon, Layers, Package, Printer, RefreshCw, Store, Tag, Truck, Undo2, X } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { FfModal, ffErrMsg, FakturScanBox } from "@/components/sales/FulfillmentShared";
 import { deliveryTypeLabel, ProofModal } from "@/components/sales/DeliveryProof";
 import { printDocs, printManifest } from "@/components/sales/printDelivery";
+import { deliveryTime, DELIVERY_TIME_HINT } from "@/components/sales/deliveryTime";
 
 /**
- * Menu Pengiriman (PBF): Siap Kirim → Kirim → upload foto bukti = Selesai.
- * Diambil langsung: foto saat itu juga. Sopir: foto surat jalan dari HP sopir. Ekspedisi: Admin upload satu resi untuk semua apotek.
+ * Menu Pengiriman (PBF): Siap Kirim → Kirim → konfirmasi diterima = Selesai. Foto bukti tidak wajib.
+ * Diambil pelanggan: nama pengambil. Sopir / Sales: "Sudah Diterima" + nama penerima dari HP. Ekspedisi: Admin isi satu resi untuk semua apotek.
  */
 
 interface ShipRow {
   id: string; invoice_no: string; date: string; customer_id: string; customer_name: string; customer_address: string; customer_phone: string;
-  status: string; total_amount: number; item_count: number; is_printed: boolean; ship_group_id: string | null; group_no: string; group_waiting: number;
+  status: string; total_amount: number; item_count: number; is_printed: boolean; ship_group_id: string | null; group_no: string; group_waiting: number; sales_user_id: string | null; picked_up_at: string | null;
   delivery_type: string; delivery_method: string; delivery_courier: string; delivery_order_no: string; manifest_no: string; tracking_no: string;
-  proof_urls: string; warehouse_shipped_at: string | null; shipped_by_name: string; received_date: string | null; received_by: string;
+  proof_urls: string; warehouse_shipped_at: string | null; delivery_start_at: string | null; delivery_end_at: string | null; shipped_by_name: string; received_date: string | null; received_by: string;
 }
 interface Bundle { key: string; rows: ShipRow[] }
 type Tab = "ready" | "shipping" | "done";
@@ -37,6 +38,7 @@ const input = "mt-1 w-full h-10 px-3 border border-slate-300 rounded-md text-sm 
 const TYPE_STYLE: Record<string, { icon: React.ElementType; tone: string }> = {
   DIAMBIL: { icon: Store, tone: "bg-amber-100 text-amber-800" },
   SOPIR: { icon: Truck, tone: "bg-sky-100 text-sky-800" },
+  SALES: { icon: UserRound, tone: "bg-teal-100 text-teal-800" },
   EKSPEDISI: { icon: Package, tone: "bg-violet-100 text-violet-800" },
 };
 
@@ -181,31 +183,32 @@ export default function ShippingPage() {
             const r = b.rows[0];
             const cargo = r.delivery_type === "EKSPEDISI";
             const custs = customersOf(b.rows);
-            const managed = ["DIAMBIL", "SOPIR", "EKSPEDISI"].includes(r.delivery_type);
+            const managed = ["DIAMBIL", "SOPIR", "SALES", "EKSPEDISI"].includes(r.delivery_type);
             return (
               <div key={b.key} className="bg-white border border-slate-200 rounded-lg p-3 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-bold text-sm text-slate-800">{r.manifest_no ? `${r.delivery_courier} · ${custs.length} pelanggan` : r.customer_name}</div>
-                    <div className="text-slate-500">{r.manifest_no || r.delivery_order_no}{!cargo && r.delivery_type === "SOPIR" ? ` · ${r.delivery_courier}` : ""} · {fmtDT(r.warehouse_shipped_at)}</div>
+                    <div className="text-slate-500">{r.manifest_no || r.delivery_order_no}{["SOPIR", "SALES"].includes(r.delivery_type) ? ` · ${r.delivery_courier}` : ""} · {fmtDT(r.warehouse_shipped_at)}</div>
                   </div>
                   <TypeBadge type={r.delivery_type} />
                 </div>
+                <DeliveryTimer row={r} />
                 <div className="rounded bg-slate-50 px-2.5 py-1.5 space-y-1 text-slate-700">
                   {r.manifest_no
                     ? custs.map((c) => <div key={c.customer_id}><b>{c.customer_name}</b> · {b.rows.filter((x) => x.customer_id === c.customer_id).map((x) => x.invoice_no).join(", ")}</div>)
                     : b.rows.map((x) => x.invoice_no).join(", ")}
                 </div>
-                {tab === "shipping" && b.rows.some((x) => x.status === "SELESAI") && <div className="text-emerald-700">Pelanggan sudah menekan Diterima. Tinggal upload foto.</div>}
+                {tab === "shipping" && b.rows.some((x) => x.status === "SELESAI") && <div className="text-emerald-700">Pelanggan sudah menekan Diterima di aplikasinya.</div>}
                 {tab === "done" && <div className="text-slate-600">{cargo && r.tracking_no ? <>Resi <b>{r.tracking_no}</b></> : <>Diterima <b>{r.received_by || "-"}</b></>} · {fmtDT(r.received_date)}</div>}
                 <div className="flex flex-wrap items-center gap-2">
                   {tab === "shipping" && managed && (cargo && !isAdmin
-                    ? <span className="px-3 py-2 rounded-md bg-amber-50 text-amber-800 font-semibold">Menunggu Admin upload resi</span>
+                    ? <span className="px-3 py-2 rounded-md bg-amber-50 text-amber-800 font-semibold">Menunggu Admin isi resi</span>
                     : isAdmin
-                      ? <button onClick={() => setUpload(b)} className={btnMain}><Camera className="w-4 h-4" />{cargo ? "Upload Resi" : "Upload Foto"}</button>
-                      : <span className="px-3 py-2 rounded-md bg-sky-50 text-sky-800 font-semibold">Menunggu foto dari sopir</span>)}
+                      ? <button onClick={() => setUpload(b)} className={btnMain}><CheckCircle2 className="w-4 h-4" />{cargo ? "Isi Resi" : "Sudah Diterima"}</button>
+                      : <span className="px-3 py-2 rounded-md bg-sky-50 text-sky-800 font-semibold">{r.delivery_type === "SALES" ? "Menunggu konfirmasi sales" : r.picked_up_at ? `Diambil sopir ${fmtDT(r.picked_up_at)}, menunggu foto bukti` : "Menunggu sopir scan Ambil Barang"}</span>)}
                   {tab === "done" && r.proof_urls && <button onClick={() => setProof(r)} className={btnMain}><ImageIcon className="w-4 h-4" />Lihat Bukti</button>}
-                  {tab === "done" && isAdmin && managed && r.proof_urls && <button onClick={() => setUpload(b)} className={btn}>Ganti Foto</button>}
+                  {tab === "done" && isAdmin && managed && <button onClick={() => setUpload(b)} className={btn}><Camera className="w-4 h-4" />{r.proof_urls ? "Ganti Foto" : "Tambah Foto"}</button>}
                   {tab === "done"
                     ? <button onClick={() => printDocs(idsOf(b.rows), "do")} className={btn}><Printer className="w-4 h-4" />Surat Jalan</button>
                     : <PrintButtons rows={b.rows} type={r.delivery_type} />}
@@ -228,14 +231,17 @@ export default function ShippingPage() {
             <CheckCircle2 className="w-12 h-12 mx-auto text-emerald-600" />
             <div className="text-sm font-bold text-slate-800">{sent.message}</div>
             <div className="text-slate-500">
-              {sent.type === "SOPIR" && "Cetak surat jalan 3 rangkap untuk dibawa sopir. Selesai otomatis setelah foto surat jalan bertanda tangan diupload."}
-              {sent.type === "EKSPEDISI" && "Cetak surat jalan dan daftar kiriman. Selesai otomatis setelah Admin upload resi."}
+              {sent.type === "SOPIR" && "Cetak surat jalan 3 rangkap dan label box. Sopir scan label box saat mengambil barang, lalu upload foto surat jalan bertanda tangan di apotek."}
+              {sent.type === "SALES" && "Cetak surat jalan 3 rangkap untuk dibawa sales. Selesai setelah sales menekan Sudah Diterima di aplikasi Sales."}
+              {sent.type === "EKSPEDISI" && "Cetak surat jalan dan daftar kiriman. Selesai setelah Admin mengisi nomor resi."}
             </div>
           </div>
           <div className="flex flex-wrap justify-center gap-2"><PrintButtons rows={sent.rows} type={sent.type} /></div>
         </FfModal>
       )}
-      {upload && <UploadModal bundle={upload} onClose={() => setUpload(null)} onDone={finish} />}
+      {upload && (tab === "done"
+        ? <PhotoModal bundle={upload} onClose={() => setUpload(null)} onDone={finish} />
+        : <UploadModal bundle={upload} onClose={() => setUpload(null)} onDone={finish} />)}
       {cancel && <CancelModal bundle={cancel} onClose={() => setCancel(null)} onDone={finish} />}
       {proof && <ProofModal title={`Bukti ${proof.manifest_no || proof.delivery_order_no}`} urls={proof.proof_urls} onClose={() => setProof(null)} />}
     </>
@@ -293,14 +299,23 @@ function ShipModal({ rows, onClose, onDone }: { rows: ShipRow[]; onClose: () => 
   const [type, setType] = useState(single && rows.every((r) => r.delivery_method?.toUpperCase() === "DIAMBIL") ? "DIAMBIL" : "");
   const [scanned, setScanned] = useState<string[]>([]);
   const [driver, setDriver] = useState("");
-  const [name, setName] = useState(""); // pengambil / nama sopir tanpa akun / ekspedisi
+  const [name, setName] = useState(""); // pengambil / nama sopir atau sales tanpa akun / ekspedisi
   const [files, setFiles] = useState<File[]>([]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const carried = type === "SOPIR" || type === "SALES";
+  const who = type === "SALES" ? "sales" : "sopir";
   const { data: drivers = [], isSuccess: driversLoaded } = useQuery<{ id: string; name: string }[]>({
-    queryKey: ["delivery-drivers"],
-    queryFn: async () => (await api.get("/fulfillment/drivers")).data?.data || [],
+    queryKey: ["delivery-drivers", type],
+    queryFn: async () => (await api.get(`/fulfillment/drivers?type=${type}`)).data?.data || [],
+    enabled: carried,
   });
+  // Dibawa Sales: pilih awal sales pada nota (bila semua nota dari sales yang sama dan punya akun)
+  const noteSales = uniq(rows.map((r) => r.sales_user_id || ""));
+  const defaultSales = noteSales.length === 1 && rows.every((r) => r.sales_user_id) ? noteSales[0] : "";
+  useEffect(() => {
+    if (type === "SALES" && !driver && defaultSales && drivers.some((d) => d.id === defaultSales)) setDriver(defaultSales);
+  }, [type, drivers, driver, defaultSales]);
   const { data: cargoNames = [] } = useQuery<string[]>({
     queryKey: ["shipping-list", "cargo-names"],
     queryFn: async () => {
@@ -314,25 +329,24 @@ function ShipModal({ rows, onClose, onDone }: { rows: ShipRow[]; onClose: () => 
   const typedDriver = driver === "__other" || noDriver;
   const invoices = rows.map((r) => r.invoice_no);
   const allScanned = invoices.every((i) => scanned.includes(i));
-  const pick = (t: string) => { setType(t); setName(""); setErr(""); };
+  const pick = (t: string) => { setType(t); setName(""); setDriver(""); setErr(""); };
 
   const submit = async () => {
     if (!allScanned) return setErr("Scan barcode semua faktur dulu.");
     if (!type) return setErr("Pilih cara kirim.");
     if (type === "DIAMBIL" && !name.trim()) return setErr("Isi nama pengambil.");
-    if (type === "DIAMBIL" && !files.length) return setErr("Upload foto faktur yang sudah ditandatangani.");
-    if (type === "SOPIR" && !(typedDriver ? name.trim() : driver)) return setErr("Pilih sopir.");
+    if (carried && !(typedDriver ? name.trim() : driver)) return setErr(`Pilih ${who}.`);
     if (type === "EKSPEDISI" && !name.trim()) return setErr("Isi nama ekspedisi.");
     setErr("");
     setBusy(true);
     try {
       const data = {
         sale_ids: idsOf(rows), delivery_type: type, scanned_invoices: scanned,
-        driver_id: type === "SOPIR" && !typedDriver ? driver : null,
+        driver_id: carried && !typedDriver ? driver : null,
         courier: type === "DIAMBIL" ? "" : name.trim(),
         received_by: type === "DIAMBIL" ? name.trim() : "",
       };
-      const res = type === "DIAMBIL" ? await postForm("/fulfillment/ship", data, files) : await api.post("/fulfillment/ship", data);
+      const res = type === "DIAMBIL" && files.length ? await postForm("/fulfillment/ship", data, files) : await api.post("/fulfillment/ship", data);
       onDone(res.data?.message || "Barang dikirim", type);
     } catch (e) {
       setErr(ffErrMsg(e));
@@ -350,14 +364,14 @@ function ShipModal({ rows, onClose, onDone }: { rows: ShipRow[]; onClose: () => 
       <FakturScanBox invoices={invoices} scanned={scanned} onChange={setScanned} />
       <div>
         <div className="font-bold text-sm mb-1.5">Cara kirim</div>
-        <div className="grid grid-cols-3 gap-2">
-          {([["DIAMBIL", "Diambil Langsung"], ["SOPIR", "Sopir Perusahaan"], ["EKSPEDISI", "Ekspedisi"]] as const).map(([v, t]) => {
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {([["EKSPEDISI", "Dikirim ke Ekspedisi"], ["SOPIR", "Dikirim ke Pelanggan"], ["SALES", "Dibawa Sales"], ["DIAMBIL", "Diambil Pelanggan"]] as const).map(([v, t]) => {
             const Icon = TYPE_STYLE[v].icon;
             const off = v === "DIAMBIL" && !single;
             return (
               <button key={v} type="button" disabled={off} title={off ? "Hanya untuk satu pelanggan" : ""} onClick={() => pick(v)}
                 className={"min-h-20 p-2 rounded-lg border-2 font-bold flex flex-col items-center justify-center gap-1.5 disabled:opacity-40 " + (type === v ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-slate-200 text-slate-600 hover:border-slate-400")}>
-                <Icon className="w-6 h-6" />{t}
+                <Icon className="w-6 h-6" /><span className="text-center leading-tight">{t}{v === "SOPIR" && <span className="block text-[10px] font-normal">sopir perusahaan</span>}</span>
               </button>
             );
           })}
@@ -366,15 +380,15 @@ function ShipModal({ rows, onClose, onDone }: { rows: ShipRow[]; onClose: () => 
       {type === "DIAMBIL" && (
         <>
           <label className="block font-semibold">Nama pengambil<input className={input} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></label>
-          <PhotoInput files={files} onChange={setFiles} label="Foto faktur yang sudah ditandatangani" />
+          <PhotoInput files={files} onChange={setFiles} label="Foto (tidak wajib)" />
         </>
       )}
-      {type === "SOPIR" && (
+      {carried && (
         <>
           {!noDriver && (
-            <label className="block font-semibold">Sopir
+            <label className="block font-semibold">{type === "SALES" ? "Sales" : "Sopir"}
               <select className={input} value={driver} onChange={(e) => { setDriver(e.target.value); setName(""); }}>
-                <option value="">Pilih sopir</option>
+                <option value="">Pilih {who}</option>
                 {drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 <option value="__other">Lainnya (ketik nama)</option>
               </select>
@@ -382,8 +396,10 @@ function ShipModal({ rows, onClose, onDone }: { rows: ShipRow[]; onClose: () => 
           )}
           {typedDriver && (
             <>
-              <label className="block font-semibold">Nama sopir<input className={input} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></label>
-              <p className="text-slate-500">Sopir tanpa akun tidak bisa upload dari HP, jadi fotonya diupload Admin. Buat akunnya di Pengaturan → Pengguna dengan role Sopir.</p>
+              <label className="block font-semibold">Nama {who}<input className={input} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></label>
+              <p className="text-slate-500">{type === "SALES"
+                ? "Sales tanpa akun tidak bisa konfirmasi dari HP, jadi Admin yang menekan Sudah Diterima. Buat akunnya di Pengaturan → Pengguna dengan role Sales."
+                : "Sopir tanpa akun tidak bisa konfirmasi dari HP, jadi Admin yang menekan Sudah Diterima. Buat akunnya di Pengaturan → Pengguna dengan role Sopir."}</p>
             </>
           )}
         </>
@@ -402,17 +418,54 @@ function ShipModal({ rows, onClose, onDone }: { rows: ShipRow[]; onClose: () => 
 function UploadModal({ bundle, onClose, onDone }: { bundle: Bundle; onClose: () => void; onDone: (m: string) => void }) {
   const r = bundle.rows[0];
   const cargo = r.delivery_type === "EKSPEDISI";
+  const driver = r.delivery_type === "SOPIR"; // bukti = foto surat jalan, nama penerima tidak wajib
   const [tracking, setTracking] = useState(r.tracking_no || "");
+  const [receiver, setReceiver] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (cargo && !tracking.trim()) return setErr("Isi nomor resi.");
-    if (!files.length) return setErr("Pilih fotonya dulu.");
+    if (!cargo && !driver && !receiver.trim()) return setErr("Isi nama penerima.");
+    if (driver && !files.length) return setErr("Pilih foto surat jalan yang sudah ditandatangani.");
     setErr("");
     setBusy(true);
     try {
-      const res = await postForm("/fulfillment/ship/proof", { delivery_no: r.delivery_order_no, tracking_no: tracking.trim() }, files);
+      const data = { delivery_no: r.delivery_order_no, tracking_no: tracking.trim(), received_by: receiver.trim() };
+      const res = files.length ? await postForm("/fulfillment/ship/proof", data, files) : await api.post("/fulfillment/ship/proof", data);
+      onDone(res.data?.message || "Selesai");
+    } catch (e) {
+      setErr(ffErrMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <FfModal title={cargo ? `Resi ${r.delivery_courier}` : `Sudah diterima ${r.customer_name}`} onClose={onClose}
+      footer={<><button onClick={onClose} className={btn}>Tutup</button><button onClick={submit} disabled={busy} className={btnMain}>{busy ? "Menyimpan..." : "Simpan & Selesai"}</button></>}>
+      {cargo
+        ? <>
+          <p className="text-slate-600">Satu resi untuk {customersOf(bundle.rows).length} pelanggan, {bundle.rows.length} faktur.</p>
+          <label className="block font-semibold">Nomor resi<input autoFocus className={input} value={tracking} maxLength={100} onChange={(e) => setTracking(e.target.value)} /></label>
+        </>
+        : <label className="block font-semibold">Nama penerima di apotek{driver ? " (tidak wajib)" : ""}<input autoFocus className={input} value={receiver} maxLength={100} onChange={(e) => setReceiver(e.target.value)} /></label>}
+      <PhotoInput files={files} onChange={setFiles} label={driver ? "Foto surat jalan bertanda tangan" : "Foto (tidak wajib)"} />
+      <ErrBox text={err} />
+    </FfModal>
+  );
+}
+
+/** Admin: tambah / ganti foto bukti pengiriman yang sudah Selesai. */
+function PhotoModal({ bundle, onClose, onDone }: { bundle: Bundle; onClose: () => void; onDone: (m: string) => void }) {
+  const r = bundle.rows[0];
+  const [files, setFiles] = useState<File[]>([]);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (!files.length) return setErr("Pilih fotonya dulu.");
+    setBusy(true);
+    try {
+      const res = await postForm("/fulfillment/ship/proof", { delivery_no: r.delivery_order_no }, files);
       onDone(res.data?.message || "Foto tersimpan");
     } catch (e) {
       setErr(ffErrMsg(e));
@@ -421,13 +474,10 @@ function UploadModal({ bundle, onClose, onDone }: { bundle: Bundle; onClose: () 
     }
   };
   return (
-    <FfModal title={cargo ? `Upload resi ${r.delivery_courier}` : `Upload foto surat jalan ${r.customer_name}`} onClose={onClose}
-      footer={<><button onClick={onClose} className={btn}>Tutup</button><button onClick={submit} disabled={busy} className={btnMain}>{busy ? "Mengupload..." : "Simpan & Selesai"}</button></>}>
-      {cargo && <>
-        <p className="text-slate-600">Satu resi untuk {customersOf(bundle.rows).length} pelanggan, {bundle.rows.length} faktur.</p>
-        <label className="block font-semibold">Nomor resi<input autoFocus className={input} value={tracking} maxLength={100} onChange={(e) => setTracking(e.target.value)} /></label>
-      </>}
-      <PhotoInput files={files} onChange={setFiles} label={cargo ? "Foto resi" : "Foto surat jalan bertanda tangan"} />
+    <FfModal title={`Foto bukti ${r.manifest_no || r.delivery_order_no}`} onClose={onClose}
+      footer={<><button onClick={onClose} className={btn}>Tutup</button><button onClick={submit} disabled={busy} className={btnMain}>{busy ? "Mengupload..." : "Simpan Foto"}</button></>}>
+      {r.proof_urls && <p className="text-slate-600">Foto lama diganti dengan foto baru.</p>}
+      <PhotoInput files={files} onChange={setFiles} label="Pilih foto" />
       <ErrBox text={err} />
     </FfModal>
   );
@@ -457,4 +507,19 @@ function CancelModal({ bundle, onClose, onDone }: { bundle: Bundle; onClose: () 
       <ErrBox text={err} />
     </FfModal>
   );
+}
+
+/** Waktu pengiriman di kartu: berjalan (biru, diperbarui tiap 30 detik) atau total waktu bila sudah selesai. */
+function DeliveryTimer({ row }: { row: ShipRow }) {
+  const [now, setNow] = React.useState(() => Date.now());
+  const t = deliveryTime(row, now);
+  React.useEffect(() => {
+    if (!t.running) return;
+    const id = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, [t.running]);
+  if (t.text === "-") return null;
+  const cls = t.running ? "bg-sky-50 text-sky-800" : t.waiting ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800";
+  const label = t.waiting ? t.text : t.running ? `Waktu pengiriman: ${t.text} (berjalan)` : row.delivery_type === "DIAMBIL" ? "Diserahkan langsung" : `Waktu pengiriman: ${t.text}`;
+  return <div title={DELIVERY_TIME_HINT} className={`inline-flex items-center gap-1.5 rounded px-2 py-1 font-semibold ${cls}`}>⏱ {label}</div>;
 }

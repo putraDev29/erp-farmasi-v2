@@ -103,6 +103,10 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		return
 	}
 
+	if err := utils.ValidatePassword(req.Password, req.Username); err != nil {
+		utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
 	hashedPwd, err := utils.HashPassword(req.Password)
 	if err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memproses kata sandi", err.Error())
@@ -115,6 +119,7 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		Username:            req.Username,
 		Email:               req.Email,
 		PasswordHash:        hashedPwd,
+		MustChangePassword:  true, // password dari Admin: pengguna wajib ganti saat login pertama
 		FullName:            req.FullName,
 		Phone:               req.Phone,
 		IsActive:            true,
@@ -199,8 +204,17 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 		user.IsActive = *updateData.IsActive
 	}
 	if updateData.Password != "" {
+		if err := utils.ValidatePassword(updateData.Password, user.Username); err != nil {
+			utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
+			return
+		}
 		hashed, _ := utils.HashPassword(updateData.Password)
 		user.PasswordHash = hashed
+		// Reset oleh Admin: buka kunci & wajib ganti saat login berikutnya (kecuali mengganti password sendiri)
+		user.FailedLogins, user.LockedUntil = 0, nil
+		if uid, ok := c.Get("user_id"); !ok || uid.(uuid.UUID) != user.ID {
+			user.MustChangePassword = true
+		}
 	}
 	if updateData.BranchID != nil {
 		if bID, err := uuid.Parse(*updateData.BranchID); err == nil {

@@ -36,7 +36,7 @@ func CustomerOnlyRoutes() gin.HandlerFunc {
 		"GET /categories": true, "GET /customers": true, "GET /customers/:id": true, "PUT /customers/:id": true,
 	}
 	driver := map[string]bool{
-		"GET /fulfillment/my-deliveries": true, "POST /fulfillment/ship/proof": true, "POST /fulfillment/ship/cancel": true,
+		"GET /fulfillment/my-deliveries": true, "POST /fulfillment/ship/proof": true, "POST /fulfillment/ship/pickup": true, "POST /fulfillment/ship/cancel": true,
 	}
 	return func(c *gin.Context) {
 		if isDriverOnly(c) {

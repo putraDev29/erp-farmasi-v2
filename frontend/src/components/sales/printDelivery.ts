@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { ffErrMsg } from "./FulfillmentShared";
 import { deliveryTypeLabel } from "./DeliveryProof";
+import { code128Svg } from "./Code128";
 
 // Cetak dokumen menu Pengiriman: surat jalan & label per pelanggan, daftar kiriman ekspedisi.
 
@@ -14,6 +15,7 @@ const CSS = `
   .to-t{font-size:10px;letter-spacing:2px;color:#555}.to{font-size:20px;font-weight:bold}.addr{font-size:13px;margin:4px 0 8px}
   .meta{display:flex;justify-content:space-between;border-top:1px solid #111;border-bottom:1px solid #111;padding:6px 0;font-size:11px}
   .inv{font-size:11px;margin-top:4px}.box{font-size:16px;font-weight:bold;margin-top:8px;text-align:right}
+  .bc{text-align:center;margin-top:8px;font-family:monospace;font-size:11px;letter-spacing:1px}
   .hd{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:8px}.kp{margin:10px 0}
   table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:4px 6px;text-align:left}.r{text-align:right}
   .sg{display:flex;justify-content:space-around;margin-top:40px;text-align:center}.copy{margin-top:16px;font-size:11px;font-weight:bold}
@@ -57,19 +59,21 @@ export function printDocs(ids: string[], kind: "label" | "do") {
           <div class="addr">${address(cust)}<br/>${cust.phone ? "Telp " + esc(cust.phone) : ""}</div>
           <div class="meta"><div>Surat Jalan<br/><b>${doNo}</b></div><div>${esc(deliveryTypeLabel(s0.delivery_type))}<br/><b>${esc(s0.delivery_courier || "-")}</b></div></div>
           <div class="inv">Faktur: ${sales.map((s) => esc(s.invoice_no)).join(", ")}</div>
+          ${s0.delivery_order_no ? `<div class="bc">${code128Svg(s0.delivery_order_no)}<div>${doNo}</div></div>` : ""}
           <div class="box">Koli: ____ / ____</div>
         </div></div>`;
       let no = 0;
       const rows = sales.flatMap((s) => (s.items || []).map((it: any) =>
         `<tr><td>${++no}</td><td>${esc(s.invoice_no)}</td><td>${esc(it.product?.name)}</td><td>${esc(it.batch_number)}</td><td class="r">${Number(it.quantity ?? it.qty ?? 0)}</td><td>${esc(it.unit?.name)}</td></tr>`)).join("");
-      // Sopir: 3 rangkap, arsip Perusahaan / Sopir / Apotek
-      const copies = s0.delivery_type === "SOPIR" ? ["Lembar 1: Perusahaan", "Lembar 2: Sopir", "Lembar 3: Apotek"] : [""];
+      // Sopir / Sales: 3 rangkap, arsip Perusahaan / pembawa / Apotek
+      const carrier = ({ SOPIR: "Sopir", SALES: "Sales" } as Record<string, string>)[s0.delivery_type];
+      const copies = carrier ? ["Lembar 1: Perusahaan", `Lembar 2: ${carrier}`, "Lembar 3: Apotek"] : [""];
       return copies.map((copy) => `<div class="page">
         <div class="hd"><div><b style="font-size:16px">${esc(co.name)}</b><br/>${esc(co.address)}<br/>${esc(co.phone)}</div>
           <div style="text-align:right"><b style="font-size:18px">SURAT JALAN</b><br/>No: <b>${doNo}</b><br/>Tanggal: ${dateOf(s0)}</div></div>
         <div class="kp">Kepada: <b>${esc(cust.name)}</b><br/>${address(cust)}<br/>${esc(deliveryTypeLabel(s0.delivery_type))}: ${esc(s0.delivery_courier || "-")}</div>
         <table><thead><tr><th>No</th><th>Faktur</th><th>Nama Obat</th><th>Batch</th><th>Qty</th><th>Satuan</th></tr></thead><tbody>${rows}</tbody></table>
-        ${sign(["Pengirim", s0.delivery_type === "SOPIR" ? "Sopir" : "Pembawa", "Penerima (nama, ttd, cap)"])}
+        ${sign(["Pengirim", carrier || "Pembawa", "Penerima (nama, ttd, cap)"])}
         ${copy ? `<div class="copy">${copy}</div>` : ""}
       </div>`).join("");
     }).join("")

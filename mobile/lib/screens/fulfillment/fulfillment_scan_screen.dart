@@ -55,6 +55,7 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
   bool get _working => _busy || _pending > 0;
 
   final _input = TextEditingController();
+  final _fakturInput = TextEditingController();
   final _focus = FocusNode();
   Timer? _clock;
   int _clockTick = 0;
@@ -74,7 +75,7 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
       if (mounted && _isPick && _d?.pickStartedAt != null) setState(() {});
       // Menunggu cetak: cek status tiap 3 detik (bila kabar dari server terlewat)
       final d = _d;
-      if (mounted && !_loading && d != null && !_isPick && d.fulfillmentStatus == 'MENUNGGU_CETAK' && _clockTick++ % 3 == 0) _load();
+      if (mounted && !_loading && d != null && !_isPick && d.fulfillmentStatus == 'MENUNGGU_CETAK' && !d.isPrinted && _clockTick++ % 3 == 0) _load();
     });
     _sub = NotificationService.events.listen((e) {
       final d = _d;
@@ -97,6 +98,7 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
     _clock?.cancel();
     _sub?.cancel();
     _input.dispose();
+    _fakturInput.dispose();
     _focus.dispose();
     _view.dispose();
     super.dispose();
@@ -492,7 +494,7 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
       _isPick ? 'Selesai picking ${_d!.invoiceNo}?' : 'Setuju semua item ${_d!.invoiceNo}?',
       _isPick
           ? (_d!.checkerId != null ? 'Item revisi dikirim kembali ke checker ${_d!.checkerName}.' : 'Nota masuk antrian Checker.')
-          : 'Semua item sesuai. Stok & jurnal dibukukan. Berikutnya: CETAK FAKTUR — setelah tercetak nota otomatis masuk Pengiriman.',
+          : 'Semua item sesuai. Stok & jurnal dibukukan. Berikutnya: CETAK FAKTUR, lalu scan barcode faktur untuk masuk Pengiriman.',
       yes: _isPick ? 'Selesai' : 'Setuju Semua',
       color: AppTheme.success,
     );
@@ -1009,8 +1011,8 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
     );
   }
 
-  // ── Cetak Faktur & Kirim ke Pengiriman (checker) ──
-  // Tetap tampil setelah tercetak (SIAP_KIRIM) supaya checker melihat konfirmasi "masuk Pengiriman"
+  // ── Cetak Faktur → scan barcode faktur → Pengiriman (checker) ──
+  // Tetap tampil setelah masuk Pengiriman (SIAP_KIRIM) supaya checker melihat konfirmasinya
   bool _awaitingPrint(FulfillmentDetail d) =>
       !_isPick && (d.fulfillmentStatus == 'MENUNGGU_CETAK' || (d.fulfillmentStatus == 'SIAP_KIRIM' && d.isPrinted));
 
@@ -1042,9 +1044,44 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
     }
   }
 
+  bool _fakturOpen = false; // kamera scan faktur sedang terbuka
+
+  /// Scan barcode di kertas faktur. Cocok → pengecekan selesai, nota masuk Pengiriman.
+  Future<void> _handover(String raw) async {
+    final code = raw.trim();
+    _fakturInput.clear();
+    if (code.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final msg = await FulfillmentService.handover(_saleId, code);
+      _feedback(true, msg);
+      HapticFeedback.mediumImpact();
+      if (_fakturOpen && mounted) {
+        _fakturOpen = false;
+        Navigator.of(context).pop();
+      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppTheme.success, content: Text(msg)));
+      await _load();
+    } catch (e) {
+      _feedback(false, _err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _fakturCamera() async {
+    _view.value = null;
+    _fakturOpen = true;
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => LabelCameraScreen(
+            view: _view, onCode: _handover, title: 'Scan barcode faktur', hint: 'Arahkan kamera ke barcode di kertas faktur ${_d?.invoiceNo ?? ''}.')));
+    _fakturOpen = false;
+  }
+
   Widget _printPanel(FulfillmentDetail d) {
     final job = d.printJob;
     final printed = d.isPrinted;
+    final handed = d.fulfillmentStatus == 'SIAP_KIRIM'; // faktur sudah discan, masuk Pengiriman
     final pending = job?.pending ?? false;
     String two(int n) => n.toString().padLeft(2, '0');
     String hm(DateTime? t) => t == null ? '-' : '${two(t.hour)}:${two(t.minute)}';
@@ -1067,10 +1104,14 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
     String status;
     Color statusColor;
     IconData statusIcon;
-    if (printed) {
-      status = 'Faktur dicetak ${hm(d.printedAt)}${job != null && job.stationName.isNotEmpty ? ' di ${job.stationName}' : ''} dan nota sudah masuk Pengiriman. Ambil faktur di printer & sertakan di paket.';
+    if (handed) {
+      status = 'Pengecekan selesai. Nota sudah masuk Pengiriman. Sertakan faktur di paket.';
       statusColor = AppTheme.success;
       statusIcon = Icons.check_circle;
+    } else if (printed) {
+      status = 'Faktur dicetak ${hm(d.printedAt)}${job != null && job.stationName.isNotEmpty ? ' di ${job.stationName}' : ''}. Ambil faktur di printer, lalu scan barcode-nya.';
+      statusColor = AppTheme.secondary;
+      statusIcon = Icons.qr_code_scanner;
     } else if (job?.status == 'PROSES') {
       status = 'Sedang dicetak di ${job!.stationName}...';
       statusColor = AppTheme.secondary;
@@ -1111,7 +1152,7 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
           const SizedBox(height: 12),
           step(2, 'Cetak Faktur', 'Tercetak di PC Stasiun Cetak & tercatat otomatis', done: printed, active: !printed),
           const SizedBox(height: 12),
-          step(3, 'Masuk Pengiriman', 'Otomatis setelah faktur tercetak', done: printed, active: false),
+          step(3, 'Scan barcode faktur', 'Pengecekan selesai, nota masuk Pengiriman', done: handed, active: printed && !handed),
         ]),
       ),
       const SizedBox(height: 14),
@@ -1125,19 +1166,41 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
         ]),
       ),
       const SizedBox(height: 18),
-      _bigButton(
-        printed ? 'SUDAH DICETAK' : (pending ? 'MENUNGGU PRINTER...' : 'CETAK FAKTUR'),
-        printed ? Icons.check : Icons.print,
-        AppTheme.secondary,
-        printed || pending || _busy ? null : _printFaktur,
-      ),
-      if (printed) ...[
+      if (!printed)
+        _bigButton(pending ? 'MENUNGGU PRINTER...' : 'CETAK FAKTUR', Icons.print, AppTheme.secondary, pending || _busy ? null : _printFaktur),
+      if (printed && !handed) ...[
+        ValueListenableBuilder<ScanView?>(
+          valueListenable: _view,
+          builder: (_, v, __) => v != null && !v.ok
+              ? Padding(padding: const EdgeInsets.only(bottom: 10), child: ScanResultPanel(view: v))
+              : const SizedBox.shrink(),
+        ),
+        TextField(
+          controller: _fakturInput,
+          autofocus: true,
+          enabled: !_busy,
+          textInputAction: TextInputAction.done,
+          onSubmitted: _handover,
+          style: const TextStyle(fontSize: 16),
+          decoration: const InputDecoration(
+            labelText: 'Barcode faktur',
+            hintText: 'Scan barcode di kertas faktur',
+            prefixIcon: Icon(Icons.qr_code_scanner),
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _bigButton('SCAN FAKTUR DENGAN KAMERA', Icons.photo_camera_outlined, AppTheme.secondary, _busy ? null : _fakturCamera),
+      ],
+      if (handed) ...[
         const SizedBox(height: 10),
         _bigButton(_myGroup.where((g) => g.id != _saleId).isNotEmpty ? 'INVOICE BERIKUTNYA' : 'SELESAI', Icons.done_all, AppTheme.success, _nextOrClose),
       ],
       const SizedBox(height: 8),
       Text(
-        printed ? 'Faktur fisik wajib ikut paket — petugas Pengiriman akan scan barcode-nya.' : 'Order baru masuk menu Pengiriman setelah faktur tercetak.',
+        handed
+            ? 'Faktur fisik wajib ikut paket — petugas Pengiriman akan scan barcode-nya.'
+            : (printed ? 'Nota baru masuk Pengiriman setelah barcode faktur discan.' : 'Order baru masuk menu Pengiriman setelah faktur dicetak & discan.'),
         textAlign: TextAlign.center,
         style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
       ),

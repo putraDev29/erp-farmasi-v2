@@ -239,16 +239,14 @@ func (h *SalesHandler) FinishPrintJob(c *gin.Context) {
 	tx.Model(&job).Updates(map[string]interface{}{"status": "DICETAK", "printed_at": now})
 	tx.Exec(`UPDATE sales SET is_printed = true, print_count = COALESCE(print_count, 0) + 1, printed_at = ?, printed_by = ?, updated_at = ?
 		WHERE id = ?`, now, job.RequestedBy, now, job.SaleID)
-	// Faktur tercetak = nota langsung masuk menu Pengiriman (bukti fisik dicek lewat scan wajib di Pengiriman)
-	tx.Exec("UPDATE sales SET fulfillment_status = ? WHERE id = ? AND fulfillment_status = ?", ffReady, job.SaleID, ffWaitPrint)
-	note := fmt.Sprintf("Faktur dicetak %s oleh %s di %s, masuk Pengiriman", now.Format("15:04"), job.RequestedByName, job.StationName)
+	// Nota baru masuk Pengiriman setelah checker scan barcode di kertas faktur (HandoverFulfillment)
+	note := fmt.Sprintf("Faktur dicetak %s oleh %s di %s, menunggu checker scan faktur", now.Format("15:04"), job.RequestedByName, job.StationName)
 	ffLog(tx, companyID, job.SaleID, nil, "CHECK", "PRINTED", "", "", 0, note, job.RequestedBy)
 	if err := tx.Commit().Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan", err.Error())
 		return
 	}
-	pushFulfillment(job.SaleID, "printed", uuid.Nil, "Faktur "+job.InvoiceNo+" sudah dicetak\nAmbil faktur di "+job.StationName+" dan sertakan di paket. Nota sudah masuk Pengiriman.", job.RequestedBy)
-	pushFulfillmentWeb(job.SaleID, "ready_to_ship", note)
+	pushFulfillment(job.SaleID, "printed", uuid.Nil, "Faktur "+job.InvoiceNo+" sudah dicetak\nAmbil faktur di "+job.StationName+", lalu scan barcode-nya di HP untuk menyelesaikan pengecekan.", job.RequestedBy)
 	utils.SendSuccess(c, note, nil)
 }
 
@@ -295,10 +293,10 @@ func (h *SalesHandler) HandoverFulfillment(c *gin.Context) {
 	database.DB.Model(&models.Sale{}).Where("id = ? AND fulfillment_status = ?", sale.ID, ffWaitPrint).
 		Updates(map[string]interface{}{"fulfillment_status": ffReady, "updated_by": userID})
 	ffLog(database.DB, companyID, sale.ID, nil, "CHECK", "HANDOVER", "", "", 0,
-		fmt.Sprintf("Faktur fisik discan %s jam %s, masuk Pengiriman", ffUserName(userID), now.Format("15:04")), userID)
+		fmt.Sprintf("Nota %s sudah dicetak & sudah masuk box - %s (scan jam %s). Masuk Pengiriman.", sale.InvoiceNo, ffUserName(userID), now.Format("15:04")), userID)
 	pushFulfillmentWeb(sale.ID, "ready_to_ship", "")
 	out, _, _ := loadFulfillmentDetail(database.DB, companyID, id, false)
-	utils.SendSuccess(c, "Faktur "+sale.InvoiceNo+" masuk menu Pengiriman", out)
+	utils.SendSuccess(c, "Nota "+sale.InvoiceNo+" sudah masuk box. Tekan SELESAI.", out)
 }
 
 // normalizeInvoiceBarcode: hasil scan dibandingkan tanpa beda huruf besar/kecil & spasi.

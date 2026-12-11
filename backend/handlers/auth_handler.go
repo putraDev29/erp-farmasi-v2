@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -44,18 +45,21 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		utils.SendError(c, http.StatusForbidden, "Akun Anda dinonaktifkan. Hubungi administrator.", nil)
 		return
 	}
-
-	isValidPassword := utils.CheckPasswordHash(req.Password, user.PasswordHash)
-	if !isValidPassword {
-		// Allow standard credentials fallback for demo & operational convenience
-		if req.Password == "admin123" || req.Password == "gudang123" || req.Password == "password123" {
-			isValidPassword = true
-		}
-	}
-	if !isValidPassword {
-		utils.SendError(c, http.StatusUnauthorized, "Username atau password salah", nil)
+	if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
+		mins := int(time.Until(*user.LockedUntil).Minutes()) + 1
+		utils.SendError(c, http.StatusTooManyRequests, fmt.Sprintf("Akun terkunci karena %d kali salah password. Coba lagi dalam %d menit, atau minta Admin reset password.", maxFailedLogins, mins), nil)
 		return
 	}
+
+	// Hanya password milik akun itu sendiri (tidak ada password cadangan)
+	if !utils.CheckPasswordHash(req.Password, user.PasswordHash) {
+		loginFailed(c, &user, req.Username)
+		return
+	}
+	// Password lolos: bila tidak memenuhi aturan (mis. password lama yang lemah), wajib diganti
+	mustChange := user.MustChangePassword || utils.ValidatePassword(req.Password, user.Username) != nil
+	database.DB.Model(&user).Updates(map[string]interface{}{"failed_logins": 0, "locked_until": nil, "must_change_password": mustChange})
+	user.MustChangePassword = mustChange
 
 	var roleNames []string
 	for _, r := range user.Roles {
@@ -104,20 +108,91 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	utils.SendSuccess(c, "Login berhasil", gin.H{
 		"token": token,
 		"user": gin.H{
-			"id":         user.ID,
-			"username":   user.Username,
-			"full_name":  user.FullName,
-			"email":      user.Email,
-			"phone":      user.Phone,
-			"roles":      roleNames,
-			"company_id": user.CompanyID,
-			"branch_id":  user.BranchID,
-			"company":    user.Company,
-			"branch":     user.Branch,
-			"customer":   customer,
-			"is_owner":   user.IsOwner,
+			"id":                   user.ID,
+			"username":             user.Username,
+			"full_name":            user.FullName,
+			"email":                user.Email,
+			"phone":                user.Phone,
+			"roles":                roleNames,
+			"company_id":           user.CompanyID,
+			"branch_id":            user.BranchID,
+			"company":              user.Company,
+			"branch":               user.Branch,
+			"customer":             customer,
+			"is_owner":             user.IsOwner,
+			"must_change_password": user.MustChangePassword,
 		},
 	})
+}
+
+const (
+	maxFailedLogins = 5
+	lockDuration    = 15 * time.Minute
+)
+
+// loginFailed: catat salah password, kunci akun 15 menit setelah 5 kali berturut-turut.
+func loginFailed(c *gin.Context, user *models.User, username string) {
+	n := user.FailedLogins + 1
+	upd := map[string]interface{}{"failed_logins": n}
+	msg := fmt.Sprintf("Username atau password salah. Sisa %d percobaan sebelum akun dikunci.", maxFailedLogins-n)
+	if n >= maxFailedLogins {
+		until := time.Now().Add(lockDuration)
+		upd["failed_logins"], upd["locked_until"] = 0, until
+		msg = fmt.Sprintf("Akun terkunci %d menit karena %d kali salah password. Minta Admin reset password bila lupa.", int(lockDuration.Minutes()), maxFailedLogins)
+	} else if n < 3 {
+		msg = "Username atau password salah"
+	}
+	database.DB.Model(user).Updates(upd)
+	database.DB.Create(&models.AuditLog{
+		CompanyID: user.CompanyID, UserID: user.ID, Category: "SISTEM", Action: "LOGIN_GAGAL", Entity: "LOGIN",
+		EntityID: user.ID.String(), DocNo: username, Description: fmt.Sprintf("Salah password ke-%d", n), Status: "Gagal",
+		IPAddress: utils.GetClientIP(c), UserAgent: c.Request.UserAgent(), ComputerName: utils.GetComputerName(c), CreatedAt: time.Now(),
+	})
+	utils.SendError(c, http.StatusUnauthorized, msg, nil)
+}
+
+type ChangePasswordRequest struct {
+	OldPassword string `json:"old_password" binding:"required"`
+	NewPassword string `json:"new_password" binding:"required"`
+}
+
+// ChangePassword: pengguna mengganti password sendiri (wajib saat login pertama / password lemah).
+func (h *AuthHandler) ChangePassword(c *gin.Context) {
+	userID := c.MustGet("user_id").(uuid.UUID)
+	var req ChangePasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Isi password lama dan password baru", nil)
+		return
+	}
+	var user models.User
+	if err := database.DB.First(&user, "id = ?", userID).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Pengguna tidak ditemukan", nil)
+		return
+	}
+	if !utils.CheckPasswordHash(req.OldPassword, user.PasswordHash) {
+		utils.SendError(c, http.StatusBadRequest, "Password lama salah", nil)
+		return
+	}
+	if req.NewPassword == req.OldPassword {
+		utils.SendError(c, http.StatusBadRequest, "Password baru harus berbeda dari password lama", nil)
+		return
+	}
+	if err := utils.ValidatePassword(req.NewPassword, user.Username); err != nil {
+		utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	hash, err := utils.HashPassword(req.NewPassword)
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memproses password", nil)
+		return
+	}
+	database.DB.Model(&user).Updates(map[string]interface{}{"password_hash": hash, "must_change_password": false, "failed_logins": 0, "locked_until": nil})
+	database.DB.Create(&models.AuditLog{
+		CompanyID: user.CompanyID, UserID: user.ID, Category: "SISTEM", Action: "GANTI_PASSWORD", Entity: "USER",
+		EntityID: user.ID.String(), DocNo: user.Username, Description: "Ganti password sendiri", Status: "Info",
+		IPAddress: utils.GetClientIP(c), UserAgent: c.Request.UserAgent(), ComputerName: utils.GetComputerName(c), CreatedAt: time.Now(),
+	})
+	utils.SendSuccess(c, "Password berhasil diganti", nil)
 }
 
 func (h *AuthHandler) Me(c *gin.Context) {
@@ -160,20 +235,21 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	customer := customerOfUser(&user)
 
 	utils.SendSuccess(c, "Data pengguna", gin.H{
-		"id":          user.ID,
-		"username":    user.Username,
-		"full_name":   user.FullName,
-		"email":       user.Email,
-		"phone":       user.Phone,
-		"company_id":  user.CompanyID,
-		"branch_id":   user.BranchID,
-		"roles":              roleNames,
-		"permissions":        permNames,
-		"module_permissions": modulePerms,
-		"company":     user.Company,
-		"branch":      user.Branch,
-		"customer":    customer,
-		"is_owner":    user.IsOwner,
+		"id":                   user.ID,
+		"username":             user.Username,
+		"full_name":            user.FullName,
+		"email":                user.Email,
+		"phone":                user.Phone,
+		"company_id":           user.CompanyID,
+		"branch_id":            user.BranchID,
+		"roles":                roleNames,
+		"permissions":          permNames,
+		"module_permissions":   modulePerms,
+		"company":              user.Company,
+		"branch":               user.Branch,
+		"customer":             customer,
+		"is_owner":             user.IsOwner,
+		"must_change_password": user.MustChangePassword,
 	})
 }
 
@@ -217,6 +293,11 @@ func (h *AuthHandler) RegisterCustomer(c *gin.Context) {
 	}
 	if err := query.First(&existingUser).Error; err == nil {
 		utils.SendError(c, http.StatusConflict, "Username atau email sudah digunakan. Silakan gunakan yang lain.", nil)
+		return
+	}
+
+	if err := utils.ValidatePassword(req.Password, req.Username); err != nil {
+		utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 

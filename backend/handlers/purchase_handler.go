@@ -6912,3 +6912,83 @@ func purchaseReturnInventoryEntries(tx *gorm.DB, companyID uuid.UUID, inventoryA
 	}
 	return entries
 }
+
+// GetCheapestPrice: harga beli terakhir per supplier untuk satu produk, dalam satuan dasar,
+// urut dari yang termurah. Dipakai popup "Harga Termurah" saat memilih item di Pesanan Pembelian.
+// Harga = (harga x qty - potongan) / qty / isi satuan, dari faktur pembelian yang sudah diverifikasi.
+func (h *PurchaseHandler) GetCheapestPrice(c *gin.Context) {
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	productID, err := uuid.Parse(c.Query("product_id"))
+	if err != nil {
+		utils.SendError(c, http.StatusBadRequest, "product_id tidak valid", nil)
+		return
+	}
+	type row struct {
+		SupplierID   uuid.UUID `json:"supplier_id"`
+		SupplierCode string    `json:"supplier_code"`
+		SupplierName string    `json:"supplier_name"`
+		InvoiceNo    string    `json:"invoice_no"`
+		Date         time.Time `json:"date"`
+		BasePrice    float64   `json:"base_price"`
+		BaseUnit     string    `json:"base_unit"`
+		BuyCount     int       `json:"buy_count"`
+		UnitPrice    float64   `json:"unit_price"` // dalam satuan ?unit_id (default satuan dasar)
+		UnitName     string    `json:"unit_name"`
+	}
+	var rows []row
+	err = database.DB.Raw(`
+		WITH h AS (
+			SELECT p.supplier_id, p.invoice_no, p.date, pi.created_at,
+				((pi.qty * pi.unit_price - COALESCE(pi.discount, 0)) / NULLIF(pi.qty, 0))
+					/ COALESCE(NULLIF(CASE WHEN pi.unit_id = pr.base_unit_id THEN 1 ELSE uc.multiplier END, 0), 1) AS base_price
+			FROM purchase_items pi
+			JOIN purchases p ON p.id = pi.purchase_id
+			JOIN products pr ON pr.id = pi.product_id
+			LEFT JOIN LATERAL (SELECT multiplier FROM unit_conversions
+				WHERE product_id = pi.product_id AND from_unit_id = pi.unit_id AND deleted_at IS NULL LIMIT 1) uc ON true
+			WHERE p.company_id = ? AND pi.product_id = ? AND pi.qty > 0
+			  AND p.deleted_at IS NULL AND pi.deleted_at IS NULL AND COALESCE(p.status, '') <> 'CANCELLED'
+			  AND (p.is_verified = true OR p.verification_status IN ('APPROVED', 'SELESAI'))
+		)
+		SELECT DISTINCT ON (h.supplier_id) h.supplier_id, s.code AS supplier_code, s.name AS supplier_name,
+			h.invoice_no, h.date, ROUND(h.base_price::numeric, 2) AS base_price,
+			COALESCE((SELECT u.name FROM products pr JOIN units u ON u.id = pr.base_unit_id WHERE pr.id = ?), '') AS base_unit,
+			COUNT(*) OVER (PARTITION BY h.supplier_id) AS buy_count
+		FROM h JOIN suppliers s ON s.id = h.supplier_id
+		ORDER BY h.supplier_id, h.date DESC, h.created_at DESC`, companyID, productID, productID).Scan(&rows).Error
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil harga termurah", err.Error())
+		return
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].BasePrice < rows[j].BasePrice })
+	// Harga default = harga beli di master barang (per satuan baris bila ada di konversi satuan)
+	var u struct {
+		Multiplier float64
+		Name       string
+		BasePrice  float64
+	}
+	uid, _ := uuid.Parse(c.Query("unit_id"))
+	database.DB.Raw(`SELECT COALESCE((SELECT uc.multiplier FROM unit_conversions uc WHERE uc.product_id = p.id AND uc.from_unit_id = ?
+			AND uc.deleted_at IS NULL AND uc.multiplier > 0 LIMIT 1), 1) AS multiplier,
+		COALESCE((SELECT name FROM units WHERE id = ?), (SELECT name FROM units WHERE id = p.base_unit_id), '') AS name,
+		COALESCE(p.purchase_price, 0) AS base_price
+		FROM products p WHERE p.id = ?`, uid, uid, productID).Scan(&u)
+	mult, unitName := u.Multiplier, u.Name
+	if mult <= 0 {
+		mult = 1
+	}
+	for i := range rows {
+		rows[i].UnitPrice = math.Round(rows[i].BasePrice*mult*100) / 100
+		rows[i].UnitName = rows[i].BaseUnit
+		if unitName != "" {
+			rows[i].UnitName = unitName
+		}
+	}
+	defPrice := math.Round(u.BasePrice*mult*100) / 100
+	var convPrice float64
+	database.DB.Raw("SELECT COALESCE(purchase_price, 0) FROM unit_conversions WHERE product_id = ? AND from_unit_id = ? AND deleted_at IS NULL LIMIT 1", productID, uid).Scan(&convPrice)
+	if convPrice > 0 {
+		defPrice = convPrice
+	}
+	utils.SendSuccess(c, "Harga beli terakhir per supplier", gin.H{"rows": rows, "default_price": defPrice, "unit_name": unitName})
+}

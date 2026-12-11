@@ -290,7 +290,7 @@ class _FulfillmentQueueViewState extends State<FulfillmentQueueView> {
     final late = left != null && left <= 0;
     final unprinted = it.fulfillmentStatus == 'MENUNGGU_CETAK' && !it.isPrinted;
     final toHandover = it.fulfillmentStatus == 'MENUNGGU_CETAK' && it.isPrinted;
-    final accent = late || unprinted ? AppTheme.error : (toHandover ? AppTheme.success : AppTheme.secondary);
+    final accent = late || unprinted ? AppTheme.error : AppTheme.secondary;
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
@@ -334,8 +334,8 @@ class _FulfillmentQueueViewState extends State<FulfillmentQueueView> {
             if (toHandover)
               const Padding(
                 padding: EdgeInsets.only(top: 6),
-                child: Text('Faktur sudah dicetak, nota masuk Pengiriman.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.success, fontWeight: FontWeight.w600)),
+                child: Text('Faktur sudah dicetak. Scan barcode faktur untuk menyelesaikan pengecekan.',
+                    style: TextStyle(fontSize: 12, color: AppTheme.secondary, fontWeight: FontWeight.w600)),
               ),
             if (it.pendingCancels > 0)
               const Padding(

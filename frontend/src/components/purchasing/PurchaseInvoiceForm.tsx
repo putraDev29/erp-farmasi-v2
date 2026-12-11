@@ -47,6 +47,7 @@ import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
 import { NotaDiscountModeToggle, NotaDiscountMode, inferNotaDiscountMode } from "@/components/common/NotaDiscountModeToggle";
 import RequiredSupplierInvoiceModal from "@/components/common/RequiredSupplierInvoiceModal";
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
+import { useFormDraft } from "@/lib/formDraft";
 
 export interface InvoiceItemRow {
   product_id: string;
@@ -930,6 +931,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       });
     },
     onSuccess: () => {
+      formDraft.clear();
       queryClient.invalidateQueries({ queryKey: ["purchases"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["inventory-balances"] });
@@ -1009,8 +1011,50 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
     }
   };
 
+  // Draft otomatis (jaringan putus / PC mati / logout otomatis)
+  const formDraft = useFormDraft({
+    key: `pi:${isEdit && invoiceId ? invoiceId : "new"}`,
+    label: "Pembelian",
+    data: { includeBiayaData, invoiceDate, selectedSupplier, warehouseId, ppnType, selectedPO, pbfInvoiceNo, pbfDeliveryOrderNo, taxInvoiceNo, items, notes, deliveryMethod, spType, dueDate, taxPercent, taxCheckbox, nominalDiscount, discountPercent, notaDiscountPercent, extraFee, extraFeeCheckbox, paidAmount, paymentStatus, payAccount, dpAmount, bayarTunai, bayarDeposit, bayarKredit, cashAccountId, notaModeChoice },
+    apply: (d: any) => {
+      if ("includeBiayaData" in d) setIncludeBiayaData(d.includeBiayaData as any);
+      if ("invoiceDate" in d) setInvoiceDate(d.invoiceDate as any);
+      if ("selectedSupplier" in d) setSelectedSupplier(d.selectedSupplier as any);
+      if ("warehouseId" in d) setWarehouseId(d.warehouseId as any);
+      if ("ppnType" in d) setPpnType(d.ppnType as any);
+      if ("selectedPO" in d) setSelectedPO(d.selectedPO as any);
+      if ("pbfInvoiceNo" in d) setPbfInvoiceNo(d.pbfInvoiceNo as any);
+      if ("pbfDeliveryOrderNo" in d) setPbfDeliveryOrderNo(d.pbfDeliveryOrderNo as any);
+      if ("taxInvoiceNo" in d) setTaxInvoiceNo(d.taxInvoiceNo as any);
+      if ("items" in d) setItems(d.items as any);
+      if ("notes" in d) setNotes(d.notes as any);
+      if ("deliveryMethod" in d) setDeliveryMethod(d.deliveryMethod as any);
+      if ("spType" in d) setSpType(d.spType as any);
+      if ("dueDate" in d) setDueDate(d.dueDate as any);
+      if ("taxPercent" in d) setTaxPercent(d.taxPercent as any);
+      if ("taxCheckbox" in d) setTaxCheckbox(d.taxCheckbox as any);
+      if ("nominalDiscount" in d) setNominalDiscount(d.nominalDiscount as any);
+      if ("discountPercent" in d) setDiscountPercent(d.discountPercent as any);
+      if ("notaDiscountPercent" in d) setNotaDiscountPercent(d.notaDiscountPercent as any);
+      if ("extraFee" in d) setExtraFee(d.extraFee as any);
+      if ("extraFeeCheckbox" in d) setExtraFeeCheckbox(d.extraFeeCheckbox as any);
+      if ("paidAmount" in d) setPaidAmount(d.paidAmount as any);
+      if ("paymentStatus" in d) setPaymentStatus(d.paymentStatus as any);
+      if ("payAccount" in d) setPayAccount(d.payAccount as any);
+      if ("dpAmount" in d) setDpAmount(d.dpAmount as any);
+      if ("bayarTunai" in d) setBayarTunai(d.bayarTunai as any);
+      if ("bayarDeposit" in d) setBayarDeposit(d.bayarDeposit as any);
+      if ("bayarKredit" in d) setBayarKredit(d.bayarKredit as any);
+      if ("cashAccountId" in d) setCashAccountId(d.cashAccountId as any);
+      if ("notaModeChoice" in d) setNotaModeChoice(d.notaModeChoice as any);
+    },
+    ready: !isEdit || items.length > 0,
+    hasContent: items.length > 0 || Boolean(selectedSupplier),
+  });
+
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs select-none gap-1 overflow-y-auto md:overflow-hidden">
+      {formDraft.banner}
       {/* 1. Header: [< Pembelian Baru] + User Profile */}
       <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-1 gap-1 shrink-0">
         <div className="flex items-center gap-1.5">

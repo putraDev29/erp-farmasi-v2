@@ -9,7 +9,7 @@ const fulfillmentStatusLabel = {
   'PERLU_REVISI': 'Stok kurang — menunggu Admin',
   'MENUNGGU_CEK': 'Menunggu Checker',
   'CEK': 'Sedang Dicek',
-  'MENUNGGU_CETAK': 'Lulus cek • Cetak faktur',
+  'MENUNGGU_CETAK': 'Lulus cek • Cetak & scan faktur',
   'SIAP_KIRIM': 'Siap Kirim',
   'BATAL': 'Dibatalkan pelanggan',
 };

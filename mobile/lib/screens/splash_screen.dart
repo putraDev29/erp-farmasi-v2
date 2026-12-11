@@ -8,6 +8,7 @@ import 'driver/driver_main_screen.dart';
 import 'customer/customer_main_screen.dart';
 import 'warehouse/warehouse_main_screen.dart';
 import 'fulfillment/checker_main_screen.dart';
+import 'auth/change_password_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -34,23 +35,23 @@ class _SplashScreenState extends State<SplashScreen> {
     if (auth.isAuthenticated) {
       if (auth.isSopir) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const DriverMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const DriverMainScreen())),
         );
       } else if (auth.isChecker) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const CheckerMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const CheckerMainScreen())),
         );
       } else if (auth.isGudang) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const WarehouseMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const WarehouseMainScreen())),
         );
       } else if (auth.isSales) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const SalesMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const SalesMainScreen())),
         );
       } else {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const CustomerMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const CustomerMainScreen())),
         );
       }
     } else {

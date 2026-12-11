@@ -6,8 +6,11 @@ import 'package:provider/provider.dart';
 
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/notification_service.dart';
 import '../../services/sales_app_service.dart';
+import '../driver/driver_main_screen.dart';
 import '../auth/login_screen.dart';
+import 'incentive_screen.dart';
 import 'sales_order_form.dart';
 
 final _rp = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
@@ -29,6 +32,7 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
   @override
   Widget build(BuildContext context) {
     final name = Provider.of<AuthProvider>(context).user?.fullName ?? 'Sales';
+    NotificationService.start(); // idempoten: kabar antaran "Dibawa Sales"
     final selectedBg = WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? AppTheme.primary : Colors.white);
     final selectedFg = WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : AppTheme.textSecondary);
     // Warna sama dengan marketplace pelanggan: header, tombol & pilihan aktif hijau utama
@@ -53,6 +57,8 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
                   _ordersKey.currentState?.load();
                 }),
             _MyOrdersTab(key: _ordersKey),
+            const DeliveryTabs(),
+            IncentiveTab(active: _tab == 3),
             const _AccountTab(),
           ]),
         ),
@@ -68,6 +74,10 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
                 icon: Icon(Icons.add_shopping_cart_outlined), selectedIcon: Icon(Icons.add_shopping_cart, color: AppTheme.primaryDark), label: 'Buat Pesanan'),
             NavigationDestination(
                 icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long, color: AppTheme.primaryDark), label: 'Pesanan Saya'),
+            NavigationDestination(
+                icon: Icon(Icons.local_shipping_outlined), selectedIcon: Icon(Icons.local_shipping, color: AppTheme.primaryDark), label: 'Antar Barang'),
+            NavigationDestination(
+                icon: Icon(Icons.emoji_events_outlined), selectedIcon: Icon(Icons.emoji_events, color: AppTheme.primaryDark), label: 'Insentif'),
             NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person, color: AppTheme.primaryDark), label: 'Akun'),
           ],
         ),

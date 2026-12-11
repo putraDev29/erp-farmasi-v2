@@ -172,6 +172,18 @@ const menuItems: MenuItem[] = [
           { title: "Status Lunas BG/Cek", href: "/sales/commissions/bg-check-status" },
         ],
       },
+      {
+        title: "Insentif Sales",
+        href: "/sales/incentive",
+        children: [
+          { title: "Struktur Tim", href: "/sales/incentive/structure" },
+          { title: "Pencapaian", href: "/sales/incentive/achievement" },
+          { title: "Piutang per Sales", href: "/sales/incentive/receivables" },
+          { title: "Hitung & Bayar Insentif", href: "/sales/incentive" },
+          { title: "Pelanggan per Sales", href: "/sales/incentive/customers" },
+          { title: "Skema Insentif", href: "/sales/incentive/scheme" },
+        ],
+      },
       { title: "Faktur Pajak Keluaran", href: "/sales/tax-invoices" },
       // { title: "Ekspor CSV/XML Faktur Pajak", href: "/sales/tax-export" },
       { title: "Terminal Harga", href: "/sales/price-terminal" },
@@ -445,6 +457,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
     Point: pathname.startsWith("/sales/points"),
     "Bayar Piutang": pathname.startsWith("/sales/payments"),
     "Komisi Sales": pathname.startsWith("/sales/commissions"),
+    "Insentif Sales": pathname.startsWith("/sales/incentive"),
     // Persediaan sub-groups
     "Item Transfer": pathname.includes("/inventory/transfer"),
     // Akuntansi sub-groups

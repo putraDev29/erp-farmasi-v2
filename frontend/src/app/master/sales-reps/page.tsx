@@ -15,8 +15,22 @@ import {
   UserCheck
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { SALES_LEVELS, LEVEL_RANK, rupiah } from "@/components/sales/incentiveShared";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
+
+const EMPTY_STRUCT = {
+  level: "SALES",
+  parent_id: "",
+  territory_id: "",
+  monthly_target: 0,
+  custom_rate: false,
+  override_rate: 0,
+  is_active: true,
+  effective_date: "",
+  orig_level: "",
+  orig_parent: "",
+};
 
 export default function SalesRepsPage() {
   const queryClient = useQueryClient();
@@ -47,8 +61,9 @@ export default function SalesRepsPage() {
     contact_person: "",
     email: "",
     notes: "",
-    commission_rate: 2.5,
+    commission_rate: 0,
     user_id: "",
+    ...EMPTY_STRUCT,
   });
 
   // Akun login yang bisa dihubungkan (role Sales)
@@ -65,6 +80,11 @@ export default function SalesRepsPage() {
     },
   });
 
+  const { data: territories = [] } = useQuery({
+    queryKey: ["territories-all"],
+    queryFn: async () => (await api.get("/territories")).data?.data || [],
+  });
+
   // Fetch Sales Reps
   const { data: salesReps = [], isLoading } = useQuery({
     queryKey: ["sales-reps", searchParam, sortBy, sortDir],
@@ -75,12 +95,24 @@ export default function SalesRepsPage() {
   });
 
   const selectedRep = salesReps.find((s: any) => s.id === selectedId);
+  const repName = (id?: string) => salesReps.find((r: any) => r.id === id)?.name || "-";
+  // Pilihan atasan: level lebih tinggi, bukan diri sendiri
+  const parentOptions = salesReps.filter((r: any) => r.id !== formData.id && (LEVEL_RANK[r.level || "SALES"] || 1) > (LEVEL_RANK[formData.level] || 1));
+  const structureChanged = isEditing && (formData.level !== formData.orig_level || (formData.parent_id || "") !== (formData.orig_parent || ""));
 
   // Save Mutation
   const saveMutation = useMutation({
     mutationFn: async (form: typeof formData) => {
-      const { id, ...rest } = form;
-      const payload = { ...rest, ...(id ? { id } : {}), user_id: form.user_id || null } as any;
+      const { id, orig_level, orig_parent, ...rest } = form;
+      const payload = {
+        ...rest, ...(id ? { id } : {}),
+        user_id: form.user_id || null,
+        parent_id: form.parent_id || null,
+        territory_id: form.territory_id || null,
+        monthly_target: Number(form.monthly_target) || 0,
+        commission_rate: Number(form.commission_rate) || 0,
+        override_rate: Number(form.override_rate) || 0,
+      } as any;
       if (isEditing && payload.id) {
         return await api.put(`/sales-reps/${payload.id}`, payload);
       }
@@ -122,8 +154,9 @@ export default function SalesRepsPage() {
       contact_person: "",
       email: "",
       notes: "",
-      commission_rate: 2.5,
+      commission_rate: 0,
       user_id: "",
+      ...EMPTY_STRUCT,
     });
     setIsEditing(false);
   };
@@ -151,8 +184,18 @@ export default function SalesRepsPage() {
       contact_person: target.contact_person || "",
       email: target.email || "",
       notes: target.notes || "",
-      commission_rate: target.commission_rate || 2.5,
+      commission_rate: Number(target.commission_rate) || 0,
       user_id: target.user_id || "",
+      level: target.level || "SALES",
+      parent_id: target.parent_id || "",
+      territory_id: target.territory_id || "",
+      monthly_target: Number(target.monthly_target) || 0,
+      custom_rate: !!target.custom_rate,
+      override_rate: Number(target.override_rate) || 0,
+      is_active: target.is_active !== false,
+      effective_date: "",
+      orig_level: target.level || "SALES",
+      orig_parent: target.parent_id || "",
     });
     setSelectedId(target.id);
     setIsEditing(true);
@@ -294,6 +337,11 @@ export default function SalesRepsPage() {
                 <th className="py-2 px-2.5 w-10 text-center border-r border-slate-200">Aksi</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Kode</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[180px]">Nama</th>
+                <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Level</th>
+                <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Atasan</th>
+                <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Wilayah</th>
+                <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap text-right">Target / Bulan</th>
+                <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Tarif</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap min-w-[240px]">Alamat</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Kota</th>
                 <th className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">Provinsi</th>
@@ -306,13 +354,13 @@ export default function SalesRepsPage() {
             <tbody className="divide-y divide-slate-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={10} className="py-8 text-center text-slate-400">
+                  <td colSpan={15} className="py-8 text-center text-slate-400">
                     Memuat data sales...
                   </td>
                 </tr>
               ) : paginatedData.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-8 text-center text-slate-400">
+                  <td colSpan={15} className="py-8 text-center text-slate-400">
                     Tidak ada data sales ditemukan.
                   </td>
                 </tr>
@@ -344,6 +392,20 @@ export default function SalesRepsPage() {
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-100 font-semibold text-slate-800 whitespace-nowrap">
                         {s.name}
+                        {s.is_active === false && <span className="ml-1 text-[9px] text-rose-600 font-bold">NONAKTIF</span>}
+                      </td>
+                      <td className="py-1.5 px-3 border-r border-slate-100 whitespace-nowrap">
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${(SALES_LEVELS[s.level] || SALES_LEVELS.SALES).cls}`}>
+                          {(SALES_LEVELS[s.level] || SALES_LEVELS.SALES).label}
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-3 border-r border-slate-100 whitespace-nowrap text-slate-700">{s.parent_id ? repName(s.parent_id) : "-"}</td>
+                      <td className="py-1.5 px-3 border-r border-slate-100 whitespace-nowrap text-slate-700">{s.territory?.name || "-"}</td>
+                      <td className="py-1.5 px-3 border-r border-slate-100 whitespace-nowrap text-right font-mono">{Number(s.monthly_target) > 0 ? rupiah(s.monthly_target) : "-"}</td>
+                      <td className="py-1.5 px-3 border-r border-slate-100 whitespace-nowrap text-[11px]">
+                        {s.custom_rate
+                          ? <span className="text-amber-700 font-semibold">Khusus: {Number(s.commission_rate)}%{s.level !== "SALES" ? ` + ${Number(s.override_rate)}%` : ""}</span>
+                          : <span className="text-slate-500">Ikut skema</span>}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-100 text-slate-600 text-[11px]">
                         {s.address || "-"}
@@ -380,7 +442,7 @@ export default function SalesRepsPage() {
       {/* Add / Edit Sales Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full border border-slate-200 overflow-hidden max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <Briefcase className="w-5 h-5 text-sky-600" />
@@ -477,15 +539,114 @@ export default function SalesRepsPage() {
                     className="w-full h-6 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
                   />
                 </div>
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Komisi Sales (%)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={formData.commission_rate}
-                    onChange={(e) => setFormData({ ...formData, commission_rate: Number(e.target.value) })}
-                    className="w-full h-6 px-3 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                  />
+                <div className="flex items-end">
+                  <label className="flex items-center gap-2 text-slate-700 font-semibold cursor-pointer h-6">
+                    <input type="checkbox" checked={formData.is_active} onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })} />
+                    Sales aktif
+                  </label>
+                </div>
+              </div>
+
+              {/* Struktur & insentif */}
+              <div className="border border-sky-200 bg-sky-50/40 rounded-lg p-3 space-y-2.5">
+                <div className="font-bold text-sky-800 text-[11px] uppercase tracking-wide">Struktur Tim & Insentif</div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">Level</label>
+                    <select
+                      value={formData.level}
+                      onChange={(e) => {
+                        const level = e.target.value;
+                        const parent = salesReps.find((r: any) => r.id === formData.parent_id);
+                        const keep = parent && (LEVEL_RANK[parent.level || "SALES"] || 1) > (LEVEL_RANK[level] || 1);
+                        setFormData({ ...formData, level, parent_id: keep ? formData.parent_id : "" });
+                      }}
+                      className="w-full h-7 px-2 rounded border border-slate-300 bg-white"
+                    >
+                      <option value="SALES">Sales</option>
+                      <option value="SPV">SPV (Supervisor)</option>
+                      <option value="MANAGER">Manager</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">Atasan Langsung</label>
+                    <select
+                      value={formData.parent_id}
+                      onChange={(e) => setFormData({ ...formData, parent_id: e.target.value })}
+                      disabled={formData.level === "MANAGER"}
+                      className="w-full h-7 px-2 rounded border border-slate-300 bg-white disabled:bg-slate-100"
+                    >
+                      <option value="">{formData.level === "MANAGER" ? "-- Manager: paling atas --" : "-- Tanpa atasan --"}</option>
+                      {parentOptions.map((r: any) => (
+                        <option key={r.id} value={r.id}>{r.name} ({(SALES_LEVELS[r.level] || SALES_LEVELS.SALES).label})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">Wilayah</label>
+                    <select
+                      value={formData.territory_id}
+                      onChange={(e) => setFormData({ ...formData, territory_id: e.target.value })}
+                      className="w-full h-7 px-2 rounded border border-slate-300 bg-white"
+                    >
+                      <option value="">-- Pilih wilayah --</option>
+                      {territories.map((t: any) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {structureChanged && (
+                  <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded p-2">
+                    <label className="text-amber-800 font-semibold shrink-0">Perubahan atasan / level berlaku mulai</label>
+                    <input
+                      type="date"
+                      value={formData.effective_date}
+                      max={new Date().toISOString().slice(0, 10)}
+                      onChange={(e) => setFormData({ ...formData, effective_date: e.target.value })}
+                      className="h-6 px-2 rounded border border-amber-300 bg-white"
+                    />
+                    <span className="text-[10px] text-amber-700">Kosong = hari ini. Pembayaran sebelum tanggal ini tetap memakai struktur lama.</span>
+                  </div>
+                )}
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">Target Pribadi / Bulan (Rp)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={formData.monthly_target}
+                      onChange={(e) => setFormData({ ...formData, monthly_target: Number(e.target.value) })}
+                      className="w-full h-6 px-3 rounded border border-slate-300 text-right"
+                    />
+                    <p className="text-[10px] text-slate-500 mt-0.5">{rupiah(formData.monthly_target)} • 0 = tanpa target (tarif dasar)</p>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="flex items-center gap-2 text-slate-700 font-semibold mb-1 cursor-pointer">
+                      <input type="checkbox" checked={formData.custom_rate} onChange={(e) => setFormData({ ...formData, custom_rate: e.target.checked })} />
+                      Pakai tarif khusus untuk orang ini
+                    </label>
+                    {formData.custom_rate ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <span className="text-[10px] text-slate-500">Tarif penjualan sendiri (%)</span>
+                          <input type="number" step="0.01" min={0} max={100} value={formData.commission_rate}
+                            onChange={(e) => setFormData({ ...formData, commission_rate: Number(e.target.value) })}
+                            className="w-full h-6 px-3 rounded border border-slate-300 text-right" />
+                        </div>
+                        {formData.level !== "SALES" && (
+                          <div>
+                            <span className="text-[10px] text-slate-500">Tarif {formData.level === "SPV" ? "SPV" : "Manager"} atas tim (%)</span>
+                            <input type="number" step="0.01" min={0} max={100} value={formData.override_rate}
+                              onChange={(e) => setFormData({ ...formData, override_rate: Number(e.target.value) })}
+                              className="w-full h-6 px-3 rounded border border-slate-300 text-right" />
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-slate-500">Tarif mengikuti <a href="/sales/incentive/scheme" className="text-sky-600 underline">Skema Insentif</a> (tingkat pencapaian target & tarif per level).</p>
+                    )}
+                  </div>
                 </div>
               </div>
 

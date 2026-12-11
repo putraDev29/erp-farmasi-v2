@@ -24,7 +24,7 @@ export const FULFILLMENT_STATUS_LABEL: Record<string, string> = {
   PERLU_REVISI: "Perlu Revisi Admin",
   MENUNGGU_CEK: "Menunggu Checker",
   CEK: "Sedang Dicek",
-  MENUNGGU_CETAK: "Lulus Cek · Menunggu Cetak Faktur",
+  MENUNGGU_CETAK: "Lulus Cek · Menunggu Cetak & Scan Faktur",
   SIAP_KIRIM: "Siap Kirim",
 };
 
@@ -246,7 +246,7 @@ export function FulfillmentShippingPanel({ sale, currentStep }: { sale: any; cur
     ["Dibawa oleh", sale?.delivery_courier || "-"],
     ["Surat jalan", sale?.delivery_order_no || "-"],
     ["Dikirim", sale?.warehouse_shipped_at ? formatDate(sale.warehouse_shipped_at) : "-"],
-    ["Diterima", received ? `${sale?.received_by || "-"}${sale?.received_date ? " · " + formatDate(sale.received_date) : ""}` : "Menunggu foto bukti"],
+    ["Diterima", received ? `${sale?.received_by || "-"}${sale?.received_date ? " · " + formatDate(sale.received_date) : ""}` : "Menunggu konfirmasi diterima"],
   ];
   return (
     <div className="p-4 rounded-xl border border-teal-300 ring-2 ring-teal-50 bg-white shadow-2xs space-y-3">
@@ -254,7 +254,7 @@ export function FulfillmentShippingPanel({ sale, currentStep }: { sale: any; cur
         icon={<Truck className="w-3.5 h-3.5" />}
         tone="bg-teal-100 text-teal-700"
         title="Tahap 4: Pengiriman"
-        desc="Kirim dari menu Pengiriman. Nota otomatis Selesai setelah foto bukti diupload."
+        desc="Kirim dari menu Pengiriman. Nota Selesai setelah dikonfirmasi diterima."
         done={received}
         active={ready && !received}
         doneText="✓ Selesai"

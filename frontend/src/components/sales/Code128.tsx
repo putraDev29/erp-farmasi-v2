@@ -30,6 +30,20 @@ export function code128Values(text: string): number[] {
   return [START_B, ...data, sum % 103, STOP];
 }
 
+/** Barcode Code 128 sebagai teks SVG (untuk jendela cetak HTML). */
+export function code128Svg(value: string, height = 50, module = 1.6): string {
+  const widths = code128Values(value).flatMap((v) => PATTERNS[v].split("").map(Number));
+  const quiet = 10;
+  const total = widths.reduce((a, b) => a + b, 0) + quiet * 2;
+  let x = quiet;
+  let bars = "";
+  widths.forEach((w, i) => {
+    if (i % 2 === 0) bars += `<rect x="${x}" y="0" width="${w}" height="100" fill="#000"/>`;
+    x += w;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${total * module}" height="${height}" viewBox="0 0 ${total} 100" preserveAspectRatio="none" shape-rendering="crispEdges"><rect width="${total}" height="100" fill="#fff"/>${bars}</svg>`;
+}
+
 /** Barcode Code 128 sebagai SVG (tajam untuk printer dot-matrix / laser). */
 export function Code128({ value, height = 34, module = 1.3, showText = true, className = "" }: {
   value: string; height?: number; module?: number; showText?: boolean; className?: string;

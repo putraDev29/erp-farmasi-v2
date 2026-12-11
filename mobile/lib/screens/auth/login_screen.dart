@@ -11,6 +11,7 @@ import '../customer/customer_main_screen.dart';
 import '../warehouse/warehouse_main_screen.dart';
 import '../fulfillment/checker_main_screen.dart';
 import '../driver/driver_main_screen.dart';
+import 'change_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -91,23 +92,23 @@ class _LoginScreenState extends State<LoginScreen> {
     if (success) {
       if (auth.isSopir) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const DriverMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const DriverMainScreen())),
         );
       } else if (auth.isChecker) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const CheckerMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const CheckerMainScreen())),
         );
       } else if (auth.isGudang) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const WarehouseMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const WarehouseMainScreen())),
         );
       } else if (auth.isSales) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const SalesMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const SalesMainScreen())),
         );
       } else {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const CustomerMainScreen()),
+          MaterialPageRoute(builder: (_) => passwordGate(auth, const CustomerMainScreen())),
         );
       }
     } else {
@@ -184,58 +185,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 28),
-
-                  // Quick Demo Pills
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppTheme.borderLight),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Pilih Akun Demo Cepat:',
-                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () {
-                                  _usernameController.text = 'apotek_mitra';
-                                  _passwordController.text = 'password123';
-                                },
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(vertical: 4),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                child: const Text('🛒 Pelanggan', style: TextStyle(fontSize: 10.5)),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () {
-                                  _usernameController.text = 'gudang';
-                                  _passwordController.text = 'password123';
-                                },
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(vertical: 4),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                child: const Text('📦 Gudang', style: TextStyle(fontSize: 10.5)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 18),
 
                   // Username Input
                   CustomTextField(

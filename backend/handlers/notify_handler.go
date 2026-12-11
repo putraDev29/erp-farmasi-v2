@@ -338,6 +338,9 @@ func pushFulfillmentWeb(saleID uuid.UUID, event string, note string) {
 		case "station_offline":
 			level, title = "warning", "Stasiun Cetak tidak aktif"
 			body = fmt.Sprintf("%s • %s", s.InvoiceNo, note)
+		case "delivery_pickup":
+			level, title = "info", "Barang diambil sopir, Dalam Pengiriman"
+			body = fmt.Sprintf("%s • %s • %s", s.InvoiceNo, s.CustomerName, note)
 		case "delivery_done":
 			level, title = "success", "Barang sudah sampai"
 			body = fmt.Sprintf("%s • %s • %s", s.InvoiceNo, s.CustomerName, note)

@@ -10,6 +10,7 @@ class UserModel {
   final String companyId;
   final String branchId;
   final CustomerModel? customer;
+  final bool mustChangePassword; // wajib ganti password sebelum memakai aplikasi
 
   UserModel({
     required this.id,
@@ -21,6 +22,7 @@ class UserModel {
     required this.companyId,
     required this.branchId,
     this.customer,
+    this.mustChangePassword = false,
   });
 
   bool get isGudang => roles.any((r) =>
@@ -59,6 +61,7 @@ class UserModel {
       customer: json['customer'] != null
           ? CustomerModel.fromJson(json['customer'])
           : null,
+      mustChangePassword: json['must_change_password'] == true,
     );
   }
 
@@ -73,6 +76,7 @@ class UserModel {
       'company_id': companyId,
       'branch_id': branchId,
       'customer': customer?.toJson(),
+      'must_change_password': mustChangePassword,
     };
   }
 }

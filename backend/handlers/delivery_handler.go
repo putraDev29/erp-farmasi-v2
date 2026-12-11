@@ -1,9 +1,10 @@
 package handlers
 
-// Menu Pengiriman PBF: Siap Kirim → Kirim → upload foto bukti = Selesai.
-//   DIAMBIL   : pelanggan ambil sendiri, foto bukti diupload saat itu juga → langsung Selesai
-//   SOPIR     : diantar sopir perusahaan, sopir memfoto surat jalan bertanda tangan dari HP → Selesai
-//   EKSPEDISI : beberapa pelanggan dalam satu kiriman, Admin upload satu resi → semua Selesai
+// Menu Pengiriman PBF: Siap Kirim → Kirim → konfirmasi diterima = Selesai. Foto bukti boleh ditambahkan, tidak wajib.
+//   DIAMBIL   : pelanggan ambil sendiri, isi nama pengambil saat itu juga → langsung Selesai
+//   SOPIR     : sopir scan label box di gudang (Ambil Barang) → upload foto surat jalan bertanda tangan → Selesai
+//   SALES     : dibawa langsung oleh sales, sales tekan Sudah Diterima + nama penerima di aplikasi Sales → Selesai
+//   EKSPEDISI : beberapa pelanggan dalam satu kiriman, Admin isi satu nomor resi → semua Selesai
 // Setiap pelanggan tetap punya surat jalan sendiri. Stok & jurnal sudah dibukukan saat lulus cek.
 
 import (
@@ -32,12 +33,16 @@ const (
 	dlvPickup = "DIAMBIL"
 	dlvDriver = "SOPIR"
 	dlvCargo  = "EKSPEDISI"
+	dlvSales  = "SALES"
 
 	proofMaxFiles = 5
 	proofMaxSize  = 10 << 20
 )
 
 const driverRoleSQL = "(UPPER(r.name) LIKE '%SOPIR%' OR UPPER(r.name) LIKE '%SUPIR%' OR UPPER(r.name) LIKE '%DRIVER%')"
+
+// salesRoleSQL: sama dengan isUserSales (role mengandung SALES, bukan Admin).
+const salesRoleSQL = "(UPPER(r.name) LIKE '%SALES%' AND UPPER(r.name) NOT LIKE '%ADMIN%')"
 
 func isDriverRole(name string) bool {
 	u := strings.ToUpper(name)
@@ -58,11 +63,13 @@ func isDriverOnly(c *gin.Context) bool {
 func ffDeliveryTypeLabel(t string) string {
 	switch t {
 	case dlvPickup:
-		return "Diambil langsung"
+		return "Diambil Pelanggan"
 	case dlvDriver:
-		return "Sopir perusahaan"
+		return "Dikirim ke Pelanggan"
+	case dlvSales:
+		return "Dibawa Sales"
 	case dlvCargo:
-		return "Ekspedisi"
+		return "Dikirim ke Ekspedisi"
 	case "APOTEK": // jenis kirim lama
 		return "Kirim ke Apotek"
 	case "RS":
@@ -147,6 +154,13 @@ func removeProofFiles(urls []string) {
 	}
 }
 
+func firstURL(urls []string) string {
+	if len(urls) == 0 {
+		return ""
+	}
+	return urls[0]
+}
+
 func truncRunes(s string, n int) string {
 	if r := []rune(s); len(r) > n {
 		return string(r[:n])
@@ -154,17 +168,21 @@ func truncRunes(s string, n int) string {
 	return s
 }
 
-// GET /fulfillment/drivers — akun sopir aktif untuk dipilih saat Kirim.
+// GET /fulfillment/drivers[?type=SALES] — akun sopir (atau sales) aktif untuk dipilih saat Kirim.
 func (h *SalesHandler) GetDeliveryDrivers(c *gin.Context) {
 	rows := []struct {
 		ID   uuid.UUID `json:"id"`
 		Name string    `json:"name"`
 	}{}
+	roleSQL := driverRoleSQL
+	if strings.EqualFold(c.Query("type"), dlvSales) {
+		roleSQL = salesRoleSQL
+	}
 	database.DB.Raw(`SELECT DISTINCT u.id, COALESCE(NULLIF(u.full_name, ''), u.username) AS name FROM users u
 		JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id AND r.deleted_at IS NULL
-		WHERE u.deleted_at IS NULL AND u.is_active = true AND u.company_id = ? AND `+driverRoleSQL+` ORDER BY name`,
+		WHERE u.deleted_at IS NULL AND u.is_active = true AND u.company_id = ? AND `+roleSQL+` ORDER BY name`,
 		c.MustGet("company_id").(uuid.UUID)).Scan(&rows)
-	utils.SendSuccess(c, "Daftar sopir", rows)
+	utils.SendSuccess(c, "Daftar pembawa barang", rows)
 }
 
 type ffShipRow struct {
@@ -182,6 +200,10 @@ type ffShipRow struct {
 	ShipGroupID        *uuid.UUID `json:"ship_group_id"`
 	GroupNo            string     `json:"group_no"`
 	GroupWaiting       int        `json:"group_waiting"` // nota gabungan lain yang belum siap kirim
+	PickedUpAt         *time.Time `json:"picked_up_at"`
+	DeliveryStartAt    *time.Time `json:"delivery_start_at"`
+	DeliveryEndAt      *time.Time `json:"delivery_end_at"`
+	SalesUserID        *uuid.UUID `json:"sales_user_id"` // akun HP sales pada nota (pilihan awal "Dibawa Sales")
 	DeliveryType       string     `json:"delivery_type"`
 	DeliveryMethod     string     `json:"delivery_method"`
 	DeliveryCourier    string     `json:"delivery_courier"`
@@ -200,15 +222,18 @@ func shipRows(companyID uuid.UUID, tab string) *gorm.DB {
 		Joins("LEFT JOIN customers cu ON cu.id = s.customer_id").
 		Joins("LEFT JOIN ship_groups g ON g.id = s.ship_group_id").
 		Joins("LEFT JOIN users us ON us.id = s.warehouse_shipped_by").
+		Joins("LEFT JOIN sales_representatives sr ON sr.id = s.sales_rep_id AND sr.deleted_at IS NULL").
 		Joins("LEFT JOIN sales_deliveries sd ON sd.delivery_no = s.delivery_order_no AND sd.company_id = s.company_id AND sd.deleted_at IS NULL").
 		Where("s.company_id = ? AND s.deleted_at IS NULL AND COALESCE(s.fulfillment_status, '') <> ''", companyID)
-	// Pelanggan bisa menekan "Diterima" di aplikasinya sebelum foto diupload: nota tetap tampil sampai ada foto.
-	const noProof = "COALESCE(sd.delivery_type IN ('SOPIR', 'EKSPEDISI') AND sd.proof_urls = '', false)"
+	// Pelanggan bisa menekan "Diterima" di aplikasinya lebih dulu: nota tetap tampil sampai pembawa / Admin mengonfirmasi.
+	const noProof = "COALESCE(sd.delivery_type IN ('SOPIR', 'SALES', 'EKSPEDISI') AND sd.proof_at IS NULL, false)"
 	switch tab {
 	case "shipping":
 		q = q.Where("(s.status = 'DIKIRIM' OR (s.status = 'SELESAI' AND " + noProof + "))")
 	case "done":
 		q = q.Where("s.status IN ('SELESAI', 'DITERIMA') AND NOT " + noProof + " AND COALESCE(s.received_date, s.updated_at) > NOW() - INTERVAL '30 days'")
+	case "today": // HP sopir: yang masih berjalan + yang selesai hari ini
+		q = q.Where("((s.status = 'DIKIRIM' OR (s.status = 'SELESAI' AND " + noProof + ")) OR (s.status IN ('SELESAI', 'DITERIMA') AND sd.proof_at >= CURRENT_DATE))")
 	default:
 		q = q.Where("s.fulfillment_status = 'SIAP_KIRIM' AND s.status NOT IN ('DIKIRIM', 'SELESAI', 'DITERIMA', 'CANCELLED')")
 	}
@@ -217,12 +242,20 @@ func shipRows(companyID uuid.UUID, tab string) *gorm.DB {
 			(SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id AND si.deleted_at IS NULL) AS item_count,
 			(SELECT COUNT(*) FROM sales o WHERE s.ship_group_id IS NOT NULL AND o.ship_group_id = s.ship_group_id AND o.deleted_at IS NULL
 				AND COALESCE(o.fulfillment_status, '') <> 'SIAP_KIRIM' AND o.status NOT IN ` + saleSentOrCancelled + `) AS group_waiting,
-			s.ship_group_id, COALESCE(g.group_no, '') AS group_no, COALESCE(s.delivery_type, '') AS delivery_type,
+			s.ship_group_id, COALESCE(g.group_no, '') AS group_no, COALESCE(s.delivery_type, '') AS delivery_type, sr.user_id AS sales_user_id,
 			COALESCE(s.delivery_method, '') AS delivery_method, COALESCE(s.delivery_courier, '') AS delivery_courier,
 			COALESCE(s.delivery_order_no, '') AS delivery_order_no, COALESCE(sd.manifest_no, '') AS manifest_no, COALESCE(sd.tracking_no, '') AS tracking_no,
-			COALESCE(sd.proof_urls, '') AS proof_urls, s.warehouse_shipped_at,
+			COALESCE(sd.proof_urls, '') AS proof_urls, sd.picked_up_at, s.warehouse_shipped_at, ` + deliveryTimeSQL + `,
 			COALESCE(NULLIF(us.full_name, ''), us.username, '') AS shipped_by_name, s.received_date, COALESCE(s.received_by, '') AS received_by`)
 }
+
+// deliveryTimeSQL: waktu pengiriman, mulai beda per cara kirim (alias s = sales, sd = sales_deliveries).
+//   SOPIR     : mulai saat sopir scan Ambil Barang, selesai saat foto bukti diupload
+//   SALES     : mulai saat diserahkan ke sales (Kirim), selesai saat sales konfirmasi diterima
+//   EKSPEDISI : mulai saat diserahkan ke ekspedisi (Kirim), selesai saat resi diisi
+//   DIAMBIL   : mulai = selesai, saat diserahkan ke pengambil
+const deliveryTimeSQL = `CASE WHEN s.delivery_type = 'SOPIR' THEN sd.picked_up_at ELSE s.warehouse_shipped_at END AS delivery_start_at,
+	CASE WHEN s.delivery_type = 'DIAMBIL' THEN s.warehouse_shipped_at ELSE COALESCE(sd.proof_at, s.received_date) END AS delivery_end_at`
 
 func sendShipRows(c *gin.Context, q *gorm.DB, tab string) {
 	rows := []ffShipRow{}
@@ -230,8 +263,8 @@ func sendShipRows(c *gin.Context, q *gorm.DB, tab string) {
 	switch tab {
 	case "done":
 		order = "s.received_date DESC NULLS LAST, s.invoice_no"
-	case "shipping":
-		order = "s.warehouse_shipped_at, s.delivery_order_no, s.invoice_no"
+	case "shipping", "today":
+		order = "sd.proof_at IS NOT NULL, s.warehouse_shipped_at, s.delivery_order_no, s.invoice_no"
 	}
 	if err := q.Order(order).Scan(&rows).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil daftar pengiriman", err.Error())
@@ -249,8 +282,8 @@ func (h *SalesHandler) GetShippingList(c *gin.Context) {
 // GET /fulfillment/my-deliveries?tab=shipping|done — antaran milik sopir yang login.
 func (h *SalesHandler) GetMyDeliveries(c *gin.Context) {
 	tab := "shipping"
-	if c.Query("tab") == "done" {
-		tab = "done"
+	if t := c.Query("tab"); t == "done" || t == "today" {
+		tab = t
 	}
 	sendShipRows(c, shipRows(c.MustGet("company_id").(uuid.UUID), tab).Where("sd.driver_id = ?", c.MustGet("user_id").(uuid.UUID)), tab)
 }
@@ -296,7 +329,7 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 		SaleIDs         []uuid.UUID `json:"sale_ids"`
 		DeliveryType    string      `json:"delivery_type"`
 		DriverID        *uuid.UUID  `json:"driver_id"`
-		Courier         string      `json:"courier"`     // nama ekspedisi, atau nama sopir yang tidak punya akun
+		Courier         string      `json:"courier"`     // nama ekspedisi, atau nama sopir / sales yang tidak punya akun
 		ReceivedBy      string      `json:"received_by"` // nama pengambil (DIAMBIL)
 		Notes           string      `json:"notes"`
 		ScannedInvoices []string    `json:"scanned_invoices"` // barcode faktur fisik, wajib semua
@@ -327,16 +360,20 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 			return
 		}
 		courier, req.DriverID = "Diambil langsung", nil
-	case dlvDriver:
+	case dlvDriver, dlvSales:
+		roleSQL, who := driverRoleSQL, "sopir"
+		if dt == dlvSales {
+			roleSQL, who = salesRoleSQL, "sales"
+		}
 		if req.DriverID != nil {
 			courier = ""
 			database.DB.Raw(`SELECT COALESCE(NULLIF(u.full_name, ''), u.username) FROM users u JOIN user_roles ur ON ur.user_id = u.id
 				JOIN roles r ON r.id = ur.role_id AND r.deleted_at IS NULL
-				WHERE u.id = ? AND u.company_id = ? AND u.is_active = true AND u.deleted_at IS NULL AND `+driverRoleSQL+" LIMIT 1", *req.DriverID, companyID).Scan(&courier)
+				WHERE u.id = ? AND u.company_id = ? AND u.is_active = true AND u.deleted_at IS NULL AND `+roleSQL+" LIMIT 1", *req.DriverID, companyID).Scan(&courier)
 			courier = truncRunes(courier, 100)
 		}
 		if courier == "" {
-			bad("Pilih sopir")
+			bad("Pilih " + who)
 			return
 		}
 	case dlvCargo:
@@ -346,7 +383,7 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 		}
 		req.DriverID = nil
 	default:
-		bad("Pilih cara kirim: Diambil Langsung / Sopir / Ekspedisi. Muat ulang halaman bila pilihannya berbeda.")
+		bad("Pilih cara kirim: Ekspedisi / Kirim ke Pelanggan / Dibawa Sales / Diambil Pelanggan. Muat ulang halaman bila pilihannya berbeda.")
 		return
 	}
 	if len([]rune(courier)) > 100 || len([]rune(receivedBy)) > 100 {
@@ -414,7 +451,7 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 
 	var proofs []string
 	committed := false
-	if dt == dlvPickup {
+	if dt == dlvPickup && len(files) > 0 {
 		if proofs, msg = saveProofFiles(files); msg != "" {
 			bad(msg)
 			return
@@ -485,7 +522,7 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 			if dt == dlvPickup {
 				desc = fmt.Sprintf("Faktur %s diambil langsung oleh %s, Surat Jalan %s, diserahkan %s", s.InvoiceNo, receivedBy, delNo, who)
 				if err == nil {
-					err = finishDeliveredSale(tx, s, receivedBy, proofs[0], now)
+					err = finishDeliveredSale(tx, s, receivedBy, firstURL(proofs), now)
 				}
 			}
 			ffLog(tx, companyID, s.ID, nil, "", "SHIP", "", "", 0, desc, userID)
@@ -515,7 +552,7 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 		}
 		if dt == dlvPickup {
 			pushCustomerOrder(*s.SalesOrderID, "selesai", "Barang sudah diambil oleh "+receivedBy+".")
-		} else {
+		} else if dt != dlvDriver { // SOPIR: kabar "dikirim" saat sopir scan Ambil Barang
 			pushCustomerOrder(*s.SalesOrderID, "dikirim", "Dikirim via "+courier+", Surat Jalan "+s.DeliveryOrderNo+".")
 		}
 	}
@@ -557,21 +594,26 @@ func lockDelivery(tx *gorm.DB, companyID uuid.UUID, deliveryNo string) ([]models
 	return dels, sales
 }
 
-// POST /fulfillment/ship/proof (multipart: data {delivery_no, tracking_no} + files) — upload foto bukti = Selesai.
-// SOPIR: sopir yang ditugaskan (atau Admin). EKSPEDISI: hanya Admin, satu resi untuk seluruh kiriman gabungan.
+// POST /fulfillment/ship/proof (JSON, atau multipart: data + files) — barang sampai = Selesai. Foto tidak wajib.
+//
+//	SOPIR / SALES: pembawa yang ditugaskan (atau Admin) mengisi nama penerima.
+//	EKSPEDISI: hanya Admin, satu nomor resi untuk seluruh kiriman gabungan.
+//
+// Sesudah Selesai, Admin masih bisa menambah / mengganti foto (data penerimaan tidak berubah).
 func (h *SalesHandler) UploadDeliveryProof(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	userID := c.MustGet("user_id").(uuid.UUID)
 	var req struct {
 		DeliveryNo string `json:"delivery_no"`
 		TrackingNo string `json:"tracking_no"`
+		ReceivedBy string `json:"received_by"` // nama penerima di apotek (SOPIR / SALES)
 	}
 	files, msg := deliveryForm(c, &req)
 	if msg != "" {
 		utils.SendError(c, http.StatusBadRequest, msg, nil)
 		return
 	}
-	req.TrackingNo = strings.TrimSpace(req.TrackingNo)
+	req.TrackingNo, req.ReceivedBy = strings.TrimSpace(req.TrackingNo), strings.TrimSpace(req.ReceivedBy)
 	tx := database.DB.Begin()
 	defer tx.Rollback()
 	dels, sales := lockDelivery(tx, companyID, strings.TrimSpace(req.DeliveryNo))
@@ -583,27 +625,44 @@ func (h *SalesHandler) UploadDeliveryProof(c *gin.Context) {
 	admin := isFulfillmentAdmin(c)
 	mine := d.DriverID != nil && *d.DriverID == userID
 	cargo := d.DeliveryType == dlvCargo
+	done := d.ProofAt != nil
+	bad := func(m string) { utils.SendError(c, http.StatusBadRequest, m, nil) }
 	switch {
 	case cargo && !admin:
-		utils.SendError(c, http.StatusForbidden, "Resi ekspedisi diupload oleh Admin", nil)
+		utils.SendError(c, http.StatusForbidden, "Resi ekspedisi diisi oleh Admin", nil)
 		return
 	case !admin && !mine:
 		utils.SendError(c, http.StatusForbidden, "Antaran ini bukan tugas Anda", nil)
 		return
-	case d.ProofURLs != "" && !admin:
-		utils.SendError(c, http.StatusBadRequest, "Foto bukti sudah diupload. Minta Admin bila perlu diganti.", nil)
+	case done && !admin:
+		bad("Antaran ini sudah Selesai.")
 		return
+	case done && len(files) == 0:
+		bad("Pilih foto yang mau disimpan")
+		return
+	case done:
 	case cargo && req.TrackingNo == "":
-		utils.SendError(c, http.StatusBadRequest, "Isi nomor resi", nil)
+		bad("Isi nomor resi")
 		return
-	case len([]rune(req.TrackingNo)) > 100:
-		utils.SendError(c, http.StatusBadRequest, "Nomor resi maksimal 100 karakter", nil)
+	case d.DeliveryType == dlvDriver && len(files) == 0:
+		bad("Foto surat jalan yang sudah ditandatangani apotek")
+		return
+	case d.DeliveryType == dlvDriver && !admin && d.PickedUpAt == nil:
+		bad("Scan Ambil Barang dulu di gudang")
+		return
+	case !cargo && d.DeliveryType != dlvDriver && req.ReceivedBy == "":
+		bad("Isi nama penerima")
+		return
+	case len([]rune(req.TrackingNo)) > 100 || len([]rune(req.ReceivedBy)) > 100:
+		bad("Maksimal 100 karakter")
 		return
 	}
-	urls, msg := saveProofFiles(files)
-	if msg != "" {
-		utils.SendError(c, http.StatusBadRequest, msg, nil)
-		return
+	var urls []string
+	if len(files) > 0 {
+		if urls, msg = saveProofFiles(files); msg != "" {
+			bad(msg)
+			return
+		}
 	}
 	committed := false
 	defer func() {
@@ -611,13 +670,32 @@ func (h *SalesHandler) UploadDeliveryProof(c *gin.Context) {
 			removeProofFiles(urls)
 		}
 	}()
-	now, who, replaced := time.Now(), ffUserName(userID), d.ProofURLs != ""
-	names := map[string]string{}
+	now, who, proof := time.Now(), ffUserName(userID), strings.Join(urls, "\n")
 	err := func() error {
+		if done { // Admin menambah / mengganti foto
+			for i := range dels {
+				if err := tx.Model(&dels[i]).Update("proof_urls", proof).Error; err != nil {
+					return err
+				}
+			}
+			for i := range sales {
+				s := &sales[i]
+				desc := fmt.Sprintf("Foto bukti %s diganti %s (%d foto).", s.DeliveryOrderNo, who, len(urls))
+				if err := tx.Model(&models.Sale{}).Where("id = ?", s.ID).Update("received_proof_url", urls[0]).Error; err != nil {
+					return err
+				}
+				ffLog(tx, companyID, s.ID, nil, "", "DONE", "", "", 0, desc, userID)
+				if err := deliveryAudit(c, tx, s, "BUKTI KIRIM", desc); err != nil {
+					return err
+				}
+			}
+			return tx.Commit().Error
+		}
+		names := map[string]string{}
 		for i := range dels {
 			x := &dels[i]
 			names[x.DeliveryNo] = x.Recipient
-			x.ProofURLs, x.ProofBy, x.ProofAt, x.Status = strings.Join(urls, "\n"), &userID, &now, "DITERIMA"
+			x.ProofURLs, x.ProofBy, x.ProofAt, x.Status = proof, &userID, &now, "DITERIMA"
 			if cargo {
 				x.TrackingNo, x.Status = req.TrackingNo, "SELESAI" // diserahkan ke ekspedisi
 			}
@@ -627,21 +705,24 @@ func (h *SalesHandler) UploadDeliveryProof(c *gin.Context) {
 		}
 		for i := range sales {
 			s := &sales[i]
-			by := names[s.DeliveryOrderNo]
-			desc := fmt.Sprintf("Foto surat jalan %s diupload %s. Pengiriman %s selesai.", s.DeliveryOrderNo, who, s.InvoiceNo)
+			by := req.ReceivedBy
+			if by == "" { // SOPIR: nama penerima tidak wajib, bukti = foto surat jalan
+				by = names[s.DeliveryOrderNo]
+			}
+			desc := fmt.Sprintf("%s diterima %s (dicatat %s). Pengiriman selesai.", s.InvoiceNo, by, who)
 			if cargo {
 				by = "Ekspedisi " + d.Courier
-				desc = fmt.Sprintf("Resi %s %s diupload %s. Pengiriman %s selesai.", d.Courier, req.TrackingNo, who, s.InvoiceNo)
+				desc = fmt.Sprintf("Resi %s %s diisi %s. Pengiriman %s selesai.", d.Courier, req.TrackingNo, who, s.InvoiceNo)
 				if s.SalesOrderID != nil {
 					if err := tx.Model(&models.SalesOrder{}).Where("id = ?", *s.SalesOrderID).Update("delivery_tracking_no", req.TrackingNo).Error; err != nil {
 						return err
 					}
 				}
 			}
-			if replaced {
-				desc = "Foto bukti diganti. " + desc
+			if len(urls) > 0 {
+				desc += fmt.Sprintf(" %d foto bukti.", len(urls))
 			}
-			if err := finishDeliveredSale(tx, s, truncRunes(by, 100), urls[0], now); err != nil {
+			if err := finishDeliveredSale(tx, s, truncRunes(by, 100), firstURL(urls), now); err != nil {
 				return err
 			}
 			ffLog(tx, companyID, s.ID, nil, "", "DONE", "", "", 0, desc, userID)
@@ -652,26 +733,113 @@ func (h *SalesHandler) UploadDeliveryProof(c *gin.Context) {
 		return tx.Commit().Error
 	}()
 	if err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan foto bukti", err.Error())
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan", err.Error())
 		return
 	}
 	committed = true
-	if !replaced {
-		for _, s := range sales {
-			if s.SalesOrderID == nil {
-				continue
-			}
-			if cargo {
-				pushCustomerOrder(*s.SalesOrderID, "dikirim", "Sudah diserahkan ke "+d.Courier+", resi "+req.TrackingNo+".")
-			} else {
-				pushCustomerOrder(*s.SalesOrderID, "selesai", "Barang sudah diterima. Terima kasih.")
-			}
+	if done {
+		utils.SendSuccess(c, "Foto tersimpan", nil)
+		return
+	}
+	for _, s := range sales {
+		if s.SalesOrderID == nil {
+			continue
 		}
-		if mine {
-			pushFulfillmentWeb(sales[0].ID, "delivery_done", "diantar "+who)
+		if cargo {
+			pushCustomerOrder(*s.SalesOrderID, "dikirim", "Sudah diserahkan ke "+d.Courier+", resi "+req.TrackingNo+".")
+		} else {
+			pushCustomerOrder(*s.SalesOrderID, "selesai", "Barang sudah diterima. Terima kasih.")
 		}
 	}
-	utils.SendSuccess(c, fmt.Sprintf("Foto tersimpan. %d nota Selesai.", len(sales)), nil)
+	if mine {
+		pushFulfillmentWeb(sales[0].ID, "delivery_done", "diantar "+who)
+	}
+	utils.SendSuccess(c, fmt.Sprintf("%d nota Selesai.", len(sales)), nil)
+}
+
+// POST /fulfillment/ship/pickup {barcode} — sopir scan label box di gudang → Dalam Pengiriman (jam ambil dicatat).
+// Label box berisi nomor surat jalan; nomor faktur di dalamnya juga diterima.
+func (h *SalesHandler) PickupDelivery(c *gin.Context) {
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	userID := c.MustGet("user_id").(uuid.UUID)
+	var req struct {
+		Barcode string `json:"barcode"`
+	}
+	_ = c.ShouldBindJSON(&req)
+	code := normalizeInvoiceBarcode(req.Barcode)
+	if code == "" {
+		utils.SendError(c, http.StatusBadRequest, "Scan barcode invoice atau ketik nomor invoice", nil)
+		return
+	}
+	var no string
+	database.DB.Raw(`SELECT sd.delivery_no FROM sales_deliveries sd
+		WHERE sd.company_id = ? AND sd.deleted_at IS NULL AND sd.status = 'DIKIRIM'
+			AND (UPPER(REPLACE(sd.delivery_no, ' ', '')) = ? OR EXISTS (SELECT 1 FROM sales s WHERE s.company_id = sd.company_id
+				AND s.deleted_at IS NULL AND s.delivery_order_no = sd.delivery_no AND UPPER(REPLACE(s.invoice_no, ' ', '')) = ?))
+		ORDER BY sd.created_at DESC LIMIT 1`, companyID, code, code).Scan(&no)
+	// Ketik manual cukup angka belakang nomor invoice (mis. 44 untuk INV/2026/12/00044), dicari di antaran sopir ini saja
+	if digits := strings.TrimLeft(code, "0"); no == "" && digits != "" && strings.Trim(code, "0123456789") == "" {
+		var found []string
+		database.DB.Raw(`SELECT DISTINCT sd.delivery_no FROM sales_deliveries sd
+			JOIN sales s ON s.company_id = sd.company_id AND s.delivery_order_no = sd.delivery_no AND s.deleted_at IS NULL
+			WHERE sd.company_id = ? AND sd.deleted_at IS NULL AND sd.status = 'DIKIRIM' AND sd.driver_id = ?
+				AND LTRIM(SUBSTRING(s.invoice_no FROM '([0-9]+)\s*$'), '0') = ?`, companyID, userID, digits).Scan(&found)
+		if len(found) > 1 {
+			utils.SendError(c, http.StatusBadRequest, "Nomor "+code+" ada di beberapa kiriman. Ketik nomor invoice lengkap.", nil)
+			return
+		}
+		if len(found) == 1 {
+			no = found[0]
+		}
+	}
+	if no == "" {
+		utils.SendError(c, http.StatusNotFound, "Barcode "+strings.TrimSpace(req.Barcode)+" bukan invoice kiriman yang sedang berjalan", nil)
+		return
+	}
+	tx := database.DB.Begin()
+	defer tx.Rollback()
+	dels, sales := lockDelivery(tx, companyID, no)
+	if len(dels) == 0 || len(sales) == 0 {
+		utils.SendError(c, http.StatusNotFound, "Kiriman tidak ditemukan", nil)
+		return
+	}
+	d := dels[0]
+	switch {
+	case d.DeliveryType != dlvDriver:
+		utils.SendError(c, http.StatusBadRequest, "Kiriman "+d.Recipient+" bukan antaran sopir", nil)
+		return
+	case d.DriverID == nil || *d.DriverID != userID:
+		utils.SendError(c, http.StatusForbidden, "Kiriman "+d.Recipient+" untuk sopir "+d.Courier, nil)
+		return
+	case d.PickedUpAt != nil:
+		utils.SendSuccess(c, fmt.Sprintf("%s sudah diambil jam %s", d.Recipient, d.PickedUpAt.Format("15:04")), gin.H{"delivery_no": no})
+		return
+	}
+	now, who := time.Now(), ffUserName(userID)
+	if err := tx.Model(&dels[0]).Update("picked_up_at", now).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan", err.Error())
+		return
+	}
+	for i := range sales {
+		s := &sales[i]
+		desc := fmt.Sprintf("Barang %s (Surat Jalan %s) diambil sopir %s jam %s. Dalam Pengiriman.", s.InvoiceNo, no, who, now.Format("15:04"))
+		ffLog(tx, companyID, s.ID, nil, "", "PICKUP", "", "", 0, desc, userID)
+		if err := deliveryAudit(c, tx, s, "AMBIL BARANG", desc); err != nil {
+			utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan", err.Error())
+			return
+		}
+	}
+	if err := tx.Commit().Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan", err.Error())
+		return
+	}
+	for _, s := range sales {
+		if s.SalesOrderID != nil {
+			pushCustomerOrder(*s.SalesOrderID, "dikirim", "Dibawa sopir "+who+", Surat Jalan "+no+".")
+		}
+	}
+	pushFulfillmentWeb(sales[0].ID, "delivery_pickup", "diambil sopir "+who+" • "+no)
+	utils.SendSuccess(c, d.Recipient+": barang diambil, Dalam Pengiriman", gin.H{"delivery_no": no})
 }
 
 // POST /fulfillment/ship/cancel {delivery_no, reason} — Batal Kirim / gagal antar: nota kembali ke Siap Kirim.
@@ -701,7 +869,7 @@ func (h *SalesHandler) CancelDelivery(c *gin.Context) {
 		return
 	}
 	for _, s := range sales {
-		if s.Status != "DIKIRIM" || d.ProofURLs != "" {
+		if s.Status != "DIKIRIM" || d.ProofAt != nil {
 			utils.SendError(c, http.StatusBadRequest, "Pengiriman sudah selesai. Barang kembali dicatat lewat Retur Penjualan.", nil)
 			return
 		}

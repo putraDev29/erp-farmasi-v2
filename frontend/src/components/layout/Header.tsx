@@ -18,6 +18,7 @@ import {
 import { useAuthStore } from "@/lib/auth-store";
 import { useGoBack } from "@/lib/navigation";
 import { UnitSwitcher } from "./UnitSwitcher";
+import { ChangePasswordForm } from "./ChangePassword";
 import AlertBell from "./AlertBell";
 import FulfillmentNotifier from "./FulfillmentNotifier";
 
@@ -26,6 +27,7 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   const router = useRouter();
   const { user, logout } = useAuthStore();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
 
   // Determine current page title & category
   let pageTitle = "Dashboard";
@@ -233,6 +235,12 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   const goBackHeader = useGoBack(backHref);
 
   return (
+    <>
+      {pwOpen && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/50 p-4">
+          <ChangePasswordForm onClose={() => setPwOpen(false)} />
+        </div>
+      )}
     <header className="h-13 sm:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 flex items-center justify-between px-3 sm:px-6 select-none shadow-[0_1px_3px_rgba(0,0,0,0.02)] shrink-0 py-1.5">
       {/* Left: Hamburger + Modern Breadcrumb Title */}
       <div className="flex items-center gap-2.5 min-w-0">
@@ -337,6 +345,17 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
                 <span>Manajemen Hak Akses</span>
               </Link>
 
+              <button
+                onClick={() => {
+                  setUserDropdownOpen(false);
+                  setPwOpen(true);
+                }}
+                className="w-full flex items-center gap-2 px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium transition"
+              >
+                <Shield className="w-3.5 h-3.5 text-slate-400" />
+                <span>Ganti Password</span>
+              </button>
+
               <div className="border-t border-slate-100 my-1"></div>
 
               <button
@@ -354,5 +373,6 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
         </div>
       </div>
     </header>
+    </>
   );
 };

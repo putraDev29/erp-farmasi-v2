@@ -218,6 +218,7 @@ type Customer struct {
 	Name              string     `gorm:"size:150;not null;index" json:"name"`
 	CustomerGroupID   *uuid.UUID `gorm:"type:uuid;index" json:"customer_group_id"`
 	TerritoryID       *uuid.UUID `gorm:"type:uuid;index" json:"territory_id"`
+	SalesRepID        *uuid.UUID `gorm:"type:uuid;index" json:"sales_rep_id"` // sales penanggung jawab
 	Phone             string     `gorm:"size:30" json:"phone"`
 	Email             string     `gorm:"size:100" json:"email"`
 	Address           string     `gorm:"type:text" json:"address"`
@@ -259,9 +260,10 @@ type Customer struct {
 	VerifiedNotes string     `gorm:"size:255" json:"verified_notes"`
 	PendingDocs   int64      `gorm:"-" json:"pending_docs"` // dokumen menunggu diperiksa (hanya di daftar)
 
-	CustomerGroup *CustomerGroup `gorm:"foreignKey:CustomerGroupID" json:"customer_group,omitempty"`
-	Territory     *Territory     `gorm:"foreignKey:TerritoryID" json:"territory,omitempty"`
-	User          *User          `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	CustomerGroup *CustomerGroup       `gorm:"foreignKey:CustomerGroupID" json:"customer_group,omitempty"`
+	Territory     *Territory           `gorm:"foreignKey:TerritoryID" json:"territory,omitempty"`
+	SalesRep      *SalesRepresentative `gorm:"foreignKey:SalesRepID" json:"sales_rep,omitempty"`
+	User          *User                `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
 
 // CustomerProfile: data kontak, rekening & pajak pelanggan (diisi dari web maupun aplikasi pelanggan).
@@ -398,6 +400,18 @@ type SalesRepresentative struct {
 	IsActive       bool      `gorm:"default:true" json:"is_active"`
 	// Akun login aplikasi HP Sales yang mewakili sales ini (opsional)
 	UserID *uuid.UUID `gorm:"type:uuid;index" json:"user_id"`
+
+	// Struktur multi level & insentif
+	Level         string     `gorm:"size:20;default:'SALES'" json:"level"` // SALES, SPV, MANAGER
+	ParentID      *uuid.UUID `gorm:"type:uuid;index" json:"parent_id"`     // atasan langsung
+	TerritoryID   *uuid.UUID `gorm:"type:uuid;index" json:"territory_id"`  // wilayah
+	MonthlyTarget float64    `gorm:"type:numeric(15,2);default:0" json:"monthly_target"`
+	// CustomRate: pakai tarif khusus orang ini (CommissionRate = tarif sales, OverrideRate = tarif SPV/Manager)
+	// alih-alih tarif skema / tingkat target.
+	CustomRate   bool    `gorm:"default:false" json:"custom_rate"`
+	OverrideRate float64 `gorm:"type:numeric(6,3);default:0" json:"override_rate"`
+
+	Territory *Territory `gorm:"foreignKey:TerritoryID" json:"territory,omitempty"`
 }
 
 type PeriodicDiscount struct {

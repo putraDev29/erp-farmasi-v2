@@ -43,6 +43,14 @@ class AuthProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sesudah ganti password: tidak perlu ganti lagi.
+  void passwordChanged() {
+    final u = _user;
+    if (u == null) return;
+    _user = UserModel.fromJson({...u.toJson(), 'must_change_password': false});
+    notifyListeners();
+  }
+
   Future<bool> login(String username, String password) async {
     _status = AuthStatus.loading;
     _errorMessage = null;

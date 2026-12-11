@@ -46,9 +46,11 @@ import { TerimaBarangPOModal } from "./TerimaBarangPOModal";
 import { DokumenSPModal } from "./DokumenSPModal";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { UploadDokumenPBFModal } from "./UploadDokumenPBFModal";
+import { CheapestPricePopup, type CheapestRow } from "./CheapestPricePopup";
 import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
 import { NotaDiscountModeToggle, NotaDiscountMode, inferNotaDiscountMode } from "@/components/common/NotaDiscountModeToggle";
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
+import { useFormDraft } from "@/lib/formDraft";
 
 interface POItemRow {
   id?: string;
@@ -165,6 +167,42 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
 
   // Items table
   const [items, setItems] = useState<POItemRow[]>([]);
+  // Popup harga beli termurah dari semua supplier (muncul saat item dipilih)
+  const [cheap, setCheap] = useState<{ idx: number; name: string; supplierId: string; rows: CheapestRow[]; defaultPrice: number; unitName: string } | null>(null);
+  const showCheapest = async (idx: number, row: { product_id: string; unit_id: string; code: string; name: string; supplier_id?: string }, manual = false) => {
+    try {
+      const res = await api.get(`/purchases/cheapest-price?product_id=${row.product_id}&unit_id=${row.unit_id || ""}`);
+      const d = res.data?.data || {};
+      const rows: CheapestRow[] = d.rows || [];
+      setCheap({ idx, name: `${row.code} - ${row.name}`, supplierId: row.supplier_id || "", rows, defaultPrice: Number(d.default_price) || 0, unitName: d.unit_name || "" });
+    } catch {
+      if (manual) alert("Gagal mengambil harga termurah");
+    }
+  };
+  const applyDefaultPrice = () => {
+    if (!cheap) return;
+    const p = cheap.defaultPrice;
+    setItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== cheap.idx) return row;
+        const base = row.qty * p;
+        return { ...row, unit_price: p, line_total: Math.max(0, base - (base * (row.discount_percent || 0)) / 100) };
+      })
+    );
+    setCheap(null);
+  };
+  const applyCheapest = (r: CheapestRow) => {
+    if (!cheap) return;
+    const p = r.unit_price ?? r.base_price;
+    setItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== cheap.idx) return row;
+        const base = row.qty * p;
+        return { ...row, unit_price: p, supplier_id: r.supplier_id, supplier_name: r.supplier_name, line_total: Math.max(0, base - (base * (row.discount_percent || 0)) / 100) };
+      })
+    );
+    setCheap(null);
+  };
 
   // Isi otomatis dari halaman Usulan Pembelian
   useEffect(() => {
@@ -589,6 +627,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       };
       setItems([...items, newItem]);
       setSelectedRowIndex(items.length);
+      showCheapest(items.length, newItem);
     }
   };
 
@@ -909,6 +948,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       });
     },
     onSuccess: (res) => {
+      formDraft.clear();
       queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["journals"] });
@@ -1160,8 +1200,46 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
     }
   };
 
+  // Draft otomatis (jaringan putus / PC mati / logout otomatis)
+  const formDraft = useFormDraft({
+    key: `po:${isEdit && orderId ? orderId : "new"}`,
+    label: "Pesanan Pembelian",
+    data: { includeBiayaData, orderDate, selectedSupplier, warehouseId, ppnType, spType, spNumber, apjName, apjSipaNo, items, expectedDate, notes, deliveryMethod, taxPercent, taxCheckbox, discountPercent, notaDiscountPercent, nominalDiscount, extraFee, extraFeeCheckbox, dpAmount, cashAccountId, bayarTunai, bayarDeposit, bayarKredit, notaModeChoice },
+    apply: (d: any) => {
+      if ("includeBiayaData" in d) setIncludeBiayaData(d.includeBiayaData as any);
+      if ("orderDate" in d) setOrderDate(d.orderDate as any);
+      if ("selectedSupplier" in d) setSelectedSupplier(d.selectedSupplier as any);
+      if ("warehouseId" in d) setWarehouseId(d.warehouseId as any);
+      if ("ppnType" in d) setPpnType(d.ppnType as any);
+      if ("spType" in d) setSpType(d.spType as any);
+      if ("spNumber" in d) setSpNumber(d.spNumber as any);
+      if ("apjName" in d) setApjName(d.apjName as any);
+      if ("apjSipaNo" in d) setApjSipaNo(d.apjSipaNo as any);
+      if ("items" in d) setItems(d.items as any);
+      if ("expectedDate" in d) setExpectedDate(d.expectedDate as any);
+      if ("notes" in d) setNotes(d.notes as any);
+      if ("deliveryMethod" in d) setDeliveryMethod(d.deliveryMethod as any);
+      if ("taxPercent" in d) setTaxPercent(d.taxPercent as any);
+      if ("taxCheckbox" in d) setTaxCheckbox(d.taxCheckbox as any);
+      if ("discountPercent" in d) setDiscountPercent(d.discountPercent as any);
+      if ("notaDiscountPercent" in d) setNotaDiscountPercent(d.notaDiscountPercent as any);
+      if ("nominalDiscount" in d) setNominalDiscount(d.nominalDiscount as any);
+      if ("extraFee" in d) setExtraFee(d.extraFee as any);
+      if ("extraFeeCheckbox" in d) setExtraFeeCheckbox(d.extraFeeCheckbox as any);
+      if ("dpAmount" in d) setDpAmount(d.dpAmount as any);
+      if ("cashAccountId" in d) setCashAccountId(d.cashAccountId as any);
+      if ("bayarTunai" in d) setBayarTunai(d.bayarTunai as any);
+      if ("bayarDeposit" in d) setBayarDeposit(d.bayarDeposit as any);
+      if ("bayarKredit" in d) setBayarKredit(d.bayarKredit as any);
+      if ("notaModeChoice" in d) setNotaModeChoice(d.notaModeChoice as any);
+    },
+    ready: !isEdit || items.length > 0,
+    hasContent: items.length > 0 || Boolean(selectedSupplier),
+  });
+
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs select-none gap-1 overflow-y-auto md:overflow-hidden">
+      {formDraft.banner}
       {/* 1. Header: [< Pesanan Pembelian Baru] + User Profile */}
       <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-1 gap-1 shrink-0">
         <div className="flex items-center gap-1.5">
@@ -1527,7 +1605,13 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                         <td className="py-0.5 px-2 border-r border-slate-200 font-mono font-semibold text-slate-900">
                           {it.code}
                         </td>
-                        <td className="py-0.5 px-2.5 border-r border-slate-200 font-medium text-slate-900 truncate max-w-[220px]">
+                        <td
+                          className={`py-0.5 px-2.5 border-r border-slate-200 font-medium text-slate-900 truncate max-w-[220px] ${!isCompleted && !it.is_fulfilled ? "cursor-pointer hover:text-emerald-700 hover:underline" : ""}`}
+                          title={!isCompleted && !it.is_fulfilled ? "Klik untuk lihat harga beli termurah" : undefined}
+                          onClick={() => {
+                            if (!isCompleted && !it.is_fulfilled) showCheapest(idx, it, true);
+                          }}
+                        >
                           {it.name}
                         </td>
                         <td className="py-0.5 px-2 border-r border-slate-200 text-slate-700">
@@ -1579,6 +1663,18 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                             }}
                             className="w-full px-1 py-0.5 text-right font-mono bg-transparent hover:bg-white focus:bg-white border border-transparent hover:border-slate-300 focus:border-sky-500 rounded text-slate-900 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                           />
+                          {!isCompleted && !it.is_fulfilled && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                showCheapest(idx, it, true);
+                              }}
+                              className="block w-full text-right text-[10px] font-sans font-semibold text-emerald-700 hover:underline"
+                            >
+                              Cek harga termurah
+                            </button>
+                          )}
                         </td>
                         <td className="py-0.5 px-1.5 border-r border-slate-200 text-right font-mono text-slate-600">
                           {it.discount_percent.toFixed(2)}
@@ -2734,6 +2830,18 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
           }
         }}
       />
+      {cheap && (
+        <CheapestPricePopup
+          productName={cheap.name}
+          rows={cheap.rows}
+          currentSupplierId={cheap.supplierId}
+          onUse={applyCheapest}
+          onClose={() => setCheap(null)}
+          defaultPrice={cheap.defaultPrice}
+          defaultUnit={cheap.unitName}
+          onUseDefault={applyDefaultPrice}
+        />
+      )}
     </div>
   );
 };

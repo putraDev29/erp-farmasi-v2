@@ -285,6 +285,9 @@ var (
 		{"sales", "sales_rep_id", "faktur penjualan"},
 		{"sales_returns", "sales_rep_id", "retur penjualan"},
 		{"sales_commission_payments", "sales_rep_id", "pembayaran komisi"},
+		{"sales_representatives", "parent_id", "bawahan (sales di bawahnya)"},
+		{"customers", "sales_rep_id", "pelanggan"},
+		{"incentive_lines", "sales_rep_id", "rincian insentif"},
 	}
 	customerGroupRefs = []refCheck{
 		{"customers", "customer_group_id", "pelanggan"},
@@ -294,6 +297,7 @@ var (
 	territoryRefs = []refCheck{
 		{"customers", "territory_id", "pelanggan"},
 		{"sub_territories", "territory_id", "sub wilayah"},
+		{"sales_representatives", "territory_id", "sales"},
 	}
 	bankRefs = []refCheck{
 		{"payment_methods", "bank_id", "metode pembayaran"},

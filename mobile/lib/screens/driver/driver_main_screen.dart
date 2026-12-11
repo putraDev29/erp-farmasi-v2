@@ -14,15 +14,19 @@ import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_client.dart';
 import '../../services/notification_service.dart';
+import '../../services/scan_feedback.dart';
 import '../auth/login_screen.dart';
+import '../fulfillment/label_camera_screen.dart';
 
 /// Satu tujuan antar = satu surat jalan (bisa beberapa faktur).
 class DeliveryStop {
   final String deliveryNo, customer, address, phone;
   final DateTime? receivedAt;
+  final DateTime? pickedUpAt; // sopir scan Ambil Barang
+  final bool done; // foto bukti sudah diupload
   final List<String> invoices;
 
-  DeliveryStop._(this.deliveryNo, this.customer, this.address, this.phone, this.receivedAt, this.invoices);
+  DeliveryStop._(this.deliveryNo, this.customer, this.address, this.phone, this.receivedAt, this.pickedUpAt, this.done, this.invoices);
 
   static List<DeliveryStop> fromRows(List rows) {
     final m = <String, DeliveryStop>{};
@@ -32,7 +36,8 @@ class DeliveryStop {
           .putIfAbsent(
               no,
               () => DeliveryStop._(no, '${r['customer_name'] ?? ''}', '${r['customer_address'] ?? ''}', '${r['customer_phone'] ?? ''}',
-                  DateTime.tryParse('${r['received_date'] ?? ''}')?.toLocal(), []))
+                  DateTime.tryParse('${r['received_date'] ?? ''}')?.toLocal(), DateTime.tryParse('${r['picked_up_at'] ?? ''}')?.toLocal(),
+                  '${r['proof_urls'] ?? ''}'.isNotEmpty, []))
           .invoices
           .add('${r['invoice_no'] ?? ''}');
     }
@@ -45,7 +50,7 @@ String _err(Object e) {
   return e.toString().replaceAll('Exception: ', '');
 }
 
-/// Beranda sopir: daftar antaran. Foto surat jalan bertanda tangan = antaran selesai.
+/// Beranda sopir: Daftar Kiriman Hari Ini, Scan Ambil Barang, Upload Bukti Antar. Tidak ada menu lain.
 class DriverMainScreen extends StatelessWidget {
   const DriverMainScreen({super.key});
 
@@ -70,9 +75,7 @@ class DriverMainScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
     NotificationService.start(); // idempoten
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
+    return Scaffold(
         backgroundColor: AppTheme.background,
         appBar: AppBar(
           backgroundColor: Colors.white,
@@ -85,7 +88,347 @@ class DriverMainScreen extends StatelessWidget {
             const Text('SOPIR', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
           ]),
           actions: [IconButton(icon: const Icon(Icons.logout_rounded, size: 22), tooltip: 'Keluar Akun', onPressed: () => _logout(context, auth))],
-          bottom: const TabBar(
+        ),
+        body: const _DriverHome(),
+    );
+  }
+}
+
+/// HP sopir: satu layar saja. Daftar kiriman hari ini, Scan Ambil Barang, Upload Bukti Antar.
+class _DriverHome extends StatefulWidget {
+  const _DriverHome();
+
+  @override
+  State<_DriverHome> createState() => _DriverHomeState();
+}
+
+class _DriverHomeState extends State<_DriverHome> with WidgetsBindingObserver {
+  List<DeliveryStop>? _stops;
+  String _error = '';
+  StreamSubscription? _sub;
+  final _view = ValueNotifier<ScanView?>(null);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sub = NotificationService.events.listen((_) => _load());
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _sub?.cancel();
+    _view.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await ApiClient.get('${ApiConfig.fulfillment}/my-deliveries?tab=today').timeout(const Duration(seconds: 20));
+      if (!mounted) return;
+      setState(() {
+        _stops = DeliveryStop.fromRows((res['data'] as List?) ?? []);
+        _error = '';
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = _err(e));
+    }
+  }
+
+  void _snack(String text, {bool ok = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: ok ? AppTheme.success : AppTheme.error));
+  }
+
+  static String _norm(String v) => v.toUpperCase().replaceAll(RegExp(r'\s'), '');
+
+  Future<bool> _post(String code) async {
+    try {
+      final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/pickup', body: {'barcode': code}).timeout(const Duration(seconds: 15));
+      ScanFeedback.ok();
+      if (mounted) _snack('${res['message'] ?? 'Diambil'}', ok: true);
+      _load();
+      return true;
+    } catch (e) {
+      ScanFeedback.error();
+      if (mounted) _snack(_err(e));
+      return false;
+    }
+  }
+
+  // 2. Ambil Barang: scan barcode invoice kiriman ini
+  Future<void> _scanFor(DeliveryStop s) async {
+    _view.value = null;
+    final nav = Navigator.of(context);
+    var busy = false, closed = false;
+    await nav.push(MaterialPageRoute(
+        builder: (_) => LabelCameraScreen(
+              view: _view,
+              title: 'Ambil Barang • ${s.customer}',
+              hint: 'Scan barcode invoice ${s.invoices.join(', ')}',
+              onCode: (code) async {
+                if (busy || closed) return;
+                final c = _norm(code);
+                if (!s.invoices.any((i) => _norm(i) == c) && _norm(s.deliveryNo) != c) {
+                  ScanFeedback.error();
+                  _view.value = ScanView(ok: false, message: 'Bukan invoice ${s.customer}. Scan invoice ${s.invoices.join(', ')}');
+                  return;
+                }
+                busy = true;
+                try {
+                  final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/pickup', body: {'barcode': code}).timeout(const Duration(seconds: 15));
+                  ScanFeedback.ok();
+                  _view.value = ScanView(ok: true, complete: true, count: '✓', title: '${res['message'] ?? 'Diambil'}');
+                  await Future.delayed(const Duration(milliseconds: 900));
+                  if (!closed && mounted) {
+                    closed = true;
+                    nav.maybePop();
+                  }
+                } catch (e) {
+                  ScanFeedback.error();
+                  _view.value = ScanView(ok: false, message: _err(e));
+                } finally {
+                  busy = false;
+                }
+              },
+            )));
+    closed = true;
+    _load();
+  }
+
+  // Ketik nomor invoice bila barcode tidak terbaca
+  Future<void> _typeFor(DeliveryStop s) async {
+    final ctrl = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Ambil Barang • ${s.customer}', style: const TextStyle(fontSize: 16)),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Invoice: ${s.invoices.join(', ')}', style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+          const SizedBox(height: 10),
+          TextField(
+            controller: ctrl,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+            decoration: const InputDecoration(labelText: 'Nomor invoice', hintText: 'mis. 44', border: OutlineInputBorder()),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('AMBIL')),
+        ],
+      ),
+    );
+    if (code == null || code.isEmpty || !mounted) return;
+    final c = _norm(code);
+    final digits = c.replaceFirst(RegExp(r'^0+'), '');
+    final mine = s.invoices.any((i) {
+      final n = _norm(i);
+      final tail = RegExp(r'(\d+)$').firstMatch(n)?.group(1)?.replaceFirst(RegExp(r'^0+'), '');
+      return n == c || (RegExp(r'^\d+$').hasMatch(c) && tail == digits);
+    });
+    if (!mine) {
+      ScanFeedback.error();
+      _snack('${code.toUpperCase()} bukan invoice ${s.customer}');
+      return;
+    }
+    await _post(code);
+  }
+
+  // 3. Upload Bukti Antar: foto surat jalan bertanda tangan
+  Future<void> _proof(DeliveryStop s) async {
+    final msg = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => DeliveryConfirmScreen(stop: s, driver: true)));
+    if (!mounted) return;
+    if (msg != null) _snack(msg, ok: true);
+    _load();
+  }
+
+  Future<void> _open(Uri uri) async {
+    var ok = false;
+    try {
+      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!ok && mounted) _snack('Tidak bisa dibuka di HP ini');
+  }
+
+  Future<void> _failed(DeliveryStop s) async {
+    final reason = await showDialog<String>(context: context, builder: (_) => _FailDialog(customer: s.customer));
+    if (reason == null || !mounted) return;
+    try {
+      final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/cancel', body: {'delivery_no': s.deliveryNo, 'reason': reason})
+          .timeout(const Duration(seconds: 20));
+      if (mounted) _snack('${res['message'] ?? 'Tersimpan'}', ok: true);
+    } catch (e) {
+      if (mounted) _snack(_err(e));
+    }
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stops = _stops ?? const <DeliveryStop>[];
+    final wait = stops.where((s) => !s.done && s.pickedUpAt == null).toList();
+    final going = stops.where((s) => !s.done && s.pickedUpAt != null).toList();
+    final done = stops.where((s) => s.done).toList();
+    Tab tab(String t, int n) => Tab(text: _stops == null ? t : '$t ($n)');
+    return DefaultTabController(
+      length: 3,
+      child: Column(children: [
+        Material(
+          color: Colors.white,
+          child: TabBar(
+            labelColor: AppTheme.primaryDark,
+            unselectedLabelColor: AppTheme.textSecondary,
+            indicatorColor: AppTheme.primaryDark,
+            labelStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+            tabs: [tab('Menunggu', wait.length), tab('Proses Kirim', going.length), tab('Selesai', done.length)],
+          ),
+        ),
+        Expanded(
+          child: _stops == null && _error.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : TabBarView(children: [
+                  _list(wait, 'Tidak ada barang yang menunggu diambil', 'Tekan AMBIL BARANG lalu scan barcode invoice di gudang.'),
+                  _list(going, 'Tidak ada barang dalam pengiriman', 'Setelah diantar, tekan UPLOAD BUKTI ANTAR.'),
+                  _list(done, 'Belum ada antaran selesai hari ini', ''),
+                ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _list(List<DeliveryStop> items, String empty, String hint) {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(14, 14, 14, 24 + MediaQuery.of(context).padding.bottom),
+        children: [
+          if (_error.isNotEmpty)
+            Column(children: [
+              Text(_error, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.error, fontSize: 14)),
+              TextButton(onPressed: _load, child: const Text('Coba lagi')),
+            ]),
+          if (items.isEmpty && _error.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 90),
+              child: Column(children: [
+                const Icon(Icons.local_shipping_outlined, size: 56, color: AppTheme.textMuted),
+                const SizedBox(height: 12),
+                Text(empty, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: AppTheme.textSecondary)),
+                if (hint.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(hint, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppTheme.textMuted)),
+                ],
+              ]),
+            ),
+          for (final s in items) _card(s),
+        ],
+      ),
+    );
+  }
+
+  Widget _card(DeliveryStop s) {
+    String hm(DateTime t) => DateFormat('HH:mm').format(t);
+    final (String label, Color color) = s.done
+        ? ('Selesai${s.receivedAt == null ? '' : ' ${hm(s.receivedAt!)}'}', AppTheme.success)
+        : s.pickedUpAt != null
+            ? ('Dalam Pengiriman • diambil ${hm(s.pickedUpAt!)}', AppTheme.secondary)
+            : ('Belum diambil', AppTheme.warning);
+    return Opacity(
+      opacity: s.done ? 0.65 : 1,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.borderLight)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text(s.customer, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary))),
+            if (!s.done && s.phone.isNotEmpty)
+              IconButton(
+                  tooltip: 'Telepon',
+                  onPressed: () => _open(Uri(scheme: 'tel', path: s.phone.replaceAll(RegExp(r'[^0-9+]'), ''))),
+                  icon: const Icon(Icons.phone_outlined, color: AppTheme.primaryDark)),
+            if (!s.done && s.address.isNotEmpty)
+              IconButton(
+                  tooltip: 'Peta',
+                  onPressed: () => _open(Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': s.address})),
+                  icon: const Icon(Icons.map_outlined, color: AppTheme.primaryDark)),
+          ]),
+          Text(s.address.isEmpty ? 'Alamat belum diisi' : s.address, style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary)),
+          const SizedBox(height: 4),
+          Text('Invoice: ${s.invoices.join(', ')}\n${s.deliveryNo}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Icon(s.done ? Icons.check_circle_rounded : (s.pickedUpAt != null ? Icons.local_shipping_rounded : Icons.inventory_2_outlined), size: 18, color: color),
+            const SizedBox(width: 6),
+            Expanded(child: Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: color))),
+          ]),
+          if (!s.done && s.pickedUpAt == null) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 56,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.secondary, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                onPressed: () => _scanFor(s),
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 26),
+                label: const Text('AMBIL BARANG (SCAN INVOICE)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold)),
+              ),
+            ),
+            Align(
+              alignment: Alignment.center,
+              child: TextButton.icon(
+                onPressed: () => _typeFor(s),
+                icon: const Icon(Icons.keyboard_outlined, size: 18),
+                label: const Text('Barcode tidak terbaca? Ketik nomor invoice'),
+              ),
+            ),
+          ],
+          // 3. Upload Bukti Antar
+          if (!s.done && s.pickedUpAt != null) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 56,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryDark, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                onPressed: () => _proof(s),
+                icon: const Icon(Icons.photo_camera_rounded, size: 24),
+                label: const Text('UPLOAD BUKTI ANTAR', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+          if (!s.done)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(onPressed: () => _failed(s), child: const Text('Gagal antar', style: TextStyle(color: AppTheme.error))),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Tab Antar / Selesai tanpa AppBar sendiri (dipakai di aplikasi Sales).
+class DeliveryTabs extends StatelessWidget {
+  const DeliveryTabs({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Column(children: [
+        const Material(
+          color: Colors.white,
+          child: TabBar(
             labelColor: AppTheme.primaryDark,
             unselectedLabelColor: AppTheme.textSecondary,
             indicatorColor: AppTheme.primary,
@@ -93,21 +436,22 @@ class DriverMainScreen extends StatelessWidget {
             tabs: [Tab(text: 'Antar'), Tab(text: 'Selesai')],
           ),
         ),
-        body: const TabBarView(children: [_DeliveryList(done: false), _DeliveryList(done: true)]),
-      ),
+        const Expanded(child: TabBarView(children: [DeliveryListView(done: false), DeliveryListView(done: true)])),
+      ]),
     );
   }
 }
 
-class _DeliveryList extends StatefulWidget {
+/// Antaran milik akun yang login (sopir, atau sales untuk "Dibawa Sales").
+class DeliveryListView extends StatefulWidget {
   final bool done;
-  const _DeliveryList({required this.done});
+  const DeliveryListView({super.key, required this.done});
 
   @override
-  State<_DeliveryList> createState() => _DeliveryListState();
+  State<DeliveryListView> createState() => _DeliveryListViewState();
 }
 
-class _DeliveryListState extends State<_DeliveryList> with WidgetsBindingObserver {
+class _DeliveryListViewState extends State<DeliveryListView> with WidgetsBindingObserver {
   List<DeliveryStop>? _stops;
   String _error = '';
   StreamSubscription? _sub;
@@ -158,10 +502,8 @@ class _DeliveryListState extends State<_DeliveryList> with WidgetsBindingObserve
     if (!ok && mounted) _snack('Tidak bisa dibuka di HP ini');
   }
 
-  Future<void> _photo(DeliveryStop s) async {
-    final first = await takeDeliveryPhoto(context);
-    if (first == null || !mounted) return;
-    final msg = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => DeliveryPhotoScreen(stop: s, firstPhoto: first)));
+  Future<void> _confirm(DeliveryStop s) async {
+    final msg = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => DeliveryConfirmScreen(stop: s)));
     if (!mounted) return;
     if (msg != null) _snack(msg, ok: true);
     _load();
@@ -264,9 +606,9 @@ class _DeliveryListState extends State<_DeliveryList> with WidgetsBindingObserve
                   backgroundColor: AppTheme.primaryDark,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-              onPressed: () => _photo(s),
-              icon: const Icon(Icons.photo_camera_rounded, size: 24),
-              label: const Text('FOTO SURAT JALAN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              onPressed: () => _confirm(s),
+              icon: const Icon(Icons.check_circle_rounded, size: 24),
+              label: const Text('SUDAH DITERIMA', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
           ),
           TextButton(onPressed: () => _failed(s), child: const Text('Gagal antar', style: TextStyle(color: AppTheme.error))),
@@ -331,20 +673,34 @@ Future<String?> takeDeliveryPhoto(BuildContext context) async {
   }
 }
 
-/// Periksa foto lalu kirim. Bila upload gagal, foto tetap ada untuk dicoba lagi.
-class DeliveryPhotoScreen extends StatefulWidget {
+/// Barang sudah sampai: isi nama penerima, foto boleh ditambahkan (tidak wajib).
+/// Bila kirim gagal, isian & foto tetap ada untuk dicoba lagi.
+class DeliveryConfirmScreen extends StatefulWidget {
   final DeliveryStop stop;
-  final String firstPhoto;
-  const DeliveryPhotoScreen({super.key, required this.stop, required this.firstPhoto});
+  final bool driver; // sopir: bukti = foto surat jalan (wajib), nama penerima tidak wajib
+  const DeliveryConfirmScreen({super.key, required this.stop, this.driver = false});
 
   @override
-  State<DeliveryPhotoScreen> createState() => _DeliveryPhotoScreenState();
+  State<DeliveryConfirmScreen> createState() => _DeliveryConfirmScreenState();
 }
 
-class _DeliveryPhotoScreenState extends State<DeliveryPhotoScreen> {
-  late final List<String> _photos = [widget.firstPhoto];
+class _DeliveryConfirmScreenState extends State<DeliveryConfirmScreen> {
+  final _name = TextEditingController();
+  final List<String> _photos = [];
   bool _busy = false;
   String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.driver) WidgetsBinding.instance.addPostFrameCallback((_) => _add());
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
 
   Future<void> _add() async {
     final p = await takeDeliveryPhoto(context);
@@ -352,14 +708,26 @@ class _DeliveryPhotoScreenState extends State<DeliveryPhotoScreen> {
   }
 
   Future<void> _send() async {
+    final name = _name.text.trim();
+    if (widget.driver && _photos.isEmpty) {
+      setState(() => _error = 'Foto surat jalan yang sudah ditandatangani dulu');
+      return;
+    }
+    if (!widget.driver && name.isEmpty) {
+      setState(() => _error = 'Isi nama penerima');
+      return;
+    }
+    FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
       _error = '';
     });
     try {
-      final res = await ApiClient.postFiles('${ApiConfig.fulfillment}/ship/proof',
-              fields: {'data': jsonEncode({'delivery_no': widget.stop.deliveryNo})}, filePaths: _photos)
-          .timeout(const Duration(seconds: 90));
+      final url = '${ApiConfig.fulfillment}/ship/proof';
+      final data = {'delivery_no': widget.stop.deliveryNo, 'received_by': name};
+      final res = _photos.isEmpty
+          ? await ApiClient.post(url, body: data).timeout(const Duration(seconds: 20))
+          : await ApiClient.postFiles(url, fields: {'data': jsonEncode(data)}, filePaths: _photos).timeout(const Duration(seconds: 90));
       if (mounted) Navigator.of(context).pop('${res['message'] ?? 'Antaran selesai'}');
     } catch (e) {
       if (mounted) {
@@ -383,8 +751,20 @@ class _DeliveryPhotoScreenState extends State<DeliveryPhotoScreen> {
           title: Text(widget.stop.customer, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
         ),
         body: ListView(padding: const EdgeInsets.all(14), children: [
-          const Text('Pastikan tanda tangan terbaca jelas.', style: TextStyle(fontSize: 15, color: AppTheme.textPrimary)),
-          const SizedBox(height: 10),
+          Text('${widget.stop.deliveryNo}\n${widget.stop.invoices.join(', ')}', style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _name,
+            enabled: !_busy,
+            autofocus: !widget.driver,
+            maxLength: 100,
+            textCapitalization: TextCapitalization.words,
+            style: const TextStyle(fontSize: 17),
+            decoration: InputDecoration(
+                labelText: widget.driver ? 'Nama penerima (tidak wajib)' : 'Nama penerima', hintText: 'Yang tanda tangan surat jalan', border: const OutlineInputBorder()),
+            onSubmitted: (_) => _send(),
+          ),
+          const SizedBox(height: 6),
           for (var i = 0; i < _photos.length; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -412,12 +792,12 @@ class _DeliveryPhotoScreenState extends State<DeliveryPhotoScreen> {
             OutlinedButton.icon(
               onPressed: _busy ? null : _add,
               icon: const Icon(Icons.add_a_photo_outlined),
-              label: Text(_photos.isEmpty ? 'Ambil foto' : 'Tambah foto'),
+              label: Text(_photos.isEmpty ? (widget.driver ? 'Foto surat jalan' : 'Tambah foto (tidak wajib)') : 'Tambah foto lagi'),
             ),
         ]),
         bottomNavigationBar: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: EdgeInsets.fromLTRB(14, 14, 14, 14 + MediaQuery.of(context).viewInsets.bottom),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (_error.isNotEmpty)
                 Padding(
@@ -431,9 +811,8 @@ class _DeliveryPhotoScreenState extends State<DeliveryPhotoScreen> {
                       backgroundColor: AppTheme.primaryDark,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                  onPressed: _busy || _photos.isEmpty ? null : _send,
-                  child: Text(_busy ? 'MENGIRIM FOTO...' : (_error.isEmpty ? 'KIRIM, ANTARAN SELESAI' : 'COBA KIRIM LAGI'),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  onPressed: _busy ? null : _send,
+                  child: Text(_busy ? 'MENYIMPAN...' : (widget.driver ? 'UPLOAD BUKTI ANTAR' : 'SIMPAN, ANTARAN SELESAI'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 ),
               ),
             ]),
