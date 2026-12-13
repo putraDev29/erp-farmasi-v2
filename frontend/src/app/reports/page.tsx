@@ -23,7 +23,7 @@ import { api, formatCurrency, formatDate } from "@/lib/api";
 import { downloadCSV, downloadExcel } from "@/lib/reportExport";
 import { useAuthStore } from "@/lib/auth-store";
 
-// Report Category Tabs matching Ketoko Screenshots
+// Report Category Tabs matching ApotekPro Screenshots
 const REPORT_TABS = [
   "Regulasi",
   "Master",
@@ -288,16 +288,16 @@ const REPORT_MENU_CATALOG: ReportMenuItem[] = [
   {
     id: "sales-commission",
     tab: "Penjualan",
-    title: "Laporan Komisi Sales",
-    description: "Menampilkan laporan komisi sales berdasarkan penjualan",
-    subReports: ["Laporan Komisi Sales"],
+    title: "Laporan Insentif Sales",
+    description: "Menampilkan laporan insentif sales berdasarkan penjualan",
+    subReports: ["Laporan Insentif Sales"],
   },
   {
     id: "sales-commission-pay",
     tab: "Penjualan",
-    title: "Laporan Pembayaran Komisi Sales",
-    description: "Menampilkan laporan data mengenai pembayaran komisi sales",
-    subReports: ["Laporan Pembayaran Komisi Sales"],
+    title: "Laporan Pembayaran Insentif Sales",
+    description: "Menampilkan laporan data mengenai pembayaran insentif sales",
+    subReports: ["Laporan Pembayaran Insentif Sales"],
   },
   {
     id: "sale-card",
@@ -620,7 +620,7 @@ export default function MenuLaporanPage() {
   const [selectedReport, setSelectedReport] = useState<ReportMenuItem | null>(null);
   const [activeSubReport, setActiveSubReport] = useState<string>("");
 
-  // Filters State matching Ketoko Screenshots
+  // Filters State matching ApotekPro Screenshots
   const [fromItem, setFromItem] = useState("");
   const [toItem, setToItem] = useState("");
   const [fromCode, setFromCode] = useState("");
@@ -833,13 +833,13 @@ export default function MenuLaporanPage() {
     }
 
     if (selectedReport.id === "sales") {
-      const headers = ["Kode Sales", "Nama Sales", "Telepon", "Wilayah", "Komisi (%)"];
+      const headers = ["Kode Sales", "Nama Sales", "Telepon", "Wilayah", "Tarif Insentif"];
       const rows = salesReps.map((s: any) => [
         s.code,
         s.name,
         s.phone || "-",
         s.territory?.name || s.area || "-",
-        s.commission_rate ?? 0,
+        s.custom_rate ? `${Number(s.commission_rate) || 0}% (khusus)` : "Ikut aturan",
       ]);
       return { headers, rows };
     }
@@ -1572,7 +1572,7 @@ export default function MenuLaporanPage() {
 
       {/* FOOTER */}
       <div className="h-7 px-4 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-400 bg-white shrink-0">
-        <span>&copy; {generalSettings?.app_brand_name || "Ketoko.co.id"} 2.3.1.3 - Inspirasibiz / Inspirasi Media Kreatif</span>
+        <span>&copy; {generalSettings?.app_brand_name || "ApotekPro"} 2.0</span>
         <span className="flex items-center gap-1 font-semibold text-emerald-600">
           <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
           <span>POSTGRESQL CONNECTED</span>

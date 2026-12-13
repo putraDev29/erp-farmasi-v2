@@ -431,6 +431,31 @@ func (h *ControlHandler) Alerts(c *gin.Context) {
 		}
 	}
 
+	// Akun sales: hanya peringatan pelanggan & piutang miliknya atau timnya
+	if s := salesScopeOf(c); s != nil {
+		var names []string
+		limit := time.Now().AddDate(0, 0, 30)
+		database.DB.Raw(`SELECT x.name FROM customers x WHERE x.company_id = ? AND x.deleted_at IS NULL AND (x.sia_expiry_date <= ? OR x.apj_sipa_expiry_date <= ?) AND ?
+			ORDER BY LEAST(COALESCE(x.sia_expiry_date, '9999-12-31'), COALESCE(x.apj_sipa_expiry_date, '9999-12-31'))`, companyID, limit, limit, s.customer("x")).Scan(&names)
+		if n := len(names); n > 0 {
+			if n > 5 {
+				names = names[:5]
+			}
+			alerts = append(alerts, alert{Kind: "LICENSE", Level: "warning", Title: fmt.Sprintf("%d pelanggan izinnya habis / segera habis (30 hari)", n), Link: "/master/customers", Count: n, Samples: names})
+		}
+		var od struct {
+			N   int
+			Amt float64
+		}
+		database.DB.Raw(`SELECT COUNT(*) AS n, COALESCE(SUM(x.remaining_amount),0) AS amt FROM sales x WHERE x.company_id = ? AND x.branch_id IN ? AND x.deleted_at IS NULL
+			AND x.status NOT IN ('CANCELLED', 'DRAFT') AND x.remaining_amount > 0.009 AND x.due_date < ? AND ?`, companyID, ids, time.Now().Truncate(24*time.Hour), s.sale("x")).Scan(&od)
+		if od.N > 0 {
+			alerts = append(alerts, alert{Kind: "AR_OVERDUE", Level: "warning", Title: fmt.Sprintf("%d faktur piutang lewat jatuh tempo (Rp %s)", od.N, formatRupiahPlain(od.Amt)), Link: "/dashboard?tab=tagihan", Count: od.N})
+		}
+		utils.SendSuccess(c, "Peringatan", alerts)
+		return
+	}
+
 	// Stok minimum
 	type ms struct {
 		Name  string
@@ -515,6 +540,11 @@ func (h *ControlHandler) Alerts(c *gin.Context) {
 			a.Samples = append(a.Samples, fmt.Sprintf("%s · %s %s", l.Name, what, d.Format("02-01-2006")))
 		}
 		alerts = append(alerts, a)
+	}
+
+	// Pajak Masukan Coretax yang belum cocok dengan pembelian
+	if n, samples, link := coretaxAlert(c, companyID); n > 0 {
+		alerts = append(alerts, alert{Kind: "CORETAX_INPUT", Level: "warning", Title: fmt.Sprintf("%d Pajak Masukan perlu dicek dengan Coretax", n), Link: link, Count: n, Samples: samples})
 	}
 
 	// Suhu menyimpang 7 hari terakhir

@@ -82,6 +82,9 @@ func (h *SalesHandler) GetOrderMergeCandidates(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Pelanggan tidak valid", nil)
 		return
 	}
+	if denyCustomerScope(c, customerID) {
+		return
+	}
 	self, _ := uuid.Parse(c.Query("exclude"))
 	rows := []soMergeCandidate{}
 	if fulfillmentEnabled(database.DB, companyID) {

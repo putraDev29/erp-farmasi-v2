@@ -53,8 +53,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       _error = '';
     });
     try {
-      await ApiClient.post('${ApiConfig.baseUrl}/auth/change-password', body: {'old_password': _old.text, 'new_password': _new.text})
-          .timeout(const Duration(seconds: 20));
+      await ApiClient.post('${ApiConfig.baseUrl}/auth/change-password', body: {'old_password': _old.text, 'new_password': _new.text});
       auth.passwordChanged();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password berhasil diganti'), backgroundColor: AppTheme.success));

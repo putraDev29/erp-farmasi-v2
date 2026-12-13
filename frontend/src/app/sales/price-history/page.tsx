@@ -16,7 +16,7 @@ import { api, formatCurrency, formatDate } from "@/lib/api";
 export default function SalesPriceHistoryPage() {
   const router = useRouter();
 
-  // Filters matching Ketoko Spec (Image 11)
+  // Filters matching ApotekPro Spec (Image 11)
   const [itemFrom, setItemFrom] = useState("");
   const [itemTo, setItemTo] = useState("");
   const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });

@@ -2,9 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Search, UserCheck } from "lucide-react";
+import { Search, UserCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { levelOf, rupiah } from "@/components/sales/incentiveShared";
+
+const tgl = (d?: string) => (d ? new Date(d).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "-");
 
 export default function IncentiveCustomersPage() {
   const qc = useQueryClient();
@@ -78,11 +80,7 @@ export default function IncentiveCustomersPage() {
   return (
     <div className="flex flex-col h-full min-h-0 space-y-1.5 text-xs">
       <div className="shrink-0 flex items-center gap-2 border-b border-slate-200 pb-1">
-        <button onClick={() => window.history.back()} className="p-1 text-slate-600 hover:text-slate-900 rounded hover:bg-slate-100">
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <h1 className="text-base font-semibold text-slate-800">Pelanggan per Sales</h1>
-        <span className="text-[11px] text-slate-500">Penanggung jawab pelanggan; penjualan tanpa nama sales dihitung ke sales ini.</span>
+        <span className="text-[11px] text-slate-500">Centang pelanggan, lalu pilih sales yang memegangnya. Semua pesanannya, termasuk dari aplikasi pelanggan, dihitung ke sales ini.</span>
       </div>
 
       <div className="shrink-0 bg-white border border-slate-200 rounded p-2 flex flex-wrap items-center gap-2">
@@ -155,14 +153,16 @@ export default function IncentiveCustomersPage() {
               <th className="py-2 px-3">Kota</th>
               <th className="py-2 px-3">Wilayah</th>
               <th className="py-2 px-3">Sales</th>
+              <th className="py-2 px-3">Dikunci Sampai</th>
+              <th className="py-2 px-3">Kunjungan Terakhir</th>
               <th className="py-2 px-3 text-right">Piutang</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {isLoading ? (
-              <tr><td colSpan={7} className="py-8 text-center text-slate-400">Memuat...</td></tr>
+              <tr><td colSpan={9} className="py-8 text-center text-slate-400">Memuat...</td></tr>
             ) : rows.length === 0 ? (
-              <tr><td colSpan={7} className="py-8 text-center text-slate-400">Tidak ada pelanggan</td></tr>
+              <tr><td colSpan={9} className="py-8 text-center text-slate-400">Tidak ada pelanggan</td></tr>
             ) : (
               rows.map((r: any) => (
                 <tr key={r.id} onClick={() => toggle(r.id)} className={`cursor-pointer ${picked.has(r.id) ? "bg-sky-50" : "hover:bg-slate-50"}`}>
@@ -171,7 +171,9 @@ export default function IncentiveCustomersPage() {
                   <td className="py-1.5 px-3 font-semibold">{r.name}</td>
                   <td className="py-1.5 px-3">{r.city || "-"}</td>
                   <td className="py-1.5 px-3">{r.territory_name || <span className="text-amber-600">-</span>}</td>
-                  <td className="py-1.5 px-3">{r.sales_rep_name || <span className="text-amber-600">Belum ada</span>}</td>
+                  <td className="py-1.5 px-3">{r.sales_rep_name || <span className="text-amber-600">{r.sales_released_at ? `Dilepas ${tgl(r.sales_released_at)}, tidak dikunjungi` : "Belum ada"}</span>}</td>
+                  <td className="py-1.5 px-3">{tgl(r.locked_until)}</td>
+                  <td className="py-1.5 px-3">{tgl(r.last_visit_at)}{r.release_in_days != null && r.release_in_days <= 7 && <span className="text-rose-600"> (dilepas {r.release_in_days} hari lagi)</span>}</td>
                   <td className="py-1.5 px-3 text-right font-mono">{rupiah(r.outstanding)}</td>
                 </tr>
               ))

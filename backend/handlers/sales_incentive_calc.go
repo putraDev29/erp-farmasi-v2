@@ -2,17 +2,21 @@ package handlers
 
 // Mesin hitung insentif sales multi level.
 //
-// Sumber dasar (nilai barang = jumlah × (total − PPN − ongkir) / total):
-//   - pembayaran saat faktur  : LEAST(paid_amount, total) − pelunasan piutang, tanggal faktur
-//   - pelunasan piutang       : customer_payment_details.amount_paid (BG/cek baru dihitung saat cair, tanggal cair; BATAL diabaikan)
-//   - retur                   : mengurangi dasar di bulan retur (status disetujui ke atas), dibatasi nilai yang sudah dibayar
+// Omzet = nilai barang (total − PPN − ongkir) dari faktur yang sudah LUNAS, seluruhnya masuk di bulan lunasnya
+// (bukan bulan faktur; faktur yang dicicil menunggu cicilan terakhir). BG / cek dianggap dibayar saat cair.
+// Retur mengurangi omzet di bulan retur, atau di bulan lunas bila fakturnya baru lunas setelah diretur.
+//
+//   Sales         : (insentif sistem + bonus omzet) × omzet sendiri, menurut pencapaian target pribadi
+//   SPV / Manager : (insentif sistem + bonus omzet) × omzet tim, menurut pencapaian target tim (jumlah target bawahan)
+//   Outlet baru   : sales menurut jumlahnya; SPV / Manager per outlet baru bawahannya
+//   Faktur macet  : diganti sales lewat potongan yang dicatat Keuangan (incentive_deductions)
+//
 // Penjual = sales di faktur → sales pelanggan → satu-satunya sales di wilayah pelanggan.
-// Atasan & level = yang berlaku pada tanggal pembayaran (riwayat struktur).
+// Atasan & level = yang berlaku di akhir bulan itu (riwayat struktur); bulan berjalan memakai struktur sekarang.
 
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -40,8 +44,16 @@ func (r *incRep) positionAt(t time.Time) (parent *uuid.UUID, level string) {
 	return
 }
 
+// positionIn: atasan & level untuk ditampilkan pada periode ini. Bulan yang sudah lewat memakai posisi di akhir bulan itu.
+func (ctx *incCtx) positionIn(r *incRep) (parent *uuid.UUID, level string) {
+	if ctx.end.After(time.Now()) {
+		return r.ParentID, normSalesLevel(r.Level)
+	}
+	return r.positionAt(ctx.end.Add(-time.Second))
+}
+
 type incEvent struct {
-	Kind       string // PAY, RETUR
+	Kind       string // LUNAS, RETUR
 	SaleID     *uuid.UUID
 	RefNo      string
 	CustomerID uuid.UUID
@@ -49,6 +61,7 @@ type incEvent struct {
 	RepID      *uuid.UUID // sales di dokumen
 	Date       time.Time
 	Base       float64 // nilai barang (negatif untuk retur)
+	Note       string
 }
 
 type incSale struct {
@@ -66,20 +79,14 @@ type incSale struct {
 	Remaining    float64
 	Status       string
 	PayStatus    string
-}
-
-func (s incSale) goodsRatio() float64 {
-	if s.TotalAmount <= 0 {
-		return 0
-	}
-	r := (s.TotalAmount - s.TaxAmount - s.ShippingFee) / s.TotalAmount
-	return math.Max(0, math.Min(1, r))
+	CreatorRepID *uuid.UUID // sales pembuat pesanan; hanya diisi openInvoices
 }
 
 type incCustomer struct {
 	ID          uuid.UUID
 	SalesRepID  *uuid.UUID
 	TerritoryID *uuid.UUID
+	Released    bool // dilepas otomatis: bebas, tidak kembali ke sales wilayah
 }
 
 // incCtx: data satu unit usaha untuk satu periode.
@@ -92,6 +99,18 @@ type incCtx struct {
 	reps      map[uuid.UUID]*incRep
 	customers map[uuid.UUID]incCustomer
 	terrSales map[uuid.UUID]*uuid.UUID
+	targets   map[uuid.UUID]models.SalesTarget // target khusus bulan ini
+}
+
+// targetOf: target omzet & outlet baru bulan ini (target bulanan → target tetap di Master Sales).
+func (ctx *incCtx) targetOf(r *incRep) (omzet float64, outlet int) {
+	if t, ok := ctx.targets[r.ID]; ok {
+		return t.TargetOmzet, t.TargetOutlet
+	}
+	if normSalesLevel(r.Level) == models.SalesLevelSales {
+		outlet = ctx.scheme.OutletTarget
+	}
+	return r.MonthlyTarget, outlet
 }
 
 func parsePeriod(p string) (time.Time, time.Time, error) {
@@ -108,7 +127,13 @@ func newIncCtx(db *gorm.DB, companyID uuid.UUID, period string) (*incCtx, error)
 		return nil, err
 	}
 	ctx := &incCtx{db: db, companyID: companyID, scheme: loadIncentiveScheme(db, companyID), start: start, end: end,
-		reps: map[uuid.UUID]*incRep{}, customers: map[uuid.UUID]incCustomer{}, terrSales: map[uuid.UUID]*uuid.UUID{}}
+		reps: map[uuid.UUID]*incRep{}, customers: map[uuid.UUID]incCustomer{}, terrSales: map[uuid.UUID]*uuid.UUID{},
+		targets: map[uuid.UUID]models.SalesTarget{}}
+	var targets []models.SalesTarget
+	db.Where("company_id = ? AND period = ?", companyID, start.Format("2006-01")).Find(&targets)
+	for _, t := range targets {
+		ctx.targets[t.SalesRepID] = t
+	}
 
 	var reps []models.SalesRepresentative
 	db.Unscoped().Where("company_id = ?", companyID).Find(&reps)
@@ -147,7 +172,7 @@ func newIncCtx(db *gorm.DB, companyID uuid.UUID, period string) (*incCtx, error)
 		}
 	}
 	var custs []incCustomer
-	db.Raw("SELECT id, sales_rep_id, territory_id FROM customers WHERE company_id = ?", companyID).Scan(&custs)
+	db.Raw("SELECT id, sales_rep_id, territory_id, sales_released_at IS NOT NULL AS released FROM customers WHERE company_id = ?", companyID).Scan(&custs)
 	for _, c := range custs {
 		ctx.customers[c.ID] = c
 	}
@@ -163,202 +188,235 @@ func (ctx *incCtx) sellerOf(docRep *uuid.UUID, customerID uuid.UUID) *uuid.UUID 
 		if c.SalesRepID != nil && ctx.reps[*c.SalesRepID] != nil {
 			return c.SalesRepID
 		}
-		if c.TerritoryID != nil {
+		if c.TerritoryID != nil && !c.Released {
 			return ctx.terrSales[*c.TerritoryID]
 		}
 	}
 	return nil
 }
 
-// chainAt: penjual lalu atasan-atasannya pada tanggal t, beserta level masing-masing.
+// chainOf: penjual lalu atasan-atasannya pada periode ini, beserta level masing-masing. Satu struktur untuk sebulan penuh
+// (pindah atasan di tengah bulan = sebulan itu ikut atasan baru), supaya omzet tim dan target tim memakai anggota yang sama.
 type chainNode struct {
 	ID    uuid.UUID
 	Level string
 }
 
-func (ctx *incCtx) chainAt(seller uuid.UUID, t time.Time) []chainNode {
+func (ctx *incCtx) chainOf(seller uuid.UUID) []chainNode {
 	out := []chainNode{}
 	seen := map[uuid.UUID]bool{}
-	cur := &seller
-	for depth := 0; cur != nil && depth < 10; depth++ {
+	for cur := &seller; cur != nil; {
 		r := ctx.reps[*cur]
 		if r == nil || seen[r.ID] {
 			break
 		}
 		seen[r.ID] = true
-		parent, level := r.positionAt(t)
+		parent, level := ctx.positionIn(r)
 		out = append(out, chainNode{ID: r.ID, Level: level})
 		cur = parent
 	}
 	return out
 }
 
-func (ctx *incCtx) levelRate(r *incRep, level string) float64 {
-	if r.CustomRate {
-		return r.OverrideRate
-	}
-	switch level {
-	case models.SalesLevelManager:
-		return ctx.scheme.ManagerRate
-	case models.SalesLevelSPV:
-		return ctx.scheme.SpvRate
-	}
-	return 0
-}
-
 const salesStatusExcluded = "('CANCELLED', 'DRAFT', 'VOID', 'BATAL')"
 
-// loadSales: faktur berdasarkan id.
-func (ctx *incCtx) loadSales(ids []uuid.UUID) map[uuid.UUID]incSale {
-	out := map[uuid.UUID]incSale{}
-	if len(ids) == 0 {
-		return out
-	}
-	var rows []incSale
-	ctx.db.Raw(`SELECT s.id, s.invoice_no, s.date, s.due_date, s.customer_id, COALESCE(c.name, '') AS customer_name, s.sales_rep_id,
-			s.total_amount, s.tax_amount, s.shipping_fee, s.paid_amount, s.remaining_amount AS remaining, s.status, s.payment_status AS pay_status
-		FROM sales s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id IN ?`, ids).Scan(&rows)
-	for _, r := range rows {
-		out[r.ID] = r
-	}
-	return out
-}
+// payDateSQL: tanggal uang diterima (BG / cek = tanggal cair).
+const payDateSQL = "(CASE WHEN UPPER(p.payment_method) ~ '(BG|CEK|GIRO|CHEQUE)' THEN COALESCE(p.cleared_date, p.date) ELSE p.date END)"
 
-// events: pembayaran & retur di [from, to).
+const returnCounted = "('DISETUJUI_ADMIN', 'BARANG_DITERIMA', 'SELESAI')"
+
+// paidSalesSQL: faktur lunas beserta tanggal lunasnya (parameter: company_id).
+// Tanggal lunas = pembayaran terakhir; bila pembayaran saja belum menutup total (sisanya diretur), tanggal retur ikut dihitung.
+const paidSalesSQL = `SELECT s.id, s.invoice_no, s.customer_id, s.sales_rep_id, s.date AS sale_date,
+		GREATEST(LEAST(s.total_amount - s.tax_amount - s.shipping_fee, s.total_amount), 0) AS goods,
+		GREATEST(s.date, pd.pay_date, CASE WHEN s.paid_amount + COALESCE(pd.cut, 0) < s.total_amount - 0.5 THEN rt.ret_date END) AS paid_date
+	FROM sales s
+	LEFT JOIN LATERAL (SELECT MAX(` + payDateSQL + `) AS pay_date, SUM(d.discount + d.return_amount) AS cut,
+			BOOL_OR(UPPER(p.payment_method) ~ '(BG|CEK|GIRO|CHEQUE)' AND NOT p.is_cleared) AS pending
+		FROM customer_payment_details d JOIN customer_payments p ON p.id = d.customer_payment_id AND p.deleted_at IS NULL AND UPPER(COALESCE(p.check_status, '')) <> 'BATAL'
+		WHERE d.sale_id = s.id AND d.deleted_at IS NULL) pd ON true
+	LEFT JOIN LATERAL (SELECT MAX(r.date) AS ret_date FROM sales_returns r
+		WHERE r.sale_id = s.id AND r.deleted_at IS NULL AND r.status IN ` + returnCounted + `) rt ON true
+	WHERE s.company_id = ? AND s.deleted_at IS NULL AND UPPER(COALESCE(s.status, '')) NOT IN ` + salesStatusExcluded + `
+		AND s.total_amount > 0.5 AND s.remaining_amount <= 0.5 AND NOT COALESCE(pd.pending, false)`
+
+// events: faktur yang lunas & retur di [from, to).
 func (ctx *incCtx) events(from, to time.Time) []incEvent {
 	evs := []incEvent{}
-	// 1) Pembayaran saat faktur dibuat
-	var atSale []struct {
+	var paid []struct {
 		ID         uuid.UUID
 		InvoiceNo  string
 		CustomerID uuid.UUID
 		Customer   string
 		SalesRepID *uuid.UUID
-		Date       time.Time
-		Paid       float64
-		Ratio      float64
+		SaleDate   time.Time
+		PaidDate   time.Time
+		Goods      float64
 	}
-	ctx.db.Raw(`SELECT s.id, s.invoice_no, s.customer_id, COALESCE(c.name, '') AS customer, s.sales_rep_id, s.date,
-			GREATEST(LEAST(s.paid_amount, s.total_amount) - COALESCE((SELECT SUM(d.amount_paid) FROM customer_payment_details d
-				JOIN customer_payments p ON p.id = d.customer_payment_id AND p.deleted_at IS NULL
-				WHERE d.sale_id = s.id AND d.deleted_at IS NULL), 0), 0) AS paid,
-			CASE WHEN s.total_amount > 0 THEN GREATEST(LEAST((s.total_amount - s.tax_amount - s.shipping_fee) / s.total_amount, 1), 0) ELSE 0 END AS ratio
-		FROM sales s LEFT JOIN customers c ON c.id = s.customer_id
-		WHERE s.company_id = ? AND s.deleted_at IS NULL AND UPPER(COALESCE(s.status, '')) NOT IN `+salesStatusExcluded+`
-			AND s.date >= ? AND s.date < ?`, ctx.companyID, from, to).Scan(&atSale)
-	for _, s := range atSale {
-		if s.Paid <= 0.005 {
-			continue
+	ctx.db.Raw("SELECT l.*, COALESCE(c.name, '') AS customer FROM ("+paidSalesSQL+") l LEFT JOIN customers c ON c.id = l.customer_id WHERE l.paid_date >= ? AND l.paid_date < ?",
+		ctx.companyID, from, to).Scan(&paid)
+	for _, s := range paid {
+		id, note := s.ID, ""
+		if s.SaleDate.Before(from) {
+			note = "Faktur " + s.SaleDate.Format("02/01/2006") + ", lunas " + s.PaidDate.Format("02/01/2006")
 		}
-		id := s.ID
-		evs = append(evs, incEvent{Kind: "PAY", SaleID: &id, RefNo: s.InvoiceNo, CustomerID: s.CustomerID, Customer: s.Customer, RepID: s.SalesRepID,
-			Date: s.Date, Base: round2(s.Paid * s.Ratio)})
+		evs = append(evs, incEvent{Kind: "LUNAS", SaleID: &id, RefNo: s.InvoiceNo, CustomerID: s.CustomerID, Customer: s.Customer, RepID: s.SalesRepID,
+			Date: s.PaidDate, Base: round2(s.Goods), Note: note})
 	}
-	// 2) Pelunasan piutang (BG / cek dihitung saat cair)
-	var pays []struct {
-		SaleID     uuid.UUID
-		InvoiceNo  string
-		PaymentNo  string
-		CustomerID uuid.UUID
-		Customer   string
-		SalesRepID *uuid.UUID
-		PayDate    time.Time
-		Amount     float64
-		Ratio      float64
-	}
-	ctx.db.Raw(`SELECT * FROM (
-			SELECT s.id AS sale_id, s.invoice_no, p.payment_no, s.customer_id, COALESCE(c.name, '') AS customer, s.sales_rep_id,
-				CASE WHEN UPPER(p.payment_method) ~ '(BG|CEK|GIRO|CHEQUE)' THEN p.cleared_date ELSE p.date END AS pay_date,
-				d.amount_paid AS amount,
-				CASE WHEN s.total_amount > 0 THEN GREATEST(LEAST((s.total_amount - s.tax_amount - s.shipping_fee) / s.total_amount, 1), 0) ELSE 0 END AS ratio,
-				(UPPER(p.payment_method) !~ '(BG|CEK|GIRO|CHEQUE)' OR p.is_cleared) AS ok
-			FROM customer_payment_details d
-			JOIN customer_payments p ON p.id = d.customer_payment_id AND p.deleted_at IS NULL AND UPPER(COALESCE(p.check_status, '')) <> 'BATAL'
-			JOIN sales s ON s.id = d.sale_id AND s.deleted_at IS NULL
-			LEFT JOIN customers c ON c.id = s.customer_id
-			WHERE p.company_id = ? AND d.deleted_at IS NULL AND d.amount_paid > 0
-		) x WHERE x.ok AND x.pay_date >= ? AND x.pay_date < ?`, ctx.companyID, from, to).Scan(&pays)
-	for _, p := range pays {
-		id := p.SaleID
-		evs = append(evs, incEvent{Kind: "PAY", SaleID: &id, RefNo: p.InvoiceNo + " / " + p.PaymentNo, CustomerID: p.CustomerID, Customer: p.Customer,
-			RepID: p.SalesRepID, Date: p.PayDate, Base: round2(p.Amount * p.Ratio)})
-	}
-	// 3) Retur (mengurangi di bulan retur)
+	// Retur: hanya dari faktur yang sudah lunas (yang belum lunas belum pernah menambah omzet), total maksimal nilai barang fakturnya
 	var rets []struct {
-		ID         uuid.UUID
 		ReturnNo   string
 		SaleID     *uuid.UUID
 		CustomerID uuid.UUID
 		Customer   string
 		SalesRepID *uuid.UUID
-		Date       time.Time
+		EffDate    time.Time
 		Goods      float64
 	}
-	ctx.db.Raw(`SELECT r.id, r.return_no, r.sale_id, r.customer_id, COALESCE(c.name, '') AS customer, COALESCE(r.sales_rep_id, s.sales_rep_id) AS sales_rep_id, r.date,
-			GREATEST(r.total_amount - COALESCE(r.other_cost, 0), 0) /
-				(CASE WHEN UPPER(COALESCE(r.tax_type, 'NON')) <> 'NON' AND r.tax_percent > 0 THEN 1 + r.tax_percent / 100 ELSE 1 END) AS goods
-		FROM sales_returns r
-		LEFT JOIN sales s ON s.id = r.sale_id
-		LEFT JOIN customers c ON c.id = r.customer_id
-		WHERE r.company_id = ? AND r.deleted_at IS NULL AND r.status IN ('DISETUJUI_ADMIN', 'BARANG_DITERIMA', 'SELESAI')
-			AND r.date >= ? AND r.date < ?`, ctx.companyID, from, to).Scan(&rets)
+	ctx.db.Raw(`WITH lunas AS (`+paidSalesSQL+`), ret AS (
+			SELECT r.id, r.return_no, r.sale_id, r.customer_id, r.sales_rep_id, r.date,
+				GREATEST(r.total_amount - COALESCE(r.other_cost, 0), 0) /
+					(CASE WHEN UPPER(COALESCE(r.tax_type, 'NON')) <> 'NON' AND r.tax_percent > 0 THEN 1 + r.tax_percent / 100 ELSE 1 END) AS goods
+			FROM sales_returns r WHERE r.company_id = ? AND r.deleted_at IS NULL AND r.status IN `+returnCounted+`
+		), x AS (
+			SELECT r.return_no, r.sale_id, r.customer_id, COALESCE(r.sales_rep_id, l.sales_rep_id) AS sales_rep_id, GREATEST(r.date, l.paid_date) AS eff_date,
+				CASE WHEN l.id IS NULL THEN r.goods
+					ELSE LEAST(r.goods, GREATEST(l.goods - COALESCE(SUM(r.goods) OVER (PARTITION BY r.sale_id ORDER BY r.date, r.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0), 0)) END AS goods
+			FROM ret r LEFT JOIN lunas l ON l.id = r.sale_id WHERE r.sale_id IS NULL OR l.id IS NOT NULL
+		)
+		SELECT x.*, COALESCE(c.name, '') AS customer FROM x LEFT JOIN customers c ON c.id = x.customer_id WHERE x.eff_date >= ? AND x.eff_date < ?`,
+		ctx.companyID, ctx.companyID, from, to).Scan(&rets)
 	for _, r := range rets {
-		goods := r.Goods
-		if r.SaleID != nil {
-			// dibatasi nilai barang yang sudah dibayar dari faktur tsb
-			var paidGoods float64
-			ctx.db.Raw(`SELECT CASE WHEN s.total_amount > 0 THEN LEAST(s.paid_amount, s.total_amount) * GREATEST(LEAST((s.total_amount - s.tax_amount - s.shipping_fee) / s.total_amount, 1), 0) ELSE 0 END
-				FROM sales s WHERE s.id = ?`, *r.SaleID).Scan(&paidGoods)
-			goods = math.Min(goods, paidGoods)
-		}
-		if goods <= 0.005 {
+		if r.Goods <= 0.005 {
 			continue
 		}
 		evs = append(evs, incEvent{Kind: "RETUR", SaleID: r.SaleID, RefNo: r.ReturnNo, CustomerID: r.CustomerID, Customer: r.Customer,
-			RepID: r.SalesRepID, Date: r.Date, Base: -round2(goods)})
+			RepID: r.SalesRepID, Date: r.EffDate, Base: -round2(r.Goods)})
 	}
 	return evs
+}
+
+// incOutlet: outlet baru yang faktur pertamanya lunas di periode ini.
+type incOutlet struct {
+	Customer  string
+	InvoiceNo string
+	RepID     *uuid.UUID
+	ID        uuid.UUID `gorm:"column:customer_id"`
+	PaidDate  time.Time
+}
+
+// newOutlets: faktur PERTAMA outlet lunas di periode ini, dan outletnya didaftarkan di bulan yang sama
+// (boleh OutletWindow bulan sebelumnya). Pelanggan umum / kasir bukan outlet.
+func (ctx *incCtx) newOutlets() []incOutlet {
+	out := []incOutlet{}
+	ctx.db.Raw(`SELECT DISTINCT ON (l.customer_id) l.customer_id, c.name AS customer, l.invoice_no, l.sales_rep_id AS rep_id, l.paid_date
+		FROM (`+paidSalesSQL+`) l JOIN customers c ON c.id = l.customer_id AND c.deleted_at IS NULL
+		WHERE c.created_at >= ? AND c.created_at < ? AND l.paid_date >= ? AND l.paid_date < ?
+			AND UPPER(c.code) NOT IN ('KASIR', 'CASH', 'CUST-CASH', 'UMUM') AND c.name !~* '^(kasir|cash|umum|pelanggan (tunai|umum))'
+			AND NOT EXISTS (SELECT 1 FROM sales e WHERE e.customer_id = l.customer_id AND e.deleted_at IS NULL AND e.total_amount > 0.5 AND e.id <> l.id
+				AND UPPER(COALESCE(e.status, '')) NOT IN `+salesStatusExcluded+` AND (e.date, e.created_at) < (SELECT f.date, f.created_at FROM sales f WHERE f.id = l.id))
+		ORDER BY l.customer_id, l.paid_date`,
+		ctx.companyID, ctx.start.AddDate(0, -ctx.scheme.OutletWindow, 0), ctx.end, ctx.start, ctx.end).Scan(&out)
+	return out
 }
 
 // incResult: hasil hitung satu periode (belum disimpan).
 type incResult struct {
 	Lines        []models.IncentiveLine
 	Payouts      map[uuid.UUID]*models.IncentivePayout
-	Unassigned   float64 // dasar pembayaran tanpa sales
+	Outlets      map[uuid.UUID][]string // nama outlet baru per sales
+	Unassigned   float64                // omzet tanpa sales
 	UnassignedNo int
+	NoTarget     []string // sales yang punya omzet tetapi targetnya belum diisi: tidak dapat insentif
 }
 
-type priorOverdue struct {
-	SaleID     uuid.UUID
-	SalesRepID uuid.UUID
-	Kind       string
-	Amount     float64
-	Base       float64
-	Rate       float64
-	Level      string
-	SourceRep  uuid.UUID
-	PeriodID   uuid.UUID
+// repRate: insentif sistem & bonus (%) untuk omzet base terhadap target.
+// Tarif khusus orang itu menggantikan insentif sistem saja; bonus omzet tetap menurut tingkat.
+func repRate(tiers []models.IncentiveTier, target, base float64, custom *float64) (rate, bonus, pct float64) {
+	if target > 0 {
+		pct = round2(base / target * 100)
+	}
+	rate, bonus = tierRate(tiers, target, base)
+	if custom != nil {
+		rate = *custom
+	}
+	return
+}
+
+func (ctx *incCtx) levelTiers(level string) []models.IncentiveTier {
+	switch level {
+	case models.SalesLevelManager:
+		return ctx.scheme.ManagerTiers
+	case models.SalesLevelSPV:
+		return ctx.scheme.SpvTiers
+	}
+	return ctx.scheme.Tiers
+}
+
+// subordinates: bawahan (semua tingkat) tiap orang menurut struktur periode ini.
+func (ctx *incCtx) subordinates() map[uuid.UUID][]uuid.UUID {
+	out := map[uuid.UUID][]uuid.UUID{}
+	for id, r := range ctx.reps {
+		if r.DeletedAt.Valid {
+			continue
+		}
+		seen := map[uuid.UUID]bool{id: true}
+		for parent, _ := ctx.positionIn(r); parent != nil && ctx.reps[*parent] != nil && !seen[*parent]; parent, _ = ctx.positionIn(ctx.reps[*parent]) {
+			seen[*parent] = true
+			out[*parent] = append(out[*parent], id)
+		}
+	}
+	return out
 }
 
 // compute: hitung insentif periode. excludePeriodID = periode yang sedang dihitung ulang (barisnya diganti).
 func (ctx *incCtx) compute(excludePeriodID uuid.UUID) incResult {
-	res := incResult{Payouts: map[uuid.UUID]*models.IncentivePayout{}}
+	var ded []models.IncentiveDeduction
+	ctx.db.Where("company_id = ? AND period = ? AND cancelled_at IS NULL", ctx.companyID, ctx.start.Format("2006-01")).Order("created_at").Find(&ded)
+	// Saldo minus periode sebelumnya (insentif minus tidak dibayar, dipotong dari periode berikutnya)
+	var carries []incCarry
+	ctx.db.Raw(`SELECT DISTINCT ON (x.sales_rep_id) x.sales_rep_id, x.total_amount, p.period
+		FROM incentive_payouts x JOIN incentive_periods p ON p.id = x.period_id AND p.deleted_at IS NULL
+		WHERE p.company_id = ? AND p.status <> ? AND p.period < ? AND p.id <> ? AND x.deleted_at IS NULL
+		ORDER BY x.sales_rep_id, p.period DESC`, ctx.companyID, models.IncentiveDraft, ctx.start.Format("2006-01"), excludePeriodID).Scan(&carries)
+	return ctx.calculate(ctx.events(ctx.start, ctx.end), ctx.newOutlets(), ded, carries)
+}
+
+type incCarry struct {
+	SalesRepID  uuid.UUID
+	TotalAmount float64
+	Period      string
+}
+
+// calculate: rumusnya saja, tanpa membaca database.
+func (ctx *incCtx) calculate(evs []incEvent, outlets []incOutlet, ded []models.IncentiveDeduction, carries []incCarry) incResult {
+	res := incResult{Payouts: map[uuid.UUID]*models.IncentivePayout{}, Outlets: map[uuid.UUID][]string{}}
 	payout := func(id uuid.UUID) *models.IncentivePayout {
 		p := res.Payouts[id]
 		if p == nil {
 			r := ctx.reps[id]
-			p = &models.IncentivePayout{CompanyID: ctx.companyID, SalesRepID: id, Level: normSalesLevel(r.Level), Target: r.MonthlyTarget}
+			_, level := ctx.positionIn(r)
+			omzet, outlet := ctx.targetOf(r)
+			p = &models.IncentivePayout{CompanyID: ctx.companyID, SalesRepID: id, Level: level, Target: omzet, OutletTarget: outlet}
 			res.Payouts[id] = p
 		}
 		return p
 	}
+	add := func(l models.IncentiveLine) {
+		l.CompanyID = ctx.companyID
+		res.Lines = append(res.Lines, l)
+	}
+	for id, r := range ctx.reps {
+		if r.IsActive && !r.DeletedAt.Valid {
+			payout(id)
+		}
+	}
 
-	evs := ctx.events(ctx.start, ctx.end)
+	// 1) Omzet pribadi & omzet tim
 	sort.SliceStable(evs, func(i, j int) bool { return evs[i].Date.Before(evs[j].Date) })
-
 	type resolved struct {
-		ev     incEvent
-		seller uuid.UUID
+		ev    incEvent
+		chain []chainNode
 	}
 	var list []resolved
 	for _, e := range evs {
@@ -368,168 +426,155 @@ func (ctx *incCtx) compute(excludePeriodID uuid.UUID) incResult {
 			res.UnassignedNo++
 			continue
 		}
-		list = append(list, resolved{e, *s})
+		it := resolved{e, ctx.chainOf(*s)}
 		payout(*s).PersonalBase += e.Base
+		for _, n := range it.chain {
+			if n.Level != models.SalesLevelSales {
+				payout(n.ID).TeamBase += e.Base
+			}
+		}
+		list = append(list, it)
 	}
 
-	// Tarif sales per penjual dari pencapaian pribadi
-	salesRate := map[uuid.UUID]float64{}
-	rateOf := func(id uuid.UUID) float64 {
-		if v, ok := salesRate[id]; ok {
-			return v
+	// 2) Outlet baru
+	for _, o := range outlets {
+		s := ctx.sellerOf(o.RepID, o.ID)
+		if s == nil {
+			continue
 		}
-		r := ctx.reps[id]
+		payout(*s).OutletCount++
+		res.Outlets[*s] = append(res.Outlets[*s], o.Customer)
+		for i, n := range ctx.chainOf(*s) {
+			if i > 0 && n.Level != models.SalesLevelSales {
+				payout(n.ID).TeamOutletCount++
+			}
+		}
+	}
+
+	// 3) Target tim = jumlah target bawahan (+ target pribadinya sendiri bila ada)
+	for id, kids := range ctx.subordinates() {
 		p := payout(id)
-		var rate, pct float64
+		if p.Level == models.SalesLevelSales {
+			continue
+		}
+		p.TeamTarget = p.Target
+		for _, k := range kids {
+			r := ctx.reps[k]
+			_, explicit := ctx.targets[k]
+			if kp := res.Payouts[k]; r.IsActive || explicit || (kp != nil && kp.PersonalBase != 0) { // yang sudah resign hanya dihitung bila masih ada omzetnya
+				t, _ := ctx.targetOf(r)
+				p.TeamTarget += t
+			}
+		}
+	}
+
+	// 4) Tarif tiap orang
+	for id, p := range res.Payouts {
+		r := ctx.reps[id]
+		var own, team *float64
 		if r.CustomRate {
-			rate = r.CommissionRate
-			if r.MonthlyTarget > 0 {
-				pct = p.PersonalBase / r.MonthlyTarget * 100
-			}
-		} else {
-			rate, pct = tierRate(ctx.scheme, r.MonthlyTarget, math.Max(p.PersonalBase, 0))
+			own, team = &r.CommissionRate, &r.OverrideRate
 		}
-		p.SalesRate, p.AchievementPct = rate, round2(pct)
-		salesRate[id] = rate
-		return rate
+		p.PersonalBase, p.TeamBase = round2(p.PersonalBase), round2(p.TeamBase)
+		p.SalesRate, p.SalesBonusRate, p.AchievementPct = repRate(ctx.scheme.Tiers, p.Target, p.PersonalBase, own)
+		if p.Level != models.SalesLevelSales {
+			if p.Target <= 0 && own == nil { // SPV / Manager yang menjual sendiri tanpa target pribadi
+				p.SalesRate = ctx.scheme.SalesRate
+			}
+			p.TeamRate, p.TeamBonusRate, p.TeamPct = repRate(ctx.levelTiers(p.Level), p.TeamTarget, p.TeamBase, team)
+			if p.TeamTarget <= 0 && p.TeamBase > 0 && team == nil {
+				res.NoTarget = append(res.NoTarget, r.Name+" (tim)")
+			}
+		} else if p.Target <= 0 && p.PersonalBase > 0 && own == nil {
+			res.NoTarget = append(res.NoTarget, r.Name)
+		}
 	}
-	for id := range res.Payouts {
-		rateOf(id)
-	}
+	sort.Strings(res.NoTarget)
 
-	addChain := func(kind string, saleID *uuid.UUID, ref, cust string, seller uuid.UUID, date time.Time, base float64, note string) {
-		chain := ctx.chainAt(seller, date)
-		for i, n := range chain {
-			r := ctx.reps[n.ID]
-			if i == 0 {
-				rate := rateOf(n.ID)
-				if rate != 0 {
-					res.Lines = append(res.Lines, models.IncentiveLine{CompanyID: ctx.companyID, SalesRepID: n.ID, SourceRepID: seller, SaleID: saleID, RefNo: ref, Customer: cust,
-						Kind: kind, Level: models.SalesLevelSales, Date: date, Base: base, Rate: rate, Amount: round2(base * rate / 100), Note: note})
-				}
-			}
-			if n.Level == models.SalesLevelSales {
-				continue
-			}
-			k := kind
-			if kind == models.IncentiveKindSales {
-				k = models.IncentiveKindOverride
-			}
-			rate := ctx.levelRate(r, n.Level)
-			if rate == 0 {
-				continue
-			}
-			if kind == models.IncentiveKindSales || kind == models.IncentiveKindReturn {
-				payout(n.ID).TeamBase += base
-			}
-			res.Lines = append(res.Lines, models.IncentiveLine{CompanyID: ctx.companyID, SalesRepID: n.ID, SourceRepID: seller, SaleID: saleID, RefNo: ref, Customer: cust,
-				Kind: k, Level: n.Level, Date: date, Base: base, Rate: rate, Amount: round2(base * rate / 100), Note: note})
-		}
-	}
+	// 5) Rincian per faktur / retur
 	for _, it := range list {
-		kind := models.IncentiveKindSales
-		if it.ev.Kind == "RETUR" {
-			kind = models.IncentiveKindReturn
-		}
-		addChain(kind, it.ev.SaleID, it.ev.RefNo, it.ev.Customer, it.seller, it.ev.Date, it.ev.Base, "")
-	}
-
-	// Potongan tagihan belum dibayar > N bulan, dan pengembaliannya saat lunas
-	if ctx.scheme.OverdueEnabled {
-		var prior []priorOverdue
-		ctx.db.Raw(`SELECT l.sale_id, l.sales_rep_id, l.kind, l.amount, l.base, l.rate, l.level, l.source_rep_id, l.period_id
-			FROM incentive_lines l JOIN incentive_periods p ON p.id = l.period_id AND p.deleted_at IS NULL
-			WHERE l.company_id = ? AND l.deleted_at IS NULL AND l.kind IN ('POTONGAN', 'PENGEMBALIAN') AND l.period_id <> ? AND p.period < ?`,
-			ctx.companyID, excludePeriodID, ctx.start.Format("2006-01")).Scan(&prior)
-		// saldo potongan per faktur (potongan − pengembalian yang sudah dilakukan)
-		open := map[uuid.UUID][]priorOverdue{}
-		netCount := map[uuid.UUID]int{}
-		for _, p := range prior {
-			if p.Kind == models.IncentiveKindOverdue {
-				open[p.SaleID] = append(open[p.SaleID], p)
-				netCount[p.SaleID]++
-			} else {
-				netCount[p.SaleID]--
+		seller := it.chain[0].ID
+		for i, n := range it.chain {
+			p := payout(n.ID)
+			line := models.IncentiveLine{SalesRepID: n.ID, SourceRepID: seller, SaleID: it.ev.SaleID, RefNo: it.ev.RefNo, Customer: it.ev.Customer, Date: it.ev.Date, Base: it.ev.Base, Note: it.ev.Note}
+			push := func(kind, level string, rate, bonus float64) {
+				if it.ev.Kind == "RETUR" {
+					kind = models.IncentiveKindReturn
+				}
+				l := line
+				l.Kind, l.Level, l.Rate, l.BonusRate, l.Amount = kind, level, rate, bonus, round2(it.ev.Base*(rate+bonus)/100)
+				add(l)
 			}
-		}
-		// Faktur yang potongannya masih berjalan → kembalikan bila sudah lunas
-		var refundIDs []uuid.UUID
-		for id, n := range netCount {
-			if n > 0 {
-				refundIDs = append(refundIDs, id)
+			if i == 0 { // faktur tetap tampil walau tarifnya 0, supaya jelas sudah ikut menambah omzet
+				push(models.IncentiveKindSales, models.SalesLevelSales, p.SalesRate, p.SalesBonusRate)
 			}
-		}
-		sales := ctx.loadSales(refundIDs)
-		for _, id := range refundIDs {
-			s, ok := sales[id]
-			if !ok || (s.Remaining > 0.5 && !strings.EqualFold(s.Status, "CANCELLED")) {
-				continue
+			if n.Level != models.SalesLevelSales && p.TeamRate+p.TeamBonusRate != 0 {
+				push(models.IncentiveKindOverride, n.Level, p.TeamRate, p.TeamBonusRate)
 			}
-			sid := id
-			for _, p := range open[id] {
-				res.Lines = append(res.Lines, models.IncentiveLine{CompanyID: ctx.companyID, SalesRepID: p.SalesRepID, SourceRepID: p.SourceRep, SaleID: &sid,
-					RefNo: s.InvoiceNo, Customer: s.CustomerName, Kind: models.IncentiveKindRefund, Level: p.Level, Date: ctx.end.Add(-time.Second),
-					Base: -p.Base, Rate: p.Rate, Amount: -p.Amount, Note: "Faktur sudah lunas, potongan dikembalikan"})
-			}
-		}
-		// Potongan baru
-		cutoff := ctx.end.AddDate(0, -ctx.scheme.OverdueMonths, 0)
-		var overdue []incSale
-		ctx.db.Raw(`SELECT s.id, s.invoice_no, s.date, s.due_date, s.customer_id, COALESCE(c.name, '') AS customer_name, s.sales_rep_id,
-				s.total_amount, s.tax_amount, s.shipping_fee, s.paid_amount, s.remaining_amount AS remaining, s.status, s.payment_status AS pay_status
-			FROM sales s LEFT JOIN customers c ON c.id = s.customer_id
-			WHERE s.company_id = ? AND s.deleted_at IS NULL AND UPPER(COALESCE(s.status, '')) NOT IN `+salesStatusExcluded+`
-				AND s.remaining_amount > 0.5 AND s.date < ?`, ctx.companyID, cutoff).Scan(&overdue)
-		for _, s := range overdue {
-			if netCount[s.ID] > 0 {
-				continue // sudah dipotong dan belum lunas
-			}
-			seller := ctx.sellerOf(s.SalesRepID, s.CustomerID)
-			if seller == nil {
-				continue
-			}
-			sid := s.ID
-			months := int(ctx.end.Sub(s.Date).Hours() / 24 / 30)
-			addChain(models.IncentiveKindOverdue, &sid, s.InvoiceNo, s.CustomerName, *seller, ctx.end.Add(-time.Second),
-				-round2(s.Remaining*s.goodsRatio()), fmt.Sprintf("Belum lunas ±%d bulan (faktur %s)", months, s.Date.Format("02/01/2006")))
 		}
 	}
 
-	// Saldo minus periode sebelumnya (insentif minus tidak dibayar, dipotong dari periode berikutnya)
-	var carries []struct {
-		SalesRepID  uuid.UUID
-		TotalAmount float64
-		Period      string
+	// 6) Bonus outlet baru
+	last := ctx.end.Add(-time.Second)
+	for id, p := range res.Payouts {
+		if p.OutletCount > 0 {
+			if amt := outletBonus(ctx.scheme, p.OutletCount); amt > 0 {
+				add(models.IncentiveLine{SalesRepID: id, SourceRepID: id, RefNo: fmt.Sprintf("%d outlet baru", p.OutletCount), Kind: models.IncentiveKindOutlet,
+					Level: models.SalesLevelSales, Date: last, Amount: amt, Note: clip(strings.Join(res.Outlets[id], ", "), 200)})
+			}
+		}
+		perOutlet := 0.0
+		switch p.Level {
+		case models.SalesLevelSPV:
+			perOutlet = ctx.scheme.OutletSpvRate
+		case models.SalesLevelManager:
+			perOutlet = ctx.scheme.OutletManagerRate
+		}
+		if amt := round2(perOutlet * float64(p.TeamOutletCount)); amt > 0 {
+			add(models.IncentiveLine{SalesRepID: id, SourceRepID: id, RefNo: fmt.Sprintf("%d outlet baru tim", p.TeamOutletCount), Kind: models.IncentiveKindOutlet,
+				Level: p.Level, Date: last, Amount: amt, Note: formatRp(perOutlet) + " per outlet baru bawahan"})
+		}
 	}
-	ctx.db.Raw(`SELECT DISTINCT ON (x.sales_rep_id) x.sales_rep_id, x.total_amount, p.period
-		FROM incentive_payouts x JOIN incentive_periods p ON p.id = x.period_id AND p.deleted_at IS NULL
-		WHERE p.company_id = ? AND p.status <> ? AND p.period < ? AND p.id <> ? AND x.deleted_at IS NULL
-		ORDER BY x.sales_rep_id, p.period DESC`, ctx.companyID, models.IncentiveDraft, ctx.start.Format("2006-01"), excludePeriodID).Scan(&carries)
+
+	// 7) Penggantian faktur macet & saldo minus
+	for _, d := range ded {
+		if ctx.reps[d.SalesRepID] == nil {
+			continue
+		}
+		saleID, kind, note := d.SaleID, models.IncentiveKindOverdue, "Sales mengganti faktur yang belum lunas"
+		if d.Amount < 0 {
+			kind, note = models.IncentiveKindRefund, "Penggantian faktur dikembalikan"
+		}
+		if d.Note != "" {
+			note += ": " + d.Note
+		}
+		add(models.IncentiveLine{SalesRepID: d.SalesRepID, SourceRepID: d.SalesRepID, SaleID: &saleID, RefNo: d.InvoiceNo, Customer: d.Customer,
+			Kind: kind, Level: payout(d.SalesRepID).Level, Date: d.CreatedAt, Amount: -round2(d.Amount), Note: clip(note, 200)})
+	}
 	for _, cr := range carries {
 		if cr.TotalAmount >= -0.005 || ctx.reps[cr.SalesRepID] == nil {
 			continue
 		}
-		payout(cr.SalesRepID)
-		res.Lines = append(res.Lines, models.IncentiveLine{CompanyID: ctx.companyID, SalesRepID: cr.SalesRepID, SourceRepID: cr.SalesRepID, RefNo: "Periode " + cr.Period,
-			Kind: models.IncentiveKindCarry, Level: normSalesLevel(ctx.reps[cr.SalesRepID].Level), Date: ctx.start, Amount: round2(cr.TotalAmount),
+		add(models.IncentiveLine{SalesRepID: cr.SalesRepID, SourceRepID: cr.SalesRepID, RefNo: "Periode " + cr.Period,
+			Kind: models.IncentiveKindCarry, Level: payout(cr.SalesRepID).Level, Date: ctx.start, Amount: round2(cr.TotalAmount),
 			Note: "Saldo minus periode " + cr.Period + " (tidak dibayar) dipotong di periode ini"})
 	}
 
-	// Tarif & % pencapaian juga untuk penerima yang hanya mendapat override / potongan / saldo
-	for id := range res.Payouts {
-		rateOf(id)
-	}
-
-	// Rekap per penerima
+	// 8) Rekap per penerima
 	for _, l := range res.Lines {
 		p := payout(l.SalesRepID)
+		system := round2(l.Base * l.Rate / 100)
 		switch l.Kind {
 		case models.IncentiveKindSales:
-			p.SalesAmount += l.Amount
+			p.SalesAmount += system
+			p.BonusAmount += l.Amount - system
 		case models.IncentiveKindOverride:
-			p.OverrideAmount += l.Amount
+			p.OverrideAmount += system
+			p.BonusAmount += l.Amount - system
 		case models.IncentiveKindReturn:
 			p.ReturnAmount += l.Amount
+		case models.IncentiveKindOutlet:
+			p.OutletAmount += l.Amount
 		case models.IncentiveKindOverdue:
 			p.OverdueAmount += l.Amount
 		case models.IncentiveKindRefund:
@@ -539,12 +584,28 @@ func (ctx *incCtx) compute(excludePeriodID uuid.UUID) incResult {
 		}
 	}
 	for _, p := range res.Payouts {
-		p.PersonalBase, p.TeamBase = round2(p.PersonalBase), round2(p.TeamBase)
-		p.SalesAmount, p.OverrideAmount, p.ReturnAmount = round2(p.SalesAmount), round2(p.OverrideAmount), round2(p.ReturnAmount)
-		p.OverdueAmount, p.RefundAmount, p.CarryAmount = round2(p.OverdueAmount), round2(p.RefundAmount), round2(p.CarryAmount)
-		p.TotalAmount = round2(p.SalesAmount + p.OverrideAmount + p.ReturnAmount + p.OverdueAmount + p.RefundAmount + p.CarryAmount)
+		p.SalesAmount, p.OverrideAmount, p.BonusAmount, p.ReturnAmount = round2(p.SalesAmount), round2(p.OverrideAmount), round2(p.BonusAmount), round2(p.ReturnAmount)
+		p.OutletAmount, p.OverdueAmount, p.RefundAmount, p.CarryAmount = round2(p.OutletAmount), round2(p.OverdueAmount), round2(p.RefundAmount), round2(p.CarryAmount)
+		p.TotalAmount = round2(p.SalesAmount + p.OverrideAmount + p.BonusAmount + p.ReturnAmount + p.OutletAmount + p.OverdueAmount + p.RefundAmount + p.CarryAmount)
 	}
 	return res
+}
+
+// outletBonus: bonus sales untuk n outlet baru.
+func outletBonus(s models.IncentiveScheme, n int) (amt float64) {
+	for _, b := range s.OutletBonus {
+		if n >= b.Count {
+			amt = b.Amount
+		}
+	}
+	return
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-3]) + "..."
+	}
+	return s
 }
 
 func schemeSnapshot(s models.IncentiveScheme) string {

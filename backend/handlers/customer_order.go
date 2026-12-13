@@ -214,6 +214,12 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 			bad("Nomor SP terlalu panjang (maksimal 100 karakter)")
 			return
 		}
+		for _, f := range files {
+			if _, ok := utils.UploadExt(f.Filename, utils.SPExts); !ok {
+				bad("Berkas SP harus PDF, JPG, atau PNG")
+				return
+			}
+		}
 		d, err := time.ParseInLocation("2006-01-02", req.SPDate, time.Local)
 		if err != nil || d.After(time.Now()) {
 			bad("Tanggal SP tidak valid")
@@ -345,7 +351,10 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 			return attach(strings.ReplaceAll(req.SPNumber, "/", "-")+".pdf", stored, "application/pdf", "SP dibuat otomatis dari aplikasi pelanggan", st.Size())
 		}
 		for _, f := range files {
-			ext := strings.ToLower(filepath.Ext(f.Filename))
+			ext, okExt := utils.UploadExt(f.Filename, utils.SPExts)
+			if !okExt {
+				return fmt.Errorf("berkas SP harus PDF, JPG, atau PNG")
+			}
 			stored := "SP_" + uuid.NewString() + ext
 			path := filepath.Join(dir, stored)
 			saved = append(saved, path)
@@ -356,7 +365,7 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 			if mime == "" {
 				mime = "image/jpeg"
 			}
-			if err := attach(filepath.Base(f.Filename), stored, mime, "SP diunggah pelanggan dari aplikasi", f.Size); err != nil {
+			if err := attach(filepath.Base(f.Filename), stored, mime, "SP diunggah pelanggan dari aplikasi", utils.CompressImageFile(path)); err != nil {
 				return err
 			}
 		}

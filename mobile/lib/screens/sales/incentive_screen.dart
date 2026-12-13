@@ -1,11 +1,20 @@
+import 'dart:async';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_theme.dart';
+import '../../models/document_model.dart';
+import '../../services/document_service.dart';
 import '../../services/incentive_service.dart';
 
-// Tab "Insentif" aplikasi Sales: Pencapaian, Tim Saya (SPV/Manager), Pelanggan, Tagihan, Slip.
+part 'sales_overview.dart';
+part 'sales_lists.dart';
+part 'sales_customer_screen.dart';
+
+// Menu "Dashboard" aplikasi Sales: Pencapaian, Ringkasan, Tim Saya (SPV/Manager), Slip. Isinya sama dengan dashboard web.
 
 final _rp = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 String _money(dynamic v) => _rp.format(incD(v));
@@ -33,12 +42,31 @@ Color _levelColor(String l) => switch (l) {
 
 const _kindLabel = {
   'PENJUALAN': 'Penjualan sendiri',
-  'OVERRIDE': 'Override tim',
+  'OVERRIDE': 'Insentif tim',
   'RETUR': 'Retur',
-  'POTONGAN': 'Potongan tagihan macet',
-  'PENGEMBALIAN': 'Pengembalian potongan',
+  'OUTLET': 'Bonus outlet baru',
+  'POTONGAN': 'Ganti faktur belum lunas',
+  'PENGEMBALIAN': 'Penggantian dikembalikan',
   'SALDO': 'Saldo minus periode lalu',
 };
+
+/// Asal insentif, dipakai di Pencapaian dan Slip (urutan & namanya sama dengan web).
+List<(String, double)> _payoutParts(Map<String, dynamic> p) => [
+      for (final (label, key) in const [
+        ('Insentif penjualan sendiri', 'sales_amount'),
+        ('Insentif tim', 'override_amount'),
+        ('Bonus omzet', 'bonus_amount'),
+        ('Bonus outlet baru', 'outlet_amount'),
+        ('Retur', 'return_amount'),
+        ('Ganti faktur belum lunas', 'overdue_amount'),
+        ('Penggantian dikembalikan', 'refund_amount'),
+        ('Saldo minus periode lalu', 'carry_amount'),
+      ])
+        if (incD(p[key]) != 0) (label, incD(p[key])),
+    ];
+
+/// "2%" atau "2% + 0,2%" (insentif sistem + bonus omzet).
+String _rateText(double rate, double bonus) => bonus > 0 ? '${_pctText(rate)} + ${_pctText(bonus)}' : _pctText(rate);
 
 Widget _levelChip(String level) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -63,15 +91,32 @@ Widget _errorBox(Object e, VoidCallback retry) => ListView(padding: const EdgeIn
       Center(child: OutlinedButton.icon(onPressed: retry, icon: const Icon(Icons.refresh), label: const Text('Coba lagi'))),
     ]);
 
-class IncentiveTab extends StatefulWidget {
-  final bool active;
-  const IncentiveTab({super.key, required this.active});
+/// Daftar pelanggan dan tagihan untuk menu Pelanggan.
+class SalesCustomersList extends StatelessWidget {
+  final bool hasTeam;
+  const SalesCustomersList({super.key, required this.hasTeam});
 
   @override
-  State<IncentiveTab> createState() => _IncentiveTabState();
+  Widget build(BuildContext context) => _CustomersView(hasTeam: hasTeam);
 }
 
-class _IncentiveTabState extends State<IncentiveTab> {
+class SalesReceivablesList extends StatelessWidget {
+  final bool hasTeam;
+  const SalesReceivablesList({super.key, required this.hasTeam});
+
+  @override
+  Widget build(BuildContext context) => _ReceivablesView(hasTeam: hasTeam);
+}
+
+class SalesDashboardTab extends StatefulWidget {
+  final bool active, hasTeam;
+  const SalesDashboardTab({super.key, required this.active, required this.hasTeam});
+
+  @override
+  State<SalesDashboardTab> createState() => _SalesDashboardTabState();
+}
+
+class _SalesDashboardTabState extends State<SalesDashboardTab> {
   String _period = _periodOf(DateTime.now());
   Map<String, dynamic>? _me;
   Object? _err;
@@ -84,49 +129,46 @@ class _IncentiveTabState extends State<IncentiveTab> {
   }
 
   @override
-  void didUpdateWidget(covariant IncentiveTab old) {
+  void didUpdateWidget(covariant SalesDashboardTab old) {
     super.didUpdateWidget(old);
     if (widget.active && !old.active) _load();
   }
 
+  int _req = 0; // hanya jawaban permintaan terakhir yang dipakai (bulan bisa diganti saat masih memuat)
+
   Future<void> _load() async {
-    if (_loading) return;
+    final req = ++_req;
     setState(() => _loading = true);
     try {
       final m = await IncentiveService.me(_period);
-      if (mounted)
-        setState(() {
-          _me = m;
-          _err = null;
-        });
+      if (!mounted || req != _req) return;
+      setState(() {
+        _me = m;
+        _err = null;
+        _loading = false;
+      });
     } catch (e) {
-      if (mounted) setState(() => _err = e);
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (!mounted || req != _req) return;
+      setState(() {
+        _err = e;
+        _loading = false;
+      });
     }
   }
 
-  void _shift(int months) {
-    final p = _period.split('-');
-    final d = DateTime(int.parse(p[0]), int.parse(p[1]) + months);
-    if (d.isAfter(DateTime.now())) return;
-    setState(() => _period = _periodOf(d));
+  void _pick(String period) {
+    setState(() => _period = period);
     _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_me == null) {
-      if (_err != null) return _errorBox(_err!, _load);
-      return const Center(child: CircularProgressIndicator());
-    }
-    final team = incMap(_me!['team']);
-    final hasTeam = incList(team['children']).isNotEmpty;
+    final hasTeam = widget.hasTeam;
+    Widget waiting() => _err != null ? _errorBox(_err!, _load) : const Center(child: CircularProgressIndicator());
     final tabs = <Tab>[
       const Tab(text: 'Pencapaian'),
+      const Tab(text: 'Ringkasan'),
       if (hasTeam) const Tab(text: 'Tim Saya'),
-      const Tab(text: 'Pelanggan'),
-      const Tab(text: 'Tagihan'),
       const Tab(text: 'Slip'),
     ];
     return DefaultTabController(
@@ -136,8 +178,7 @@ class _IncentiveTabState extends State<IncentiveTab> {
         Material(
           color: Colors.white,
           child: TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
             labelColor: AppTheme.primaryDark,
             unselectedLabelColor: AppTheme.textSecondary,
             indicatorColor: AppTheme.primary,
@@ -147,10 +188,12 @@ class _IncentiveTabState extends State<IncentiveTab> {
         ),
         Expanded(
           child: TabBarView(children: [
-            _AchievementView(me: _me!, period: _period, loading: _loading, onShift: _shift, onRefresh: _load),
-            if (hasTeam) _TeamView(team: team, period: _period, onRefresh: _load),
-            _CustomersView(hasTeam: hasTeam),
-            _ReceivablesView(hasTeam: hasTeam),
+            _me == null ? waiting() : _AchievementView(me: _me!, period: _period, loading: _loading, error: _err, onPick: _pick, onRefresh: _load),
+            _OverviewView(period: _period, hasTeam: hasTeam, active: widget.active, onPick: _pick),
+            if (hasTeam)
+              _me == null
+                  ? waiting()
+                  : _TeamView(team: incMap(_me!['team']), period: _period, loading: _loading, onPick: _pick, onRefresh: _load),
             const _SlipsView(),
           ]),
         ),
@@ -159,180 +202,553 @@ class _IncentiveTabState extends State<IncentiveTab> {
   }
 }
 
+// ───────────────────────── FILTER BULAN & TAHUN ─────────────────────────
+class _PeriodBar extends StatelessWidget {
+  final String period;
+  final bool loading;
+  final void Function(String) onPick;
+  const _PeriodBar({required this.period, required this.loading, required this.onPick});
+
+  DateTime get _date {
+    final p = period.split('-');
+    return DateTime(int.parse(p[0]), int.parse(p[1]));
+  }
+
+  void _shift(int n) => onPick(_periodOf(DateTime(_date.year, _date.month + n)));
+
+  Future<void> _open(BuildContext context) async {
+    final now = DateTime.now();
+    var year = _date.year;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                const Expanded(child: Text('Pilih bulan & tahun', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
+                DropdownButton<int>(
+                  value: year,
+                  underline: const SizedBox.shrink(),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.primaryDark),
+                  items: [
+                    for (var y = now.year; y >= (year < now.year - 5 ? year : now.year - 5); y--) DropdownMenuItem(value: y, child: Text('$y')),
+                  ],
+                  onChanged: (v) => setSheet(() => year = v ?? year),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 2.4,
+                children: [
+                  for (var m = 1; m <= 12; m++)
+                    Builder(builder: (_) {
+                      final d = DateTime(year, m);
+                      final selected = _periodOf(d) == period;
+                      return FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: selected ? AppTheme.primaryDark : AppTheme.primaryLight,
+                          foregroundColor: selected ? Colors.white : AppTheme.primaryDark,
+                          padding: EdgeInsets.zero,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: d.isAfter(now) ? null : () => Navigator.pop(ctx, _periodOf(d)),
+                        child: Text(_months[m - 1]),
+                      );
+                    }),
+                ],
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (picked != null && picked != period) onPick(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isNow = period == _periodOf(DateTime.now());
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(children: [
+        IconButton(tooltip: 'Bulan sebelumnya', onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left)),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _open(context),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: AppTheme.textPrimary,
+              side: const BorderSide(color: AppTheme.border),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            icon: loading
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.calendar_month, size: 18, color: AppTheme.primaryDark),
+            label: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(_periodLabel(period), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
+              const Icon(Icons.arrow_drop_down),
+            ]),
+          ),
+        ),
+        IconButton(tooltip: 'Bulan berikutnya', onPressed: isNow ? null : () => _shift(1), icon: const Icon(Icons.chevron_right)),
+      ]),
+    );
+  }
+}
+
+// ───────────────────────── LEVEL PENCAPAIAN ─────────────────────────
+/// Satu level = satu tingkat target di Aturan Insentif (web).
+class _Rank {
+  final String name;
+  final IconData icon;
+  final List<Color> colors;
+  final double minPct, rate, bonus;
+  const _Rank(this.name, this.icon, this.colors, this.minPct, this.rate, this.bonus);
+  double get sum => rate + bonus;
+}
+
+const _rankStyle = [
+  ('Perunggu', Icons.military_tech, [Color(0xFF9A5B2B), Color(0xFFC07A45)]),
+  ('Perak', Icons.workspace_premium, [Color(0xFF475569), Color(0xFF7C8CA1)]),
+  ('Emas', Icons.emoji_events, [Color(0xFFA16207), Color(0xFFCA8A04)]),
+  ('Platinum', Icons.diamond, [Color(0xFF0369A1), Color(0xFF0891B2)]),
+  ('Berlian', Icons.auto_awesome, [Color(0xFF6D28D9), Color(0xFFA855F7)]),
+];
+const _plainColors = [Color(0xFF00764B), Color(0xFF00A066)];
+
+List<_Rank> _ranksOf(List<Map<String, dynamic>> tiers) => [
+      for (final (i, t) in tiers.indexed)
+        if (i < _rankStyle.length)
+          _Rank(_rankStyle[i].$1, _rankStyle[i].$2, _rankStyle[i].$3, incD(t['min_pct']), incD(t['rate']), incD(t['bonus']))
+        else
+          _Rank('Level ${i + 1}', Icons.auto_awesome, _rankStyle.last.$3, incD(t['min_pct']), incD(t['rate']), incD(t['bonus'])),
+    ];
+
+String _pctText(double v) => '${v.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '').replaceAll('.', ',')}%';
+
 // ───────────────────────── PENCAPAIAN ─────────────────────────
 class _AchievementView extends StatelessWidget {
   final Map<String, dynamic> me;
   final String period;
   final bool loading;
-  final void Function(int) onShift;
+  final Object? error;
+  final void Function(String) onPick;
   final Future<void> Function() onRefresh;
-  const _AchievementView({required this.me, required this.period, required this.loading, required this.onShift, required this.onRefresh});
+  const _AchievementView(
+      {required this.me, required this.period, required this.loading, required this.error, required this.onPick, required this.onRefresh});
 
   @override
   Widget build(BuildContext context) {
+    final bar = _PeriodBar(period: period, loading: loading, onPick: onPick);
+    // data yang tampil harus milik bulan yang dipilih
+    if ('${me['period']}' != period) {
+      return ListView(padding: const EdgeInsets.all(12), children: [
+        bar,
+        const SizedBox(height: 80),
+        if (error != null && !loading) ...[
+          Text('$error'.replaceFirst('Exception: ', ''), textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.error)),
+          Center(child: TextButton.icon(onPressed: onRefresh, icon: const Icon(Icons.refresh), label: const Text('Coba lagi'))),
+        ] else
+          const Center(child: CircularProgressIndicator()),
+      ]);
+    }
+
     final rep = incMap(me['rep']);
     final p = incMap(me['payout']);
     final lines = incList(me['lines']);
-    final tiers = incList(me['tiers']);
     final trend = incList(me['trend']);
-    final target = incD(rep['target']);
-    final base = incD(p['personal_base']);
-    final pct = target > 0 ? base / target * 100 : 0.0;
-    final total = incD(p['total_amount']);
     final status = '${me['status'] ?? ''}';
-    final custom = me['custom_rate'] == true;
-    // tingkat berikutnya
-    Map<String, dynamic>? next;
-    for (final t in tiers) {
-      if (incD(t['min_pct']) > pct) {
-        next = t;
-        break;
-      }
-    }
-    final isNow = period == _periodOf(DateTime.now());
-    final parts = [
-      ['Penjualan sendiri', p['sales_amount']],
-      ['Override tim', p['override_amount']],
-      ['Retur', p['return_amount']],
-      ['Potongan tagihan macet', p['overdue_amount']],
-      ['Pengembalian potongan', p['refund_amount']],
-      ['Saldo minus periode lalu', p['carry_amount']],
-    ].where((e) => incD(e[1]) != 0).toList();
-    final maxTrend = trend.fold<double>(1, (a, t) => incD(t['base']) > a ? incD(t['base']) : a);
+    final locked = status == 'DISETUJUI' || status == 'DIBAYAR';
+    final ended = me['month_ended'] == true;
+    // goal dihitung server: Sales = omzet sendiri, SPV / Manager = omzet tim (sama dengan web)
+    final goal = incMap(me['goal']);
+    final mine = goal['team'] == true ? ' tim' : '';
+    final target = incD(goal['target']), base = incD(goal['base']), pct = incD(goal['pct']), remaining = incD(goal['remaining']);
+    final total = incD(p['total_amount']);
+
+    final ranks = target > 0 ? _ranksOf(incList(goal['tiers'])) : <_Rank>[];
+    bool passed(_Rank r) => base > target * r.minPct / 100 + 0.005; // harus lebih dari batasnya
+    final reached = ranks.where(passed).length;
+    final rank = reached > 0 ? ranks[reached - 1] : null;
+    final next = ranks.where((r) => !passed(r)).firstOrNull;
+    final parts = _payoutParts(p);
 
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(padding: const EdgeInsets.all(12), children: [
-        Row(children: [
-          IconButton(onPressed: () => onShift(-1), icon: const Icon(Icons.chevron_left)),
-          Expanded(
-            child: Column(children: [
-              Text(_periodLabel(period), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              Text(status == 'PERKIRAAN' ? 'Perkiraan berjalan' : status, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-            ]),
-          ),
-          IconButton(onPressed: isNow ? null : () => onShift(1), icon: const Icon(Icons.chevron_right)),
-        ]),
-        if (loading) const LinearProgressIndicator(minHeight: 2),
+        bar,
+        _HeroCard(
+          name: '${rep['name'] ?? ''}',
+          level: '${rep['level'] ?? 'SALES'}',
+          parent: '${me['parent_name'] ?? ''}',
+          rank: rank,
+          hasRanks: ranks.isNotEmpty,
+          total: total,
+          pct: pct,
+          hasTarget: target > 0,
+          title: locked ? 'Insentif ${_periodLabel(period)}' : 'Perkiraan insentif ${_periodLabel(period)}',
+          status: status == 'DIBAYAR' || '${p['payment_no'] ?? ''}'.isNotEmpty
+              ? 'Sudah dibayar ${p['payment_no'] ?? ''}'
+              : locked
+                  ? (total > 0 ? 'Sudah final, menunggu pembayaran' : 'Sudah final')
+                  : ended && total == 0
+                      ? 'Tidak ada insentif di bulan ini'
+                  : ended
+                      ? 'Menunggu dikunci admin'
+                      : '',
+        ),
+        if (total < 0)
+          _note(Icons.info_outline, AppTheme.error, 'Minus tidak perlu Anda bayar. Jumlah ini dipotong dari insentif bulan berikutnya.'),
         _card(
-          color: total < 0 ? const Color(0xFFFFF1F2) : AppTheme.primaryLight,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              _levelChip('${rep['level'] ?? 'SALES'}'),
-              const SizedBox(width: 6),
-              Expanded(
-                  child: Text('${rep['name'] ?? ''}${(rep['territory_name'] ?? '') != '' ? ' • ${rep['territory_name']}' : ''}',
-                      style: const TextStyle(fontWeight: FontWeight.w600))),
+              Expanded(child: _stat('Target$mine', target > 0 ? _money(target) : 'Belum diatur')),
+              Expanded(child: _stat('Sudah tercapai', _money(base))),
             ]),
-            if ((me['parent_name'] ?? '') != '') Text('Atasan: ${me['parent_name']}', style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
             const SizedBox(height: 10),
-            const Text('Insentif', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-            Text(_money(total), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: total < 0 ? AppTheme.error : AppTheme.primaryDark)),
-            if (total < 0) const Text('Minus: tidak dibayar, dibawa ke periode berikutnya', style: TextStyle(fontSize: 11, color: AppTheme.error)),
-            if ((p['payment_no'] ?? '') != '') Text('Sudah dibayar • ${p['payment_no']}', style: const TextStyle(fontSize: 11, color: AppTheme.success)),
+            Row(children: [
+              Expanded(child: _stat('Kurang', target <= 0 ? '-' : (remaining > 0 ? _money(remaining) : 'Target tercapai'))),
+              Expanded(child: _stat('Insentif + bonus', _rateText(incD(goal['rate']), incD(goal['bonus'])))),
+            ]),
           ]),
         ),
-        _card(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Pembayaran masuk dari penjualan saya', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-            Text(_money(base), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            const Text('Nilai barang (tanpa PPN & ongkir), dikurangi retur', style: TextStyle(fontSize: 10.5, color: AppTheme.textMuted)),
-            if (target > 0) ...[
-              const SizedBox(height: 10),
-              Row(children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: (pct / 100).clamp(0, 1).toDouble(),
-                      minHeight: 10,
-                      backgroundColor: AppTheme.borderLight,
-                      color: pct >= 100 ? AppTheme.success : (pct >= 80 ? AppTheme.secondary : AppTheme.warning),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text('${pct.toStringAsFixed(0)}%', style: const TextStyle(fontWeight: FontWeight.bold)),
-              ]),
-              const SizedBox(height: 4),
-              Text('Target ${_money(target)}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-            ],
-            const SizedBox(height: 8),
-            Text('Tarif saya: ${incD(p['sales_rate']).toString().replaceAll(RegExp(r'\.0$'), '')}%${custom ? ' (tarif khusus)' : ''}',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            if (!custom && next != null && target > 0)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Kurang ${_money(target * incD(next['min_pct']) / 100 - base)} lagi untuk tarif ${incD(next['rate'])}% (≥${incD(next['min_pct']).toStringAsFixed(0)}%)',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.secondary),
-                ),
-              ),
-            if (!custom && tiers.isNotEmpty && target > 0) ...[
-              const SizedBox(height: 8),
-              Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final t in tiers)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: pct >= incD(t['min_pct']) ? AppTheme.primaryLight : AppTheme.background,
-                      border: Border.all(color: pct >= incD(t['min_pct']) ? AppTheme.primary : AppTheme.borderLight),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text('≥${incD(t['min_pct']).toStringAsFixed(0)}% → ${incD(t['rate'])}%', style: const TextStyle(fontSize: 11)),
-                  ),
-              ]),
-            ],
-          ]),
-        ),
+        _OutletCard(goal: goal),
+        if (!ended && !locked && next != null) _NextCard(next: next, target: target, base: base),
+        if (!ended && !locked && next == null && rank != null)
+          _note(Icons.celebration, AppTheme.success, 'Anda sudah di level tertinggi. Setiap tambahan omzet lunas tetap menambah insentif ${_pctText(rank.sum)}.'),
+        if (ranks.isNotEmpty) _RankLadder(ranks: ranks, reached: reached, target: target),
         if (parts.isNotEmpty)
           _card(
-            child: Column(children: [
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Asal insentif', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
               for (final e in parts)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Row(children: [
-                    Expanded(child: Text('${e[0]}', style: const TextStyle(fontSize: 13))),
-                    Text(_money(e[1]), style: TextStyle(fontWeight: FontWeight.w600, color: incD(e[1]) < 0 ? AppTheme.error : AppTheme.textPrimary)),
+                    Expanded(child: Text(e.$1, style: const TextStyle(fontSize: 13))),
+                    Text(_money(e.$2), style: TextStyle(fontWeight: FontWeight.w600, color: e.$2 < 0 ? AppTheme.error : AppTheme.textPrimary)),
                   ]),
                 ),
+              const Divider(height: 14),
+              Row(children: [
+                const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.bold))),
+                Text(_money(total), style: TextStyle(fontWeight: FontWeight.bold, color: total < 0 ? AppTheme.error : AppTheme.primaryDark)),
+              ]),
             ]),
           ),
-        if (trend.isNotEmpty)
-          _card(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Pembayaran masuk 6 bulan', style: TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 110,
-                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  for (final t in trend)
-                    Expanded(
-                      child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-                        Text(incD(t['base']) == 0 ? '' : NumberFormat.compact(locale: 'id_ID').format(incD(t['base'])), style: const TextStyle(fontSize: 9)),
-                        Container(
-                          height: 70 * (incD(t['base']).clamp(0, maxTrend) / maxTrend),
-                          margin: const EdgeInsets.symmetric(horizontal: 6),
-                          decoration: BoxDecoration(
-                            color: t['period'] == period ? AppTheme.primary : AppTheme.primary.withValues(alpha: 0.35),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(_periodLabel('${t['period']}').substring(0, 3), style: const TextStyle(fontSize: 10, color: AppTheme.textSecondary)),
-                      ]),
-                    ),
-                ]),
-              ),
-            ]),
-          ),
+        if (trend.isNotEmpty) _TrendCard(title: 'Omzet lunas$mine 6 bulan terakhir', trend: trend, period: period, onPick: onPick),
         _card(
           padding: EdgeInsets.zero,
           child: ExpansionTile(
-            title: Text('Rincian (${lines.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
+            title: Text('Rincian per faktur (${lines.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
             shape: const Border(),
-            children: [for (final l in lines) _LineTile(l)],
+            children: [
+              if (lines.isEmpty)
+                const Padding(padding: EdgeInsets.all(16), child: Text('Belum ada faktur yang lunas di bulan ini', style: TextStyle(color: AppTheme.textSecondary))),
+              for (final l in lines) _LineTile(l),
+            ],
           ),
+        ),
+      ]),
+    );
+  }
+}
+
+Widget _stat(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
+      const SizedBox(height: 2),
+      Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+    ]);
+
+Widget _note(IconData icon, Color color, String text) => Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
+      child: Row(children: [
+        Icon(icon, color: color, size: 20),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, color: color))),
+      ]),
+    );
+
+/// Kartu utama: level saat ini, perkiraan insentif, dan cincin pencapaian.
+class _HeroCard extends StatelessWidget {
+  final String name, level, parent, title, status;
+  final _Rank? rank;
+  final bool hasRanks, hasTarget;
+  final double total, pct;
+  const _HeroCard(
+      {required this.name,
+      required this.level,
+      required this.parent,
+      required this.rank,
+      required this.hasRanks,
+      required this.hasTarget,
+      required this.total,
+      required this.pct,
+      required this.title,
+      required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = rank?.colors ?? _plainColors;
+    const soft = TextStyle(color: Colors.white, fontSize: 12);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+              Text('${_levelLabel[level] ?? level}${parent.isNotEmpty ? ' • Atasan $parent' : ''}', style: soft),
+              if (hasRanks) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(20)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(rank?.icon ?? Icons.flag, color: Colors.white, size: 18),
+                    const SizedBox(width: 6),
+                    Flexible(child: Text(rank == null ? 'Belum ada level' : 'Level ${rank!.name}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+                  ]),
+                ),
+              ],
+            ]),
+          ),
+          if (hasTarget)
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: pct),
+              duration: const Duration(milliseconds: 900),
+              curve: Curves.easeOutCubic,
+              builder: (_, v, __) => SizedBox(
+                width: 84,
+                height: 84,
+                child: Stack(fit: StackFit.expand, children: [
+                  CircularProgressIndicator(
+                    value: (v / 100).clamp(0, 1).toDouble(),
+                    strokeWidth: 8,
+                    strokeCap: StrokeCap.round,
+                    color: Colors.white,
+                    backgroundColor: Colors.white.withValues(alpha: 0.25),
+                  ),
+                  Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text('${(v < 0 ? 0 : v).toStringAsFixed(0)}%', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19)),
+                      const Text('target', style: TextStyle(color: Colors.white, fontSize: 11)),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+        ]),
+        const SizedBox(height: 14),
+        Text(title, style: soft),
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: total),
+          duration: const Duration(milliseconds: 900),
+          curve: Curves.easeOutCubic,
+          builder: (_, v, __) => FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(_money(v), style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w900)),
+          ),
+        ),
+        if (status.trim().isNotEmpty) Text(status.trim(), style: soft),
+      ]),
+    );
+  }
+}
+
+/// Outlet baru bulan ini (2/3) dan bonusnya.
+class _OutletCard extends StatelessWidget {
+  final Map<String, dynamic> goal;
+  const _OutletCard({required this.goal});
+
+  @override
+  Widget build(BuildContext context) {
+    final team = goal['team'] == true;
+    final count = incD(goal['outlet_count']).round(), target = incD(goal['outlet_target']).round();
+    final bonus = incList(goal['outlet_bonus']);
+    final names = (goal['outlet_names'] is List ? goal['outlet_names'] as List : const []).join(', ');
+    final next = bonus.where((b) => count < incD(b['count'])).firstOrNull;
+    final now = incD(goal['outlet_amount']);
+    final text = team
+        ? '${_money(goal['outlet_per_item'])} per outlet baru bawahan'
+        : next != null
+            ? '${incD(next['count']).round() - count} outlet lagi dapat bonus ${_money(next['amount'])}'
+            : '';
+    return _card(
+      child: Row(children: [
+        const Icon(Icons.add_business, color: AppTheme.primaryDark),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(team ? 'Outlet baru tim' : 'Outlet baru', style: const TextStyle(fontWeight: FontWeight.bold)),
+            if (now > 0) Text('Bonus ${_money(now)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
+            if (text.isNotEmpty) Text(text, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+            if (names.isNotEmpty) Text(names, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          ]),
+        ),
+        Text(target > 0 ? '$count/$target' : '$count', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppTheme.primaryDark)),
+      ]),
+    );
+  }
+}
+
+/// Ajakan ke level berikutnya: kurang berapa, dan insentifnya jadi berapa.
+class _NextCard extends StatelessWidget {
+  final _Rank next;
+  final double target, base;
+  const _NextCard({required this.next, required this.target, required this.base});
+
+  @override
+  Widget build(BuildContext context) {
+    final need = target * next.minPct / 100;
+    final now = DateTime.now();
+    final daysLeft = DateTime(now.year, now.month + 1, 0).day - now.day + 1;
+    return _card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(next.icon, color: next.colors.first),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Menuju level ${next.name}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
+          Text('$daysLeft hari lagi', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+        ]),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: need > 0 ? (base / need).clamp(0, 1).toDouble() : 0,
+            minHeight: 10,
+            backgroundColor: AppTheme.borderLight,
+            color: next.colors.last,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text.rich(
+          TextSpan(children: [
+            const TextSpan(text: 'Kurang '),
+            TextSpan(text: _money(need - base), style: const TextStyle(fontWeight: FontWeight.bold)),
+            const TextSpan(text: ' omzet lunas lagi. Insentif omzet Anda jadi sekitar '),
+            TextSpan(text: _money(need * next.sum / 100), style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
+            const TextSpan(text: '.'),
+          ]),
+          style: const TextStyle(fontSize: 13),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Semua level beserta syarat dan perkiraan insentifnya.
+class _RankLadder extends StatelessWidget {
+  final List<_Rank> ranks;
+  final int reached;
+  final double target;
+  const _RankLadder({required this.ranks, required this.reached, required this.target});
+
+  @override
+  Widget build(BuildContext context) {
+    return _card(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Level pencapaian', style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        for (var i = ranks.length - 1; i >= 0; i--) _row(ranks[i], i),
+      ]),
+    );
+  }
+
+  Widget _row(_Rank r, int i) {
+    final done = i < reached, current = i == reached - 1;
+    final amount = target * r.minPct / 100;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: current ? r.colors.last.withValues(alpha: 0.1) : null,
+        border: Border.all(color: current ? r.colors.last : AppTheme.borderLight, width: current ? 1.5 : 1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        CircleAvatar(
+          radius: 19,
+          backgroundColor: done ? r.colors.first : AppTheme.borderLight,
+          child: Icon(done ? r.icon : Icons.lock_outline, size: 20, color: done ? Colors.white : AppTheme.textSecondary),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(current ? '${r.name} • level Anda' : r.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text(amount > 0 ? 'Lebih dari ${_pctText(r.minPct)} target, ${_money(amount)}' : 'Mulai dari faktur lunas pertama',
+                style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(_rateText(r.rate, r.bonus), style: TextStyle(fontWeight: amount > 0 ? FontWeight.normal : FontWeight.bold, fontSize: 12)),
+          if (amount > 0) Text(_money(amount * r.sum / 100), style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// Omzet lunas 6 bulan; ketuk batang untuk membuka bulan itu.
+class _TrendCard extends StatelessWidget {
+  final String title;
+  final List<Map<String, dynamic>> trend;
+  final String period;
+  final void Function(String) onPick;
+  const _TrendCard({required this.title, required this.trend, required this.period, required this.onPick});
+
+  @override
+  Widget build(BuildContext context) {
+    final maxV = trend.fold<double>(1, (a, t) => incD(t['base']) > a ? incD(t['base']) : a);
+    return _card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 120,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final t in trend)
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: '${t['period']}' == period ? null : () => onPick('${t['period']}'),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                    Text(incD(t['base']) == 0 ? '' : NumberFormat.compact(locale: 'id_ID').format(incD(t['base'])), style: const TextStyle(fontSize: 10)),
+                    Container(
+                      height: 2 + 68 * (incD(t['base']).clamp(0, maxV) / maxV),
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: t['period'] == period ? AppTheme.primaryDark : AppTheme.primary.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(_periodLabel('${t['period']}').substring(0, 3),
+                        style: TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: t['period'] == period ? FontWeight.bold : FontWeight.normal)),
+                  ]),
+                ),
+              ),
+          ]),
         ),
       ]),
     );
@@ -351,7 +767,7 @@ class _LineTile extends StatelessWidget {
       _fmtDate(l['date']),
       if ((l['customer'] ?? '') != '') '${l['customer']}',
       if (kind == 'OVERRIDE' && (l['source_name'] ?? '') != '') 'dari ${l['source_name']}',
-      if (incD(l['base']) != 0) '${_money(l['base'])} × ${incD(l['rate'])}%',
+      if (incD(l['base']) != 0) '${_money(l['base'])} × ${_rateText(incD(l['rate']), incD(l['bonus_rate']))}',
     ].join(' • ');
     return ListTile(
       dense: true,
@@ -366,8 +782,10 @@ class _LineTile extends StatelessWidget {
 class _TeamView extends StatelessWidget {
   final Map<String, dynamic> team;
   final String period;
+  final bool loading;
+  final void Function(String) onPick;
   final Future<void> Function() onRefresh;
-  const _TeamView({required this.team, required this.period, required this.onRefresh});
+  const _TeamView({required this.team, required this.period, required this.loading, required this.onPick, required this.onRefresh});
 
   @override
   Widget build(BuildContext context) {
@@ -387,12 +805,13 @@ class _TeamView extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(padding: const EdgeInsets.all(12), children: [
+        _PeriodBar(period: period, loading: loading, onPick: onPick),
         _card(
           color: AppTheme.primaryLight,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Tim saya • ${_periodLabel(period)}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
             Text(_money(teamBase), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppTheme.primaryDark)),
-            Text('Pembayaran masuk seluruh tim (termasuk saya) • ${team['members']} anggota',
+            Text('Omzet lunas seluruh tim (termasuk saya) • ${team['members']} anggota',
                 style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
             if (teamTarget > 0) ...[
               const SizedBox(height: 8),
@@ -429,13 +848,14 @@ class _TeamView extends StatelessWidget {
                   [
                     if (incD(n['target']) > 0) '${(incD(n['personal_base']) / incD(n['target']) * 100).toStringAsFixed(0)}% dari ${_money(n['target'])}',
                     if (incList(n['children']).isNotEmpty) 'tim ${_money(n['team_base'])}',
+                    if (n['level'] == 'SALES') 'outlet baru ${incD(n['outlet_count']).round()}/${incD(n['outlet_target']).round()}',
                     '${n['customers']} pelanggan',
                   ].join(' • '),
                   style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
                 ),
                 if (incD(n['outstanding']) > 0)
                   Text(
-                    'Piutang ${_money(n['outstanding'])}${incD(n['overdue']) > 0 ? ' • macet ${_money(n['overdue'])}' : ''}',
+                    'Piutang ${_money(n['outstanding'])}${incD(n['overdue']) > 0 ? ' • lewat batas ${_money(n['overdue'])}' : ''}',
                     style: TextStyle(fontSize: 11.5, color: incD(n['overdue']) > 0 ? AppTheme.error : AppTheme.textSecondary),
                   ),
               ]),
@@ -456,7 +876,7 @@ class _CustomersView extends StatefulWidget {
 }
 
 class _CustomersViewState extends State<_CustomersView> with AutomaticKeepAliveClientMixin {
-  bool _team = false;
+  late bool _team = widget.hasTeam;
   String _q = '';
   List<Map<String, dynamic>>? _list;
   Object? _err;
@@ -481,6 +901,16 @@ class _CustomersViewState extends State<_CustomersView> with AutomaticKeepAliveC
     } catch (e) {
       if (mounted) setState(() => _err = e);
     }
+  }
+
+  Future<void> _add() async {
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const CustomerFormScreen()));
+    if (ok == true) _load();
+  }
+
+  Future<void> _open(Map<String, dynamic> c) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _CustomerScreen(id: '${c['id']}', name: '${c['name']}')));
+    _load();
   }
 
   Future<void> _call(String phone) async {
@@ -530,9 +960,13 @@ class _CustomersViewState extends State<_CustomersView> with AutomaticKeepAliveC
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         child: Row(children: [
-          Text('${list.length} pelanggan', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-          const Spacer(),
-          Text('Piutang ${_money(out)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${list.length} pelanggan', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              Text('Piutang ${_money(out)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+            ]),
+          ),
+          FilledButton.icon(onPressed: _add, icon: const Icon(Icons.person_add_alt, size: 18), label: const Text('Tambah')),
         ]),
       ),
       Expanded(
@@ -542,7 +976,7 @@ class _CustomersViewState extends State<_CustomersView> with AutomaticKeepAliveC
               ? ListView(children: const [
                   Padding(
                     padding: EdgeInsets.all(30),
-                    child: Text('Belum ada pelanggan yang dipegang. Admin mengatur pelanggan per sales di web (Insentif Sales > Pelanggan per Sales).',
+                    child: Text('Belum ada pelanggan yang dipegang. Admin mengatur pelanggan per sales di web (Insentif Sales > Pelanggan Sales).',
                         textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textSecondary)),
                   ),
                 ])
@@ -553,8 +987,11 @@ class _CustomersViewState extends State<_CustomersView> with AutomaticKeepAliveC
                     final c = list[i];
                     final overdue = incD(c['overdue']);
                     return _card(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-                      child: Row(children: [
+                      padding: EdgeInsets.zero,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _open(c),
+                        child: Padding(padding: const EdgeInsets.fromLTRB(12, 10, 4, 10), child: Row(children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text('${c['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -564,17 +1001,24 @@ class _CustomersViewState extends State<_CustomersView> with AutomaticKeepAliveC
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
                             ),
-                            if (_team) Text('Sales: ${c['sales_name']}', style: const TextStyle(fontSize: 11, color: AppTheme.secondary)),
+                            if (_team && '${c['sales_name']}'.isNotEmpty) Text('Sales: ${c['sales_name']}', style: const TextStyle(fontSize: 11, color: AppTheme.secondary)),
                             if (incD(c['outstanding']) > 0)
                               Text(
-                                'Piutang ${_money(c['outstanding'])}${overdue > 0 ? ' • macet ${_money(overdue)}' : ''}',
+                                'Piutang ${_money(c['outstanding'])}${overdue > 0 ? ' • lewat batas ${_money(overdue)}' : ''}',
                                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: overdue > 0 ? AppTheme.error : AppTheme.textPrimary),
+                              ),
+                            if (c['release_in_days'] != null)
+                              Text(
+                                '${c['last_visit_at'] == null ? 'Belum dikunjungi' : 'Dikunjungi ${_fmtDate(c['last_visit_at'])}'}'
+                                '${incD(c['release_in_days']) <= 7 ? ', lepas ${incD(c['release_in_days']).round()} hari lagi' : ''}',
+                                style: TextStyle(fontSize: 11.5, color: incD(c['release_in_days']) <= 7 ? AppTheme.error : AppTheme.textSecondary),
                               ),
                           ]),
                         ),
                         if ('${c['phone'] ?? ''}'.isNotEmpty)
                           IconButton(onPressed: () => _call('${c['phone']}'), icon: const Icon(Icons.phone, color: AppTheme.primaryDark)),
-                      ]),
+                        ])),
+                      ),
                     );
                   },
                 ),
@@ -594,7 +1038,7 @@ class _ReceivablesView extends StatefulWidget {
 }
 
 class _ReceivablesViewState extends State<_ReceivablesView> with AutomaticKeepAliveClientMixin {
-  bool _team = false;
+  late bool _team = widget.hasTeam;
   Map<String, dynamic>? _d;
   Object? _err;
 
@@ -656,7 +1100,7 @@ class _ReceivablesViewState extends State<_ReceivablesView> with AutomaticKeepAl
                 margin: const EdgeInsets.only(top: 6),
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(color: const Color(0xFFFFF1F2), borderRadius: BorderRadius.circular(8)),
-                child: Text('⚠ ${_money(_d!['overdue'])} sudah lebih dari $months bulan: memotong insentif sampai lunas.',
+                child: Text('⚠ ${_money(_d!['overdue'])} belum lunas lebih dari $months bulan dan harus Anda ganti. Keuangan memotongnya dari insentif.',
                     style: const TextStyle(fontSize: 12, color: AppTheme.error, fontWeight: FontWeight.w600)),
               ),
             const SizedBox(height: 10),
@@ -743,7 +1187,7 @@ class _SlipsViewState extends State<_SlipsView> with AutomaticKeepAliveClientMix
         if (_list!.isEmpty)
           const Padding(
             padding: EdgeInsets.all(30),
-            child: Text('Belum ada slip. Slip muncul setelah insentif bulanan disetujui admin.',
+            child: Text('Belum ada slip. Slip muncul setelah insentif bulanan dikunci admin.',
                 textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textSecondary)),
           ),
         for (final s in _list!)
@@ -757,7 +1201,7 @@ class _SlipsViewState extends State<_SlipsView> with AutomaticKeepAliveClientMix
                       ? 'Minus • dipotong di periode berikutnya'
                       : '${s['payment_no']}'.isNotEmpty
                           ? 'Dibayar • ${s['payment_no']}'
-                          : 'Disetujui • menunggu pembayaran',
+                          : 'Sudah final • menunggu pembayaran',
                   style: TextStyle(
                       color: incD(s['total_amount']) < 0
                           ? AppTheme.error
@@ -811,14 +1255,9 @@ class _SlipDetailScreenState extends State<_SlipDetailScreen> {
   Widget build(BuildContext context) {
     final p = incMap(_d?['payout']);
     final lines = incList(_d?['lines']);
-    final rows = [
-      ['Penjualan sendiri', p['sales_amount']],
-      ['Override tim', p['override_amount']],
-      ['Retur', p['return_amount']],
-      ['Potongan tagihan macet', p['overdue_amount']],
-      ['Pengembalian potongan', p['refund_amount']],
-      ['Saldo minus periode lalu', p['carry_amount']],
-    ].where((e) => incD(e[1]) != 0).toList();
+    final rows = _payoutParts(p);
+    final lead = p['level'] != 'SALES';
+    final target = incD(p[lead ? 'team_target' : 'target']);
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(title: Text('Slip ${_periodLabel(widget.period)}')),
@@ -838,13 +1277,15 @@ class _SlipDetailScreenState extends State<_SlipDetailScreen> {
                   if ('${p['territory_name'] ?? ''}'.isNotEmpty) Text('Wilayah ${p['territory_name']}', style: const TextStyle(fontSize: 12)),
                   if ('${p['parent_name'] ?? ''}'.isNotEmpty) Text('Atasan ${p['parent_name']}', style: const TextStyle(fontSize: 12)),
                   const Divider(),
-                  Text('Pembayaran masuk ${_money(p['personal_base'])}'
-                      '${incD(p['target']) > 0 ? ' (${incD(p['achievement_pct']).toStringAsFixed(0)}% dari target ${_money(p['target'])})' : ''}'),
-                  Text('Tarif sales ${incD(p['sales_rate'])}%${incD(p['team_base']) != 0 ? ' • dasar tim ${_money(p['team_base'])}' : ''}',
+                  Text('Omzet lunas${lead ? ' tim' : ''} ${_money(p[lead ? 'team_base' : 'personal_base'])}'
+                      '${target > 0 ? ' (${_pctText(incD(p[lead ? 'team_pct' : 'achievement_pct']))} dari target ${_money(target)})' : ''}'),
+                  Text(
+                      'Insentif + bonus ${lead ? _rateText(incD(p['team_rate']), incD(p['team_bonus_rate'])) : _rateText(incD(p['sales_rate']), incD(p['sales_bonus_rate']))}'
+                      ' • outlet baru ${incD(p[lead ? 'team_outlet_count' : 'outlet_count']).round()}',
                       style: const TextStyle(fontSize: 12)),
                   const Divider(),
                   for (final e in rows)
-                    Row(children: [Expanded(child: Text('${e[0]}')), Text(_money(e[1]), style: TextStyle(color: incD(e[1]) < 0 ? AppTheme.error : null))]),
+                    Row(children: [Expanded(child: Text(e.$1)), Text(_money(e.$2), style: TextStyle(color: e.$2 < 0 ? AppTheme.error : null))]),
                   const Divider(),
                   Row(children: [
                     const Expanded(child: Text('TOTAL', style: TextStyle(fontWeight: FontWeight.w900))),

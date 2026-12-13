@@ -21,7 +21,7 @@ export default function AssemblyFinishedPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  // Filters matching Ketoko Reference (Image 4)
+  // Filters matching ApotekPro Reference (Image 4)
   const [keyword, setKeyword] = useState("");
   const [selectedWarehouse, setSelectedWarehouse] = useState("all");
   const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
@@ -331,7 +331,7 @@ export default function AssemblyFinishedPage() {
         </div>
       </div>
 
-      {/* 2. FILTER SECTION (Ketoko Spec - 2 Rows) */}
+      {/* 2. FILTER SECTION (ApotekPro Spec - 2 Rows) */}
       <div className="shrink-0 bg-white p-2 rounded border border-slate-200 space-y-1.5 shadow-2xs">
         {/* Row 1 */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">

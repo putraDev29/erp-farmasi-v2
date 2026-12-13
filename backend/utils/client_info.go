@@ -10,27 +10,28 @@ import (
 
 var cachedRealIP string
 
-// GetClientIP mengembalikan alamat IP riil client / jaringan
+// GetClientIP mengembalikan alamat IP client. Header X-Real-IP / X-Forwarded-For dari browser tidak dipercaya
+// (bisa diisi sembarang); X-Forwarded-For hanya dipakai bila permintaan datang dari proxy di server yang sama.
 func GetClientIP(c *gin.Context) string {
-	if c != nil {
-		if rip := strings.TrimSpace(c.GetHeader("X-Real-IP")); rip != "" && rip != "::1" && rip != "127.0.0.1" {
-			return rip
+	if c != nil && c.Request != nil {
+		host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+		if err != nil {
+			host = c.Request.RemoteAddr
 		}
-		if fwd := strings.TrimSpace(c.GetHeader("X-Forwarded-For")); fwd != "" {
-			parts := strings.Split(fwd, ",")
-			if len(parts) > 0 {
-				ip := strings.TrimSpace(parts[0])
-				if ip != "" && ip != "::1" && ip != "127.0.0.1" {
-					return ip
+		ip := net.ParseIP(host)
+		if ip != nil && ip.IsLoopback() {
+			if fwd := strings.TrimSpace(c.GetHeader("X-Forwarded-For")); fwd != "" {
+				parts := strings.Split(fwd, ",")
+				if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {
+					return last
 				}
 			}
-		}
-		ip := strings.TrimSpace(c.ClientIP())
-		if ip != "" && ip != "::1" && ip != "127.0.0.1" {
-			return ip
+		} else if host != "" {
+			return host
 		}
 	}
 
+	// Akses dari komputer server sendiri: tampilkan IP jaringan lokal mesin
 	if cachedRealIP != "" {
 		return cachedRealIP
 	}
@@ -48,7 +49,7 @@ func GetClientIP(c *gin.Context) string {
 		}
 	}
 
-	cachedRealIP = "192.168.100.93"
+	cachedRealIP = "127.0.0.1"
 	return cachedRealIP
 }
 

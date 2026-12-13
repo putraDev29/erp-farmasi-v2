@@ -166,6 +166,7 @@ type Sale struct {
 	PickedAt               *time.Time `json:"picked_at"`
 	DeliveryStartAt        *time.Time `gorm:"-" json:"delivery_start_at"` // mulai pengiriman (lihat deliveryTimeSQL)
 	DeliveryEndAt          *time.Time `gorm:"-" json:"delivery_end_at"`   // pengiriman selesai
+	CheckerSentAt          *time.Time `gorm:"-" json:"checker_sent_at"`   // checker menyerahkan nota ke Pengiriman (fillSaleTimes)
 	IsRevised              bool       `gorm:"-" json:"is_revised"` // diisi di daftar: faktur punya KETERANGAN REVISI
 	CheckerID              *uuid.UUID `gorm:"type:uuid;index" json:"checker_id"`
 	CheckerName            string     `gorm:"size:100" json:"checker_name"`

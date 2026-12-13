@@ -200,7 +200,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   const [extraFee, setExtraFee] = useState<number>(0);
   const [extraFeeCheckbox, setExtraFeeCheckbox] = useState(false);
 
-  // Payment states matching Ketoko format
+  // Payment states matching ApotekPro format
   const [paymentMethod, setPaymentMethod] = useState<"TUNAI" | "TRANSFER" | "KREDIT">("TUNAI");
   // Kasir: metode bayar (Tunai / Kartu / E-Money) & validasi nominal harus pas
   // Pembayaran kasir: bisa beberapa metode dalam satu transaksi, jumlahnya harus pas dengan total
@@ -1328,7 +1328,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
               className="w-full h-6 px-1.5 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white focus:outline-none focus:border-sky-500 cursor-pointer font-medium"
             >
               <option value="">-- Tanpa Sales --</option>
-              {salesReps.map((sr: any) => (
+              {salesReps.filter((sr: any) => sr.id === salesRepId || (sr.is_active !== false && !sr.user_inactive)).map((sr: any) => (
                 <option key={sr.id} value={sr.id}>
                   {sr.code ? `[${sr.code}] ` : ""}{sr.name}
                 </option>
@@ -2439,7 +2439,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         }}
       />
 
-      {/* MODAL 4: PEMBAYARAN FAKTUR PENJUALAN (Matching Ketoko Format - Identik dengan Pembelian) */}
+      {/* MODAL 4: PEMBAYARAN FAKTUR PENJUALAN (Matching ApotekPro Format - Identik dengan Pembelian) */}
       {isBayarModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3">
           <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-lg overflow-hidden text-xs flex flex-col animate-in fade-in zoom-in-95 duration-150">
@@ -2806,7 +2806,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       {isSaveConfirmModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-2xs p-3 animate-in fade-in duration-150">
           <div className="bg-white rounded-lg shadow-2xl border border-slate-300 w-full max-w-md overflow-hidden">
-            {/* Header Ketoko Green */}
+            {/* Header ApotekPro Green */}
             <div className="px-4 py-2.5 bg-[#00c875] text-white flex justify-between items-center">
               <span className="font-bold text-sm flex items-center gap-1.5">
                 <Save className="w-4 h-4 text-white" />

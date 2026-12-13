@@ -284,7 +284,7 @@ var (
 		{"sales_orders", "sales_rep_id", "pesanan penjualan"},
 		{"sales", "sales_rep_id", "faktur penjualan"},
 		{"sales_returns", "sales_rep_id", "retur penjualan"},
-		{"sales_commission_payments", "sales_rep_id", "pembayaran komisi"},
+		{"sales_commission_payments", "sales_rep_id", "pembayaran insentif"},
 		{"sales_representatives", "parent_id", "bawahan (sales di bawahnya)"},
 		{"customers", "sales_rep_id", "pelanggan"},
 		{"incentive_lines", "sales_rep_id", "rincian insentif"},

@@ -1,6 +1,7 @@
 "use client";
 
 import { usePersistedState } from "@/lib/navigation";
+import { withBusy } from "@/lib/busy";
 import React, { useState, useEffect } from "react";
 import { BarcodeImage } from "@/components/common/BarcodeImage";
 import Link from "next/link";
@@ -277,7 +278,7 @@ export default function ItemListPage() {
 
   // Duplicate mutation
   const duplicateMutation = useMutation({
-    mutationFn: async (sourceId: string) => {
+    mutationFn: async (sourceId: string) => withBusy("Memproses data...", async () => {
       const res = await api.get(`/products/${sourceId}`);
       const source = res.data?.data;
       if (!source) throw new Error("Data sumber tidak ditemukan");
@@ -289,7 +290,7 @@ export default function ItemListPage() {
         name: `${source.name} (Copy)`,
       };
       return await api.post("/products", payload);
-    },
+    }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings-general"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });

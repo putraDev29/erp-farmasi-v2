@@ -219,6 +219,8 @@ type Customer struct {
 	CustomerGroupID   *uuid.UUID `gorm:"type:uuid;index" json:"customer_group_id"`
 	TerritoryID       *uuid.UUID `gorm:"type:uuid;index" json:"territory_id"`
 	SalesRepID        *uuid.UUID `gorm:"type:uuid;index" json:"sales_rep_id"` // sales penanggung jawab
+	SalesAssignedAt   *time.Time `json:"sales_assigned_at"`                   // mulai dipegang sales itu (dikunci N bulan)
+	SalesReleasedAt   *time.Time `json:"sales_released_at"`                   // lepas otomatis karena tidak dikunjungi: bebas, tidak kembali lewat wilayah
 	Phone             string     `gorm:"size:30" json:"phone"`
 	Email             string     `gorm:"size:100" json:"email"`
 	Address           string     `gorm:"type:text" json:"address"`
@@ -399,7 +401,8 @@ type SalesRepresentative struct {
 	CommissionRate float64   `gorm:"type:numeric(5,2);default:0" json:"commission_rate"`
 	IsActive       bool      `gorm:"default:true" json:"is_active"`
 	// Akun login aplikasi HP Sales yang mewakili sales ini (opsional)
-	UserID *uuid.UUID `gorm:"type:uuid;index" json:"user_id"`
+	UserID       *uuid.UUID `gorm:"type:uuid;index" json:"user_id"`
+	UserInactive bool       `gorm:"-" json:"user_inactive"` // akun dinonaktifkan (resign): tidak ditawarkan di transaksi baru
 
 	// Struktur multi level & insentif
 	Level         string     `gorm:"size:20;default:'SALES'" json:"level"` // SALES, SPV, MANAGER

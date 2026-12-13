@@ -57,7 +57,7 @@ function pickDuration(s: any): string {
   return m > 0 ? `${m} mnt ${sec % 60} dtk` : `${sec} dtk`;
 }
 
-import { deliveryTime, DELIVERY_TIME_HINT } from "@/components/sales/deliveryTime";
+import { checkerTime, CHECKER_TIME_HINT, deliveryClock, deliveryTime, DELIVERY_TIME_HINT } from "@/components/sales/deliveryTime";
 
 export default function SalesInvoicesPage() {
   const router = useRouter();
@@ -72,7 +72,7 @@ export default function SalesInvoicesPage() {
   );
   const isAdmin = !isGudang;
 
-  // Filters matching Ketoko Spec (Image 5)
+  // Filters matching ApotekPro Spec (Image 5)
   const [keyword, setKeyword] = usePersistedState("sales/invoices:keyword", "");
   const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("sales/invoices:selectedWarehouse", "all");
   const [startDate, setStartDate] = usePersistedState("sales/invoices:startDate", () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
@@ -519,6 +519,8 @@ export default function SalesInvoicesPage() {
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Faktur</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Picker</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title="Dari picker mengambil nota sampai selesai picking">Durasi Ambil</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200">Checker</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title={CHECKER_TIME_HINT}>Waktu Kirim Checker</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title={DELIVERY_TIME_HINT}>Waktu Pengiriman</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Keterangan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">User Buat</th>
@@ -529,13 +531,13 @@ export default function SalesInvoicesPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={22} className="text-center py-12 text-slate-400">
+                <td colSpan={24} className="text-center py-12 text-slate-400">
                   Memuat data transaksi penjualan...
                 </td>
               </tr>
             ) : paginatedSales.length === 0 ? (
               <tr>
-                <td colSpan={22} className="text-center py-20 text-slate-400">
+                <td colSpan={24} className="text-center py-20 text-slate-400">
                   No data
                 </td>
               </tr>
@@ -772,11 +774,20 @@ export default function SalesInvoicesPage() {
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-right tabular-nums">
                       {pickDuration(s)}
                     </td>
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 font-medium text-slate-700">
+                      {s.checker_name || "-"}
+                    </td>
+                    <td className="py-0.5 px-2.5 border-r border-slate-100 text-right tabular-nums whitespace-nowrap">
+                      {(() => {
+                        const t = checkerTime(s);
+                        return t.clock ? <>{t.clock} <span className="text-slate-500">({t.text})</span></> : t.text;
+                      })()}
+                    </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-right tabular-nums whitespace-nowrap">
                       {(() => {
                         if (!s.delivery_order_no) return "-";
                         const t = deliveryTime(s);
-                        return <span className={t.running ? "text-sky-700 font-semibold" : t.waiting ? "text-amber-600" : ""}>{t.running ? `${t.text} (berjalan)` : t.text}</span>;
+                        return <span title={deliveryClock(s) || undefined} className={t.running ? "text-sky-700 font-semibold" : t.waiting ? "text-amber-600" : ""}>{t.running ? `${t.text} (berjalan)` : t.text}</span>;
                       })()}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 max-w-[120px] truncate text-slate-600">
@@ -902,7 +913,7 @@ export default function SalesInvoicesPage() {
       {isReceiveModalOpen && receiveTargetSale && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3 animate-in fade-in duration-150">
           <div className="bg-white rounded-lg shadow-xl w-full max-w-lg overflow-hidden border border-slate-200">
-            {/* Header Ketoko Green */}
+            {/* Header ApotekPro Green */}
             <div className="flex items-center justify-between px-4 py-2.5 bg-[#00c875] text-white font-bold text-sm">
               <span className="flex items-center gap-1.5">
                 <CheckCircle className="w-4 h-4 text-white" />
@@ -1067,7 +1078,7 @@ export default function SalesInvoicesPage() {
       {isShipModalOpen && shipTargetSale && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3 animate-in fade-in duration-150">
           <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl overflow-hidden border border-slate-200">
-            {/* Header Ketoko Green */}
+            {/* Header ApotekPro Green */}
             <div className="flex items-center justify-between px-4 py-2.5 bg-[#00c875] text-white font-bold text-sm">
               <span className="flex items-center gap-1.5">
                 <Truck className="w-4 h-4 text-white" />

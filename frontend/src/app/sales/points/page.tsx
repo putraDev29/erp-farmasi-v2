@@ -13,7 +13,7 @@ import { api, formatCurrency, formatDate } from "@/lib/api";
 export default function SalesPointsPage() {
   const router = useRouter();
 
-  // Filters matching Ketoko Spec (Image 9)
+  // Filters matching ApotekPro Spec (Image 9)
   const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
   const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
   const [customerId, setCustomerId] = useState("");

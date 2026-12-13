@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { isSalesOrderLocked, isCancelledDoc, SO_LOCKED_TEXT } from "@/lib/salesOrderLock";
+import { isSalesOrderLocked, isCancelledDoc, isOthersOrder, SO_LOCKED_TEXT, SO_OTHERS_TEXT } from "@/lib/salesOrderLock";
 
 import { usePersistedState } from "@/lib/navigation";
 import React, { useState } from "react";
@@ -81,7 +81,7 @@ export default function SalesOrdersPage() {
   );
   const canInput = isAdmin || isSales;
 
-  // Filters matching Ketoko Spec (Image 1)
+  // Filters matching ApotekPro Spec (Image 1)
   const [keyword, setKeyword] = usePersistedState("sales/orders:keyword", "");
   const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("sales/orders:selectedWarehouse", "all");
   const [startDate, setStartDate] = usePersistedState("sales/orders:startDate", () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
@@ -365,7 +365,9 @@ export default function SalesOrdersPage() {
   // Render Toolbar Component (Used top and bottom as in screenshot)
   const renderToolbar = () => {
     const selectedSO = orders.find((o: any) => o.id === selectedId);
-    const locked = isSalesOrderLocked(selectedSO);
+    const others = isOthersOrder(selectedSO, user);
+    const locked = isSalesOrderLocked(selectedSO) || others;
+    const lockText = others ? SO_OTHERS_TEXT : SO_LOCKED_TEXT;
     const cancelled = isCancelledDoc(selectedSO);
 
     return (
@@ -422,7 +424,7 @@ export default function SalesOrdersPage() {
             type="button"
             onClick={() => selectedId && router.push(`/sales/orders/${selectedId}/edit`)}
             disabled={!selectedId || locked}
-            title={locked ? SO_LOCKED_TEXT : cancelled ? "Isi item baru dan aktifkan kembali pesanan batal" : "Ubah pesanan"}
+            title={locked ? lockText : cancelled ? "Isi item baru dan aktifkan kembali pesanan batal" : "Ubah pesanan"}
             className="h-6 px-2.5 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
           >
             <Pencil className="w-3 h-3 stroke-[2.5]" />
@@ -459,7 +461,7 @@ export default function SalesOrdersPage() {
             type="button"
             onClick={() => setDeleteConfirmOpen(true)}
             disabled={!selectedId || locked || selectedSO?.status === "CANCELLED"}
-            title={locked ? SO_LOCKED_TEXT : selectedSO?.status === "CANCELLED" ? "Pesanan batal disimpan sebagai riwayat, tetapi bisa diubah dan diisi item baru" : "Hapus pesanan"}
+            title={locked ? lockText : selectedSO?.status === "CANCELLED" ? "Pesanan batal disimpan sebagai riwayat, tetapi bisa diubah dan diisi item baru" : "Hapus pesanan"}
             className="h-6 px-2.5 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
           >
             <Trash2 className="w-3 h-3 stroke-[2.5]" />
@@ -520,7 +522,7 @@ export default function SalesOrdersPage() {
         ))}
       </div>
 
-      {/* 2. FILTER SECTION (Ketoko Spec - 2 Rows) */}
+      {/* 2. FILTER SECTION (ApotekPro Spec - 2 Rows) */}
       <div className="shrink-0 bg-white p-2 rounded border border-slate-200 space-y-1.5 shadow-2xs">
         {/* Row 1 */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
@@ -635,7 +637,7 @@ export default function SalesOrdersPage() {
         {renderToolbar()}
       </div>
 
-      {/* 4. TABLE SECTION (13 Columns Matching Image 2 - Ketoko Format) */}
+      {/* 4. TABLE SECTION (13 Columns Matching Image 2 - ApotekPro Format) */}
       <div className="flex-1 min-h-0 bg-white rounded border border-slate-200 overflow-auto shadow-2xs">
         <table className="w-full text-[11px] text-left border-collapse whitespace-nowrap">
           <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 h-6 sticky top-0 z-10 shadow-2xs">
@@ -693,12 +695,12 @@ export default function SalesOrdersPage() {
                     <td className="py-0.5 px-1.5 border-r border-slate-100 text-center" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-center gap-1">
                         {/* Edit icon (Blue Pencil) -> Admin Only */}
-                        {canInput && isSalesOrderLocked(so) && (
-                          <span className="p-0.5 text-slate-300 cursor-not-allowed" title={SO_LOCKED_TEXT}>
+                        {canInput && (isSalesOrderLocked(so) || isOthersOrder(so, user)) && (
+                          <span className="p-0.5 text-slate-300 cursor-not-allowed" title={isOthersOrder(so, user) ? SO_OTHERS_TEXT : SO_LOCKED_TEXT}>
                             <Pencil className="w-3.5 h-3.5" />
                           </span>
                         )}
-                        {canInput && !isSalesOrderLocked(so) && (
+                        {canInput && !isSalesOrderLocked(so) && !isOthersOrder(so, user) && (
                           <Link
                             href={`/sales/orders/${so.id}/edit`}
                             className="p-0.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded"

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Plus, Printer, Repeat, Search, Tag, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { withBusy } from "@/lib/busy";
 import { useAuthStore } from "@/lib/auth-store";
 import {
   btn, Card, dt, errMsg, esc, Field, inputCls, Modal, monthStart, Notice, Page, printHTML, ProductLite, ProductPicker, rp, Table, today, useWarehouses,
@@ -76,14 +77,14 @@ export default function PrescriptionsPage() {
 
   const total = rows.reduce((s, r) => s + Number(r.total_amount || 0), 0);
 
-  const openPrint = async (id: string, kind: "copy" | "etiket" | "struk") => {
+  const openPrint = async (id: string, kind: "copy" | "etiket" | "struk") => withBusy("Menyiapkan cetakan...", async () => {
     try {
       const d = (await api.get(`/prescriptions/${id}`)).data.data;
       printPrescription(kind, d.prescription, d.company, d.branch);
     } catch (e) {
       setNotice({ kind: "err", text: errMsg(e) });
     }
-  };
+  });
 
   const startIter = async (r: Prescription) => {
     try {

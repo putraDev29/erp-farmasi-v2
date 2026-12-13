@@ -19,7 +19,7 @@ export default function PPOBPage() {
   const [apiKeySandbox, setApiKeySandbox] = useState("");
   const [apiKeyProd, setApiKeyProd] = useState("");
   const [callbackUrl, setCallbackUrl] = useState(
-    "https://psx-svc-001.ketoko.id/callback/ppob-callback.php?token=wC45S4XVmip7S1YH0UYDU6GZjX52W121TWXFvzkOYHb80XD4yT5yIujW9rXo7IGkkXQQ3Mefq9ssHn1RQjTJty1bLS1jV1bLTF7x1TzeG7PSTWJhpvNpGeeZU9GR8DUPHyb8x2h7Hc"
+    ""
   );
   const [mode, setMode] = useState<"sandbox" | "production">("sandbox");
   const [itemCode, setItemCode] = useState("");

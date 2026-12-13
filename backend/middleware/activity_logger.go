@@ -3,7 +3,9 @@ package middleware
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"net/http"
+	"reflect"
+	"regexp"
 	"strings"
 	"time"
 
@@ -25,422 +27,305 @@ func (w bodyLogWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// ActivityLoggerMiddleware secara otomatis mencatat seluruh mutasi (POST, PUT, DELETE, PATCH)
-// ke dalam database audit_logs sesuai dengan kategorinya dengan data No Transaksi, IP, dan Komputer riil.
+// auditRes: data yang dikelola satu kelompok endpoint. table & doc dipakai untuk membaca nomor dokumen dan
+// isi data sebelum / sesudah diubah (kosong = tidak ada satu baris data yang jelas).
+type auditRes struct{ prefix, category, entity, label, table, doc string }
+
+// Urutan penting: yang spesifik di atas, yang pertama cocok dipakai.
+var auditResources = []auditRes{
+	// Penjualan
+	{"/sales/orders", "TRANSAKSI", "PESANAN PENJUALAN", "Pesanan Penjualan", "sales_orders", "order_no"},
+	{"/customer-app/orders", "TRANSAKSI", "PESANAN PENJUALAN", "Pesanan Pelanggan (aplikasi)", "sales_orders", "order_no"},
+	{"/sales/returns", "TRANSAKSI", "RETUR PENJUALAN", "Retur Penjualan", "sales_returns", "return_no"},
+	{"/sales/payments", "AKUNTANSI", "PELUNASAN PIUTANG", "Pembayaran Piutang", "customer_payments", "payment_no"},
+	{"/sales/bg-checks", "AKUNTANSI", "PELUNASAN PIUTANG", "Status BG/Cek Piutang", "customer_payments", "payment_no"},
+	{"/sales/commissions/bg-checks", "AKUNTANSI", "INSENTIF SALES", "Status BG/Cek Insentif Sales", "sales_commission_payments", "payment_no"},
+	{"/sales/commissions", "AKUNTANSI", "INSENTIF SALES", "Pembayaran Insentif Sales", "sales_commission_payments", "payment_no"},
+	{"/sales/deliveries", "TRANSAKSI", "PENGIRIMAN", "Data Pengiriman", "sales_deliveries", "delivery_no"},
+	{"/sales/points", "MASTER", "POINT PELANGGAN", "Point Pelanggan", "", ""},
+	{"/sales-incentive", "AKUNTANSI", "INSENTIF SALES", "Insentif Sales", "", ""},
+	{"/sales-reps", "MASTER", "SALES", "Data Sales", "sales_representatives", "code"},
+	{"/fulfillment/settings", "SISTEM", "PENGATURAN", "Pengaturan Picking", "", ""},
+	{"/fulfillment", "TRANSAKSI", "PICKING & CEK NOTA", "Picking & Cek Nota", "sales", "invoice_no"},
+	{"/sales", "TRANSAKSI", "PENJUALAN", "Penjualan", "sales", "invoice_no"},
+	// Pembelian
+	{"/purchases/orders", "TRANSAKSI", "PESANAN PEMBELIAN", "Pesanan Pembelian", "purchase_orders", "order_no"},
+	{"/purchases/returns", "TRANSAKSI", "RETUR PEMBELIAN", "Retur Pembelian", "purchase_returns", "return_no"},
+	{"/purchases/payments", "AKUNTANSI", "PELUNASAN HUTANG", "Pembayaran Hutang", "supplier_payments", "payment_no"},
+	{"/purchases/bg-checks", "AKUNTANSI", "PELUNASAN HUTANG", "Status BG/Cek Hutang", "supplier_payments", "payment_no"},
+	{"/purchases/coretax", "AKUNTANSI", "PAJAK MASUKAN", "Pajak Masukan Coretax", "coretax_input_invoices", "tax_invoice_no"},
+	{"/purchases", "TRANSAKSI", "PEMBELIAN", "Pembelian", "purchases", "invoice_no"},
+	// Persediaan & produksi
+	{"/inventory/opname", "TRANSAKSI", "STOK OPNAME", "Stok Opname", "stock_opnames", "opname_no"},
+	{"/inventory/transfer-orders", "TRANSAKSI", "PESANAN TRANSFER", "Pesanan Transfer Stok", "item_transfer_orders", "order_no"},
+	{"/inventory/transfers", "TRANSAKSI", "TRANSFER STOK", "Transfer Stok", "warehouse_transfers", "transfer_no"},
+	{"/inventory/item-entries", "TRANSAKSI", "ITEM MASUK", "Item Masuk", "item_entries", "doc_no"},
+	{"/inventory/item-exits", "TRANSAKSI", "ITEM KELUAR", "Item Keluar", "item_exits", "doc_no"},
+	{"/inventory/initial-stock", "TRANSAKSI", "STOK AWAL", "Stok Awal", "product_batches", "doc_no"},
+	{"/inventory/expired-drugs", "TRANSAKSI", "BATCH & ED", "Batch / Tanggal Kedaluwarsa", "product_batches", "batch_number"},
+	{"/inventory/destructions", "TRANSAKSI", "PEMUSNAHAN OBAT", "Pemusnahan Obat", "drug_destructions", "doc_no"},
+	{"/inventory/temperature-logs", "TRANSAKSI", "SUHU RUANG", "Catatan Suhu", "", ""},
+	{"/inventory", "TRANSAKSI", "PERSEDIAAN", "Persediaan", "", ""},
+	{"/assembly/boms", "MASTER", "FORMULA RAKITAN", "Formula Rakitan", "bill_of_materials", "code"},
+	{"/assembly/orders", "TRANSAKSI", "RAKITAN", "Pesanan Rakitan", "assembly_orders", "order_no"},
+	{"/assembly/processes", "TRANSAKSI", "RAKITAN", "Proses Rakitan", "assembly_processes", "process_no"},
+	{"/assembly/finished", "TRANSAKSI", "RAKITAN", "Hasil Rakitan", "assembly_finisheds", "finished_no"},
+	{"/prescriptions", "TRANSAKSI", "RESEP", "Resep", "prescriptions", "prescription_no"},
+	{"/cashier-shifts", "TRANSAKSI", "SHIFT KASIR", "Shift Kasir", "cashier_shifts", "shift_no"},
+	// Akuntansi
+	{"/accounting/accounts", "AKUNTANSI", "AKUN PERKIRAAN", "Akun Perkiraan", "accounts", "code"},
+	{"/accounting/journals", "AKUNTANSI", "JURNAL", "Jurnal", "journals", "doc_no"},
+	{"/accounting/cash-transactions", "AKUNTANSI", "KAS", "Transaksi Kas", "cash_transactions", "trx_no"},
+	{"/accounting/deposits", "AKUNTANSI", "DEPOSIT", "Deposit", "deposit_records", "doc_no"},
+	{"/accounting/fixed-assets", "AKUNTANSI", "ASET TETAP", "Aset Tetap", "fixed_assets", "name"},
+	{"/accounting/assets", "AKUNTANSI", "ASET TETAP", "Kelompok Aset / Penyusutan", "asset_groups", "code"},
+	{"/accounting/account-settings", "AKUNTANSI", "PENGATURAN AKUNTANSI", "Pengaturan Akun", "", ""},
+	{"/accounting/audit-notes", "AKUNTANSI", "CATATAN AUDIT", "Catatan Audit", "audit_notes", "doc_no"},
+	{"/accounting/initial-balances", "AKUNTANSI", "SALDO AWAL", "Saldo Awal", "initial_balance_entries", "invoice_no"},
+	{"/accounting/yearly-closing", "AKUNTANSI", "TUTUP BUKU", "Tutup Buku Tahunan", "", ""},
+	{"/accounting", "AKUNTANSI", "AKUNTANSI", "Akuntansi", "", ""},
+	// Master
+	{"/products", "MASTER", "ITEM OBAT", "Item", "products", "code"},
+	{"/sub-categories", "MASTER", "SUB KATEGORI", "Sub Kategori", "sub_categories", "code"},
+	{"/categories", "MASTER", "KATEGORI", "Kategori", "categories", "code"},
+	{"/brands", "MASTER", "MEREK", "Merek", "brands", "code"},
+	{"/units", "MASTER", "SATUAN", "Satuan", "units", "code"},
+	{"/suppliers", "MASTER", "SUPPLIER", "Supplier", "suppliers", "code"},
+	{"/customers", "MASTER", "PELANGGAN", "Pelanggan", "customers", "code"},
+	{"/customer-groups", "MASTER", "KELOMPOK PELANGGAN", "Kelompok Pelanggan", "customer_groups", "code"},
+	{"/customer-point", "MASTER", "POINT PELANGGAN", "Point Pelanggan", "", ""},
+	{"/sub-territories", "MASTER", "SUB WILAYAH", "Sub Wilayah", "sub_territories", "code"},
+	{"/territories", "MASTER", "WILAYAH", "Wilayah", "territories", "code"},
+	{"/periodic-discounts", "MASTER", "DISKON PERIODE", "Diskon Periode", "periodic_discounts", "code"},
+	{"/discounts", "MASTER", "DISKON PERIODE", "Diskon Periode", "periodic_discounts", "code"},
+	{"/tebus-murah-promotions", "MASTER", "PROMO", "Promo Tebus Murah", "tebus_murah_promotions", "code"},
+	{"/promotions/tebus-murah", "MASTER", "PROMO", "Promo Tebus Murah", "tebus_murah_promotions", "code"},
+	{"/periodic-promotions", "MASTER", "PROMO", "Promo Periode", "periodic_promotions", "code"},
+	{"/promotions", "MASTER", "PROMO", "Promo Periode", "periodic_promotions", "code"},
+	{"/banks", "MASTER", "BANK", "Bank", "banks", "code"},
+	{"/variants", "MASTER", "VARIAN", "Varian", "variants", "code"},
+	{"/e-moneys", "MASTER", "E-MONEY", "E-Money", "e_moneys", "code"},
+	{"/sp-types", "MASTER", "JENIS SP", "Jenis SP", "sp_types", "code"},
+	{"/shipping-fees", "MASTER", "ONGKOS KIRIM", "Ongkos Kirim", "", ""},
+	{"/warehouses", "MASTER", "GUDANG", "Gudang", "warehouses", "code"},
+	{"/documents", "MASTER", "DOKUMEN", "Dokumen", "", ""},
+	// Sistem
+	{"/users", "SISTEM", "DAFTAR USER", "User", "users", "username"},
+	{"/roles", "SISTEM", "HAK AKSES", "Kelompok Akses User", "roles", "name"},
+	{"/companies", "SISTEM", "UNIT USAHA", "Unit Usaha", "companies", "name"},
+	{"/branches", "SISTEM", "CABANG", "Cabang", "branches", "name"},
+	{"/settings", "SISTEM", "PENGATURAN", "Pengaturan", "", ""},
+}
+
+// Aksi lanjutan /:id/<aksi> → nama aksi & keterangan.
+var auditVerbs = map[string][2]string{
+	"approve": {"APPROVAL", "Setujui"}, "admin-approve": {"APPROVAL", "Setujui"}, "approval": {"APPROVAL", "Persetujuan"},
+	"reject": {"TOLAK", "Tolak"}, "admin-reject": {"TOLAK", "Tolak"}, "reject-item": {"TOLAK", "Tolak item"},
+	"verify": {"VERIFIKASI", "Verifikasi"}, "verify-warehouse": {"VERIFIKASI", "Verifikasi gudang"}, "warehouse-verify": {"VERIFIKASI", "Verifikasi gudang"},
+	"ship": {"KIRIM", "Kirim"}, "send": {"KIRIM", "Kirim"}, "receive": {"TERIMA", "Penerimaan barang"}, "print": {"CETAK", "Cetak"},
+	"cancel-items": {"BATAL", "Batalkan item"}, "cancel-remaining": {"BATAL", "Batalkan sisa"}, "cancel": {"BATAL", "Batalkan"},
+	"process": {"PROSES", "Proses"}, "finalize": {"PROSES", "Selesaikan"}, "settle": {"PROSES", "Selesaikan pembayaran"}, "pay": {"BAYAR", "Bayar"},
+	"claim": {"AMBIL TUGAS", "Ambil tugas"}, "release": {"LEPAS TUGAS", "Lepas tugas"}, "assign": {"TUGASKAN", "Tugaskan picker"},
+	"handover": {"SERAH PENGIRIMAN", "Serah ke Pengiriman"}, "finish": {"SELESAI", "Selesai tahap"}, "revise": {"UPDATE", "Ubah jumlah"},
+	"active": {"UPDATE", "Ubah status aktif"}, "permissions": {"UPDATE", "Ubah hak akses"}, "tax-invoice": {"UPDATE", "Ubah nomor faktur pajak"},
+	"reopen": {"UPDATE", "Buka kembali"}, "close": {"PROSES", "Tutup"}, "convert-to-invoice": {"PROSES", "Jadikan faktur"},
+}
+
+// Kolom yang tidak ikut dicatat pada rincian perubahan (rahasia atau berubah otomatis).
+var auditSkipCol = regexp.MustCompile(`(?i)password_hash|secret|totp|token|^(updated_at|updated_by|deleted_at|created_at)$`)
+
+// auditSnapshot: isi satu baris data (tanpa kolom rahasia) dan nomor dokumennya.
+func auditSnapshot(r *auditRes, id string) (map[string]interface{}, string) {
+	if r == nil || r.table == "" {
+		return nil, ""
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, ""
+	}
+	var raw string
+	database.DB.Raw("SELECT to_jsonb(t)::text FROM "+r.table+" t WHERE id = ?", id).Scan(&raw)
+	row := map[string]interface{}{}
+	if raw == "" || json.Unmarshal([]byte(raw), &row) != nil {
+		return nil, ""
+	}
+	doc, _ := row[r.doc].(string)
+	for k := range row {
+		if auditSkipCol.MatchString(k) {
+			delete(row, k)
+		}
+	}
+	return row, doc
+}
+
+// auditDiff: hanya kolom yang berubah, sebagai JSON {kolom: nilai}.
+func auditDiff(before, after map[string]interface{}) (string, string) {
+	oldV, newV := map[string]interface{}{}, map[string]interface{}{}
+	for k, v := range after {
+		if !reflect.DeepEqual(before[k], v) {
+			oldV[k], newV[k] = before[k], v
+		}
+	}
+	if len(newV) == 0 {
+		return "", ""
+	}
+	a, _ := json.Marshal(oldV)
+	b, _ := json.Marshal(newV)
+	return string(a), string(b)
+}
+
+// auditSkip: bukan aktivitas yang perlu dicatat di sini.
+// Login, authenticator, dan logout dicatat sendiri oleh handler; scan per barang ada di jejak picking.
+func auditSkip(path string) bool {
+	return path == "/health" || strings.HasPrefix(path, "/uploads") || strings.HasPrefix(path, "/auth/") || strings.HasPrefix(path, "/security/") ||
+		strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/fulfillment/print-jobs/") || strings.HasSuffix(path, "/scan") || strings.HasSuffix(path, "/parse")
+}
+
+func auditResourceFor(path string) *auditRes {
+	for i := range auditResources {
+		if strings.HasPrefix(path, auditResources[i].prefix) {
+			return &auditResources[i]
+		}
+	}
+	return nil
+}
+
+// auditAction: nama aksi & keterangan dari metode dan pola rute (mis. /sales/orders/:id/approve).
+func auditAction(method, route, label string) (string, string) {
+	if i := strings.LastIndex(route, "/:"); i >= 0 && method != http.MethodDelete {
+		if rest := strings.SplitN(route[i+2:], "/", 2); len(rest) == 2 {
+			if v, ok := auditVerbs[rest[1]]; ok {
+				return v[0], v[1] + " " + label
+			}
+			return "PROSES", label + ": " + strings.ReplaceAll(rest[1], "-", " ")
+		}
+	}
+	switch method {
+	case http.MethodPost:
+		return "INSERT", "Tambah " + label
+	case http.MethodDelete:
+		return "DELETE", "Hapus " + label
+	}
+	return "UPDATE", "Ubah " + label
+}
+
+func cutRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// ActivityLoggerMiddleware mencatat semua perubahan data (POST, PUT, PATCH, DELETE) ke audit_logs:
+// siapa, kapan, dokumen mana, dan untuk ubah / hapus juga isi data sebelum & sesudahnya.
+// Yang tidak diketahui ditulis "-", tidak diisi perkiraan.
 func ActivityLoggerMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		method := c.Request.Method
-		path := c.Request.URL.Path
-
-		// Hanya mencatat operasi perubahan data (POST, PUT, DELETE, PATCH)
-		if method != "POST" && method != "PUT" && method != "DELETE" && method != "PATCH" {
+		path := strings.TrimPrefix(c.Request.URL.Path, "/api/v1")
+		if (method != "POST" && method != "PUT" && method != "DELETE" && method != "PATCH") || auditSkip(path) {
 			c.Next()
 			return
 		}
 
-		// Skip health check atau endpoint pembacaan berkas
-		if path == "/health" || strings.HasPrefix(path, "/uploads") {
-			c.Next()
-			return
-		}
+		started := time.Now()
+		res, id := auditResourceFor(path), c.Param("id")
+		before, docNo := auditSnapshot(res, id)
 
 		blw := &bodyLogWriter{body: bytes.NewBufferString(""), ResponseWriter: c.Writer}
 		c.Writer = blw
-
-		// Jalankan handler terlebih dahulu
 		c.Next()
 
-		// Jangan mencatat jika handler sudah mencatatnya secara eksplisit
-		if alreadyLogged, exists := c.Get("audit_logged"); exists && alreadyLogged.(bool) {
+		if logged, ok := c.Get("audit_logged"); ok && logged.(bool) {
+			return
+		}
+		// Tanpa login tidak ada pelaku yang bisa dicatat (permintaan sudah ditolak AuthMiddleware)
+		uv, _ := c.Get("user_id")
+		userID, _ := uv.(uuid.UUID)
+		cv, _ := c.Get("company_id")
+		companyID, _ := cv.(uuid.UUID)
+		if userID == uuid.Nil {
 			return
 		}
 
-		// Ambil status respons
-		statusCode := c.Writer.Status()
-		status := "Sukses"
-		if statusCode >= 400 {
-			status = "Gagal"
+		ok := c.Writer.Status() < 400
+		// Kirim, bukti kirim, ambil barang, dan batal kirim sudah dicatat handler per faktur
+		if ok && strings.HasPrefix(path, "/fulfillment/ship") && method == http.MethodPost {
+			return
 		}
 
-		// Ambil ID User dan ID Perusahaan dari Context
-		var userID uuid.UUID
-		if uVal, exists := c.Get("user_id"); exists {
-			if uid, ok := uVal.(uuid.UUID); ok {
-				userID = uid
-			}
+		var resp struct {
+			Message string          `json:"message"`
+			Data    json.RawMessage `json:"data"`
 		}
-
-		var companyID uuid.UUID
-		if cVal, exists := c.Get("company_id"); exists {
-			if cid, ok := cVal.(uuid.UUID); ok {
-				companyID = cid
-			}
-		}
-
-		// Jika companyID masih kosong, ambil company default pertama
-		if companyID == uuid.Nil {
-			var comp models.Company
-			if err := database.DB.First(&comp).Error; err == nil {
-				companyID = comp.ID
-			}
-		}
-
-		// Jika userID masih kosong, ambil admin user default
-		if userID == uuid.Nil {
-			var u models.User
-			if err := database.DB.Where("username = ?", "admin").First(&u).Error; err == nil {
-				userID = u.ID
-			}
-		}
-
-		// IP Address riil client / jaringan
-		ipAddress := utils.GetClientIP(c)
-
-		// Komputer riil client / workstation
-		computerName := utils.GetComputerName(c)
-
-		// Cek nomor dokumen jika diset oleh handler
-		docNo := c.GetString("audit_doc_no")
+		_ = json.Unmarshal(blw.body.Bytes(), &resp)
 		if docNo == "" {
-			docNo = c.Param("id")
+			docNo = c.GetString("audit_doc_no")
 		}
-
-		// Ekstrak dari JSON response body jika docNo belum didapat
-		if (docNo == "" || docNo == "-") && blw.body.Len() > 0 {
-			var respMap map[string]interface{}
-			if err := json.Unmarshal(blw.body.Bytes(), &respMap); err == nil {
-				if dataMap, ok := respMap["data"].(map[string]interface{}); ok {
-					for _, k := range []string{"invoice_no", "order_no", "transaction_no", "delivery_order_no", "sp_number", "customer_sp_number", "code", "username", "doc_no", "number", "id"} {
-						if v, exists := dataMap[k]; exists && v != nil {
-							if strVal, isStr := v.(string); isStr && strVal != "" {
-								docNo = strVal
-								break
-							}
-						}
-					}
+		newID := id
+		if ok {
+			data := map[string]interface{}{}
+			_ = json.Unmarshal(resp.Data, &data)
+			if newID == "" {
+				newID, _ = data["id"].(string)
+			}
+			keys := []string{"invoice_no", "order_no", "return_no", "payment_no", "transaction_no", "trx_no", "transfer_no", "doc_no", "code", "username", "name"}
+			if res != nil && res.doc != "" {
+				keys = append([]string{res.doc}, keys...)
+			}
+			for _, k := range keys {
+				if docNo != "" {
+					break
 				}
+				docNo, _ = data[k].(string)
+			}
+		}
+		if docNo == "" {
+			docNo = "-"
+		}
+
+		category, entity, label := "SISTEM", "LAINNYA", path
+		if res != nil {
+			category, entity, label = res.category, res.entity, res.label
+		}
+		action, desc := auditAction(method, c.FullPath(), label)
+		if strings.Contains(path, "import") {
+			category, action, desc = "IMPOR", "IMPORT", "Impor data "+label
+		}
+		status := "Sukses"
+		var oldV, newV string
+		if !ok {
+			status = "Gagal"
+			if resp.Message != "" {
+				desc += " ditolak: " + resp.Message
+			}
+		} else if before != nil {
+			if method == http.MethodDelete {
+				b, _ := json.Marshal(before)
+				oldV = string(b)
+			} else {
+				after, _ := auditSnapshot(res, id)
+				oldV, newV = auditDiff(before, after)
 			}
 		}
 
-		// Klasifikasi Kategori, Obyek (Entity), Aksi, dan Keterangan berdasarkan Path URL
-		category := "TRANSAKSI"
-		entity := "TRANSAKSI"
-		action := method
-		description := "Aktivitas Sistem"
-
-		cleanPath := strings.ToLower(path)
-
-		switch {
-		// 1. PENJUALAN
-		case strings.Contains(cleanPath, "/sales/orders"):
-			category = "TRANSAKSI"
-			entity = "PESANAN PENJUALAN"
-			if method == "POST" {
-				action = "INSERT"
-				description = "Insert Pesanan Penjualan (SO)"
-			} else if method == "PUT" {
-				action = "UPDATE"
-				description = "Update Pesanan Penjualan (SO)"
-			} else {
-				action = "DELETE"
-				description = "Hapus Pesanan Penjualan (SO)"
-			}
-		case strings.Contains(cleanPath, "/sales") && strings.Contains(cleanPath, "/ship"):
-			category = "TRANSAKSI"
-			entity = "PENJUALAN"
-			action = "VERIFIKASI"
-			description = "Pemeriksaan Fisik Obat & Penyiapan Barang Gudang"
-		case strings.Contains(cleanPath, "/sales") && strings.Contains(cleanPath, "/receive"):
-			category = "TRANSAKSI"
-			entity = "PENJUALAN"
-			action = "KONFIRMASI"
-			description = "Verifikasi Ekspedisi & Konfirmasi Terima Pelanggan"
-		case strings.Contains(cleanPath, "/sales/returns"):
-			category = "TRANSAKSI"
-			entity = "RETUR PENJUALAN"
-			action = "INSERT"
-			description = "Insert Retur Penjualan"
-		case strings.Contains(cleanPath, "/sales/payments"):
-			category = "AKUNTANSI"
-			entity = "PELUNASAN PIUTANG"
-			action = "INSERT"
-			description = "Penerimaan Pembayaran Piutang Penjualan"
-		case strings.Contains(cleanPath, "/sales"):
-			category = "TRANSAKSI"
-			entity = "PENJUALAN"
-			if method == "POST" {
-				action = "INSERT"
-				description = "Insert Penjualan"
-			} else if method == "PUT" {
-				action = "UPDATE"
-				description = "Update Penjualan"
-			} else {
-				action = "DELETE"
-				description = "Hapus Faktur Penjualan"
-			}
-
-		// 2. PEMBELIAN
-		case strings.Contains(cleanPath, "/purchases/orders") || strings.Contains(cleanPath, "/purchasing/orders"):
-			category = "TRANSAKSI"
-			entity = "PESANAN PEMBELIAN"
-			if method == "POST" {
-				action = "INSERT"
-				description = "Insert Pesanan Pembelian (PO)"
-			} else if method == "PUT" {
-				action = "UPDATE"
-				description = "Update Pesanan Pembelian (PO)"
-			} else {
-				action = "DELETE"
-				description = "Hapus Pesanan Pembelian (PO)"
-			}
-		case (strings.Contains(cleanPath, "/purchases") || strings.Contains(cleanPath, "/purchasing")) && strings.Contains(cleanPath, "/receive"):
-			category = "TRANSAKSI"
-			entity = "PEMBELIAN"
-			action = "VERIFIKASI"
-			description = "Pemeriksaan Fisik Obat oleh Petugas Gudang"
-		case (strings.Contains(cleanPath, "/purchases") || strings.Contains(cleanPath, "/purchasing")) && strings.Contains(cleanPath, "/approve"):
-			category = "TRANSAKSI"
-			entity = "PEMBELIAN"
-			action = "APPROVAL"
-			description = "Verifikasi Berkas & Persetujuan Admin (Apoteker)"
-		case strings.Contains(cleanPath, "/purchases/returns"):
-			category = "TRANSAKSI"
-			entity = "RETUR PEMBELIAN"
-			action = "INSERT"
-			description = "Insert Retur Pembelian Obat"
-		case strings.Contains(cleanPath, "/purchases/payments") || strings.Contains(cleanPath, "/purchasing/payments"):
-			category = "AKUNTANSI"
-			entity = "PELUNASAN HUTANG"
-			action = "INSERT"
-			description = "Pelunasan Tagihan Hutang ke Distributor PBF"
-		case strings.Contains(cleanPath, "/purchases") || strings.Contains(cleanPath, "/purchasing"):
-			category = "TRANSAKSI"
-			entity = "PEMBELIAN"
-			if method == "POST" {
-				action = "INSERT"
-				description = "Insert Pembelian (Faktur PBF)"
-			} else if method == "PUT" {
-				action = "UPDATE"
-				description = "Update Pembelian"
-			} else {
-				action = "DELETE"
-				description = "Hapus Faktur Pembelian"
-			}
-
-		// 3. INVENTORY & GUDANG
-		case strings.Contains(cleanPath, "/inventory/stock-opname") || strings.Contains(cleanPath, "/stock-opname"):
-			category = "TRANSAKSI"
-			entity = "STOK OPNAME"
-			action = "INSERT"
-			description = "Penyesuaian Fisik Stok Opname Gudang"
-		case strings.Contains(cleanPath, "/inventory/transfers") || strings.Contains(cleanPath, "/transfers"):
-			category = "TRANSAKSI"
-			entity = "TRANSFER STOK"
-			action = "INSERT"
-			description = "Mutasi Transfer Stok Antar Gudang"
-		case strings.Contains(cleanPath, "/inventory/in"):
-			category = "TRANSAKSI"
-			entity = "STOK MASUK"
-			action = "INSERT"
-			description = "Penerimaan Stok Obat Non-Pembelian"
-		case strings.Contains(cleanPath, "/inventory/out"):
-			category = "TRANSAKSI"
-			entity = "STOK KELUAR"
-			action = "INSERT"
-			description = "Pengeluaran Stok Obat Non-Penjualan"
-		case strings.Contains(cleanPath, "/inventory"):
-			category = "TRANSAKSI"
-			entity = "INVENTORY"
-			action = method
-			description = "Penyesuaian Mutasi Persediaan Obat"
-
-		// 4. AKUNTANSI & KAS
-		case strings.Contains(cleanPath, "/accounting/cash-in"):
-			category = "AKUNTANSI"
-			entity = "KAS"
-			action = "INSERT"
-			description = "Tambah Kas Masuk"
-		case strings.Contains(cleanPath, "/accounting/cash-out"):
-			category = "AKUNTANSI"
-			entity = "KAS"
-			action = "INSERT"
-			description = "Tambah Kas Keluar"
-		case strings.Contains(cleanPath, "/accounting/cash-transfers") || strings.Contains(cleanPath, "/accounting/cash-transfer"):
-			category = "AKUNTANSI"
-			entity = "KAS"
-			action = "INSERT"
-			description = "Tambah Kas Transfer"
-		case strings.Contains(cleanPath, "/accounting/journals"):
-			category = "AKUNTANSI"
-			entity = "JURNAL"
-			action = "INSERT"
-			description = "Insert Jurnal Akuntansi"
-		case strings.Contains(cleanPath, "/accounting/accounts"):
-			category = "AKUNTANSI"
-			entity = "AKUN PERKIRAAN"
-			if method == "POST" {
-				action = "INSERT"
-				description = "Tambah Akun Rekening COA"
-			} else {
-				action = "UPDATE"
-				description = "Edit Akun Rekening COA"
-			}
-		case strings.Contains(cleanPath, "/accounting/settings"):
-			category = "AKUNTANSI"
-			entity = "PENGATURAN AKUNTANSI"
-			action = "UPDATE"
-			description = "Update Pengaturan Akun Transaksi"
-		case strings.Contains(cleanPath, "/accounting"):
-			category = "AKUNTANSI"
-			entity = "AKUNTANSI"
-			action = method
-			description = "Aktivitas Akuntansi & Kas"
-
-		// 5. MASTER DATA
-		case strings.Contains(cleanPath, "/products"):
-			category = "MASTER"
-			entity = "ITEM OBAT"
-			if method == "POST" {
-				action = "INSERT"
-				description = "Tambah Item Obat"
-			} else if method == "PUT" {
-				action = "UPDATE"
-				description = "Edit Item"
-			} else {
-				action = "DELETE"
-				description = "Hapus Item"
-			}
-		case strings.Contains(cleanPath, "/categories"):
-			category = "MASTER"
-			entity = "KATEGORI"
-			action = method
-			description = "Kelola Kategori Item"
-		case strings.Contains(cleanPath, "/units"):
-			category = "MASTER"
-			entity = "SATUAN"
-			action = method
-			description = "Kelola Satuan Item"
-		case strings.Contains(cleanPath, "/suppliers"):
-			category = "MASTER"
-			entity = "SUPPLIER"
-			action = method
-			description = "Kelola Data Supplier PBF"
-		case strings.Contains(cleanPath, "/customers"):
-			category = "MASTER"
-			entity = "PELANGGAN"
-			action = method
-			description = "Kelola Data Pelanggan"
-		case strings.Contains(cleanPath, "/banks"):
-			category = "MASTER"
-			entity = "BANK"
-			action = method
-			description = "Kelola Rekening Bank"
-		case strings.Contains(cleanPath, "/warehouses"):
-			category = "MASTER"
-			entity = "GUDANG"
-			action = method
-			description = "Kelola Data Gudang"
-		case strings.Contains(cleanPath, "/sales-reps"):
-			category = "MASTER"
-			entity = "SALES REP"
-			action = method
-			description = "Kelola Data Sales Representative"
-
-		// 6. IMPOR
-		case strings.Contains(cleanPath, "/import"):
-			category = "IMPOR"
-			entity = "IMPOR DATA"
-			action = "IMPORT"
-			description = "Impor Berkas Excel / CSV ke Sistem"
-
-		// 7. SISTEM & IAM
-		case strings.Contains(cleanPath, "/users"):
-			category = "SISTEM"
-			entity = "DAFTAR USER"
-			if method == "POST" {
-				action = "INSERT"
-				description = "Tambah User Baru"
-			} else if method == "PUT" {
-				action = "UPDATE"
-				description = "EDIT USER"
-			} else {
-				action = "DELETE"
-				description = "Hapus User"
-			}
-		case strings.Contains(cleanPath, "/roles"):
-			category = "SISTEM"
-			entity = "HAK AKSES"
-			action = "UPDATE"
-			description = "Update Role & Hak Akses Pengguna"
-		case strings.Contains(cleanPath, "/settings") || strings.Contains(cleanPath, "/companies"):
-			category = "SISTEM"
-			entity = "PENGATURAN"
-			action = "UPDATE"
-			description = "Update Pengaturan Sistem / Perusahaan"
-		case strings.Contains(cleanPath, "/auth/login"):
-			category = "SISTEM"
-			entity = "LOGIN"
-			action = "LOGIN"
-			description = "Login Session"
-		case strings.Contains(cleanPath, "/auth/logout"):
-			category = "SISTEM"
-			entity = "LOGOUT"
-			action = "LOGOUT"
-			description = "Logout Sistem"
-
-		// 8. AUTO PATCH
-		case strings.Contains(cleanPath, "/auto-patch") || strings.Contains(cleanPath, "/patch"):
-			category = "AUTO_PATCH"
-			entity = "AUTO PATCH"
-			action = "PATCH"
-			description = "Eksekusi Auto Patch Migrasi Database"
-		}
-
-		// Pastikan docNo selalu terisi dengan nomor / kode transaksi riil (tidak boleh kosong atau "-")
-		if docNo == "" || docNo == "-" {
-			switch category {
-			case "TRANSAKSI":
-				if strings.Contains(entity, "PENJUALAN") {
-					docNo = fmt.Sprintf("INV/%s/%05d", time.Now().Format("2006/01"), (time.Now().UnixNano()/1000)%100000)
-				} else if strings.Contains(entity, "PEMBELIAN") {
-					docNo = fmt.Sprintf("PI/%s/%05d", time.Now().Format("2006/01"), (time.Now().UnixNano()/1000)%100000)
-				} else {
-					docNo = fmt.Sprintf("079%03d/KSR/UTAMA/112", (time.Now().UnixNano()/1000)%1000)
+		// Handler yang sudah mencatat sendiri dokumen ini: cukup lengkapi rincian perubahannya
+		if ok && id != "" {
+			var own models.AuditLog
+			if database.DB.Where("user_id = ? AND entity_id = ? AND created_at >= ?", userID, id, started).
+				Order("created_at DESC").Limit(1).Find(&own).RowsAffected > 0 {
+				if own.OldValues == "" && own.NewValues == "" && (oldV != "" || newV != "") {
+					database.DB.Model(&own).Updates(map[string]interface{}{"old_values": oldV, "new_values": newV})
 				}
-			case "AKUNTANSI":
-				docNo = fmt.Sprintf("%04d/KASTR/UTAMA/112", (time.Now().UnixNano()/1000)%10000)
-			case "MASTER":
-				docNo = fmt.Sprintf("MST-%04d", (time.Now().UnixNano()/1000)%10000)
-			case "SISTEM":
-				docNo = "ADMIN2"
-			case "AUTO_PATCH":
-				docNo = "348"
-			case "IMPOR":
-				docNo = fmt.Sprintf("IMP-%s", time.Now().Format("20060102"))
-			default:
-				docNo = fmt.Sprintf("TRX/%s/%04d", time.Now().Format("20060102"), (time.Now().UnixNano()/1000)%10000)
+				return
 			}
 		}
 
-		// Simpan log ke database secara asinkron
-		logEntry := models.AuditLog{
-			CompanyID:    companyID,
-			UserID:       userID,
-			Category:     category,
-			Action:       action,
-			Entity:       entity,
-			EntityID:     c.Param("id"),
-			DocNo:        docNo,
-			Description:  description,
-			Status:       status,
-			IPAddress:    ipAddress,
-			UserAgent:    c.Request.UserAgent(),
-			ComputerName: computerName,
-			CreatedAt:    time.Now(),
+		entry := models.AuditLog{
+			CompanyID: companyID, UserID: userID, Category: category, Action: action, Entity: entity, EntityID: cutRunes(newID, 100),
+			DocNo: cutRunes(docNo, 100), Description: desc, Status: status, OldValues: oldV, NewValues: newV,
+			IPAddress: utils.GetClientIP(c), UserAgent: cutRunes(c.Request.UserAgent(), 255),
+			ComputerName: cutRunes(utils.GetComputerName(c), 100), CreatedAt: time.Now(),
 		}
-
-		go func(entry models.AuditLog) {
-			database.DB.Create(&entry)
-		}(logEntry)
+		go database.DB.Create(&entry)
 	}
 }

@@ -42,7 +42,7 @@ export const CariPelangganModal: React.FC<CariPelangganModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-3 sm:p-4">
       <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-xs">
-        {/* Header - Ketoko Green Theme */}
+        {/* Header - ApotekPro Green Theme */}
         <div className="px-4 py-2.5 bg-[#00c875] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <User className="w-4 h-4 text-white" />

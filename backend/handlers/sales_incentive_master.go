@@ -174,6 +174,8 @@ func (h *MasterHandler) UpdateSalesRep(c *gin.Context) {
 		return
 	}
 	in := salesRepInput{SalesRepresentative: old}
+	// JSON menimpa isi pointer yang sama dengan `old`; salin dulu agar atasan lama tetap bisa dibandingkan
+	in.ParentID, in.TerritoryID, in.UserID = copyUUID(old.ParentID), copyUUID(old.TerritoryID), copyUUID(old.UserID)
 	if err := c.ShouldBindJSON(&in); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data sales tidak valid", err.Error())
 		return
@@ -208,6 +210,14 @@ func (h *MasterHandler) UpdateSalesRep(c *gin.Context) {
 	utils.SendSuccess(c, "Sales berhasil diperbarui", rep)
 }
 
+func copyUUID(id *uuid.UUID) *uuid.UUID {
+	if id == nil {
+		return nil
+	}
+	v := *id
+	return &v
+}
+
 func sameUUID(a, b *uuid.UUID) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -217,40 +227,97 @@ func sameUUID(a, b *uuid.UUID) bool {
 
 // ---------- Skema insentif ----------
 
-var defaultIncentiveTiers = []models.IncentiveTier{{MinPct: 0, Rate: 1}, {MinPct: 80, Rate: 2}, {MinPct: 100, Rate: 2.5}, {MinPct: 120, Rate: 3}}
+// Tingkat awal sesuai aturan komisi; semua angkanya bisa diubah di Aturan Insentif.
+var (
+	defaultIncentiveTiers = []models.IncentiveTier{{MinPct: 0}, {MinPct: 60, Rate: 1}, {MinPct: 80, Rate: 2, Bonus: 0.1}, {MinPct: 85, Rate: 2, Bonus: 0.2}, {MinPct: 100, Rate: 2.5, Bonus: 0.35}, {MinPct: 120, Rate: 3, Bonus: 0.35}}
+	defaultOutletBonus    = []models.IncentiveOutletBonus{{Count: 3, Amount: 300000}, {Count: 4, Amount: 500000}, {Count: 5, Amount: 750000}}
+	bonusSales            = [3]float64{0.1, 0.2, 0.35} // lebih dari 80%, 85%, 100%
+	bonusSpv              = [3]float64{0.05, 0.1, 0.15}
+	bonusManager          = [3]float64{0.03, 0.05, 0.08}
+)
+
+func teamTiers(rate float64, bonus [3]float64) []models.IncentiveTier {
+	return []models.IncentiveTier{{MinPct: 0}, {MinPct: 60, Rate: rate}, {MinPct: 80, Rate: rate, Bonus: bonus[0]}, {MinPct: 85, Rate: rate, Bonus: bonus[1]}, {MinPct: 100, Rate: rate, Bonus: bonus[2]}}
+}
+
+// upgradeSalesTiers: tingkat lama (satu tarif) → insentif sistem + bonus omzet. Tarif lama tetap dipakai sebagai insentif sistem.
+func upgradeSalesTiers(old []models.IncentiveTier) []models.IncentiveTier {
+	if len(old) == 0 {
+		return defaultIncentiveTiers
+	}
+	points := []float64{60, 80, 85, 100}
+	for _, t := range old {
+		if t.MinPct > 60 && t.MinPct != 80 && t.MinPct != 85 && t.MinPct != 100 {
+			points = append(points, t.MinPct)
+		}
+	}
+	sort.Float64s(points)
+	out := []models.IncentiveTier{{MinPct: 0}}
+	for _, m := range points {
+		n := models.IncentiveTier{MinPct: m}
+		for _, t := range old {
+			if m >= t.MinPct {
+				n.Rate = t.Rate
+			}
+		}
+		for i, min := range []float64{80, 85, 100} {
+			if m >= min {
+				n.Bonus = bonusSales[i]
+			}
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func tiersJSON(v interface{}) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func parseTiers(raw string) []models.IncentiveTier {
+	out := []models.IncentiveTier{}
+	_ = json.Unmarshal([]byte(raw), &out)
+	sort.Slice(out, func(i, j int) bool { return out[i].MinPct < out[j].MinPct })
+	return out
+}
 
 // loadIncentiveScheme: skema unit usaha; dibuat dengan nilai awal bila belum ada.
 func loadIncentiveScheme(db *gorm.DB, companyID uuid.UUID) models.IncentiveScheme {
 	var s models.IncentiveScheme
 	if err := db.Where("company_id = ?", companyID).First(&s).Error; err != nil {
-		tiers, _ := json.Marshal(defaultIncentiveTiers)
-		s = models.IncentiveScheme{CompanyID: companyID, SalesRate: 2, SpvRate: 1, ManagerRate: 0.5, TiersJSON: string(tiers), OverdueEnabled: true, OverdueMonths: 6}
+		s = models.IncentiveScheme{CompanyID: companyID, SalesRate: 2, SpvRate: 1, ManagerRate: 0.5, TiersJSON: tiersJSON(defaultIncentiveTiers),
+			SpvTiersJSON: tiersJSON(teamTiers(1, bonusSpv)), ManagerTiersJSON: tiersJSON(teamTiers(0.5, bonusManager)), OutletBonusJSON: tiersJSON(defaultOutletBonus),
+			OutletTarget: 3, OutletSpvRate: 50000, OutletManagerRate: 25000, LockMonths: 3, ReleaseDays: 30, OverdueEnabled: true, OverdueMonths: 6}
 		db.Create(&s)
+	} else if s.SpvTiersJSON == "" { // aturan sebelum ada tingkat per jabatan: sesuaikan sekali
+		s.TiersJSON = tiersJSON(upgradeSalesTiers(parseTiers(s.TiersJSON)))
+		s.SpvTiersJSON, s.ManagerTiersJSON, s.OutletBonusJSON = tiersJSON(teamTiers(s.SpvRate, bonusSpv)), tiersJSON(teamTiers(s.ManagerRate, bonusManager)), tiersJSON(defaultOutletBonus)
+		db.Model(&models.IncentiveScheme{}).Where("id = ?", s.ID).Updates(map[string]interface{}{"tiers_json": s.TiersJSON, "spv_tiers_json": s.SpvTiersJSON,
+			"manager_tiers_json": s.ManagerTiersJSON, "outlet_bonus_json": s.OutletBonusJSON})
 	}
-	_ = json.Unmarshal([]byte(s.TiersJSON), &s.Tiers)
-	if s.Tiers == nil {
-		s.Tiers = []models.IncentiveTier{}
-	}
-	sort.Slice(s.Tiers, func(i, j int) bool { return s.Tiers[i].MinPct < s.Tiers[j].MinPct })
+	s.Tiers, s.SpvTiers, s.ManagerTiers = parseTiers(s.TiersJSON), parseTiers(s.SpvTiersJSON), parseTiers(s.ManagerTiersJSON)
+	s.OutletBonus = []models.IncentiveOutletBonus{}
+	_ = json.Unmarshal([]byte(s.OutletBonusJSON), &s.OutletBonus)
+	sort.Slice(s.OutletBonus, func(i, j int) bool { return s.OutletBonus[i].Count < s.OutletBonus[j].Count })
 	if s.OverdueMonths <= 0 {
 		s.OverdueMonths = 6
 	}
 	return s
 }
 
-// tierRate: tarif sales menurut % pencapaian; tanpa target atau tanpa tingkat → tarif dasar sales.
-func tierRate(s models.IncentiveScheme, target, achieved float64) (rate, pct float64) {
-	if target <= 0 || len(s.Tiers) == 0 {
-		return s.SalesRate, 0
+// tierRate: tingkat tertinggi yang syaratnya sudah DILEWATI (lebih dari, bukan sama dengan).
+// Dibandingkan dalam rupiah agar pembulatan persen tidak menggeser tingkat.
+func tierRate(tiers []models.IncentiveTier, target, achieved float64) (rate, bonus float64) {
+	if target <= 0 {
+		return 0, 0
 	}
-	pct = achieved / target * 100
-	rate = 0
-	for _, t := range s.Tiers {
-		if pct >= t.MinPct {
-			rate = t.Rate
+	for _, t := range tiers {
+		if achieved > target*t.MinPct/100+0.005 {
+			rate, bonus = t.Rate, t.Bonus
 		}
 	}
-	return rate, pct
+	return
 }
 
 // GET /sales-incentive/scheme
@@ -268,54 +335,68 @@ func (h *SalesHandler) UpdateIncentiveScheme(c *gin.Context) {
 	if denyIncentiveAdmin(c) {
 		return
 	}
-	var req struct {
-		SalesRate      float64                `json:"sales_rate"`
-		SpvRate        float64                `json:"spv_rate"`
-		ManagerRate    float64                `json:"manager_rate"`
-		Tiers          []models.IncentiveTier `json:"tiers"`
-		OverdueEnabled bool                   `json:"overdue_enabled"`
-		OverdueMonths  int                    `json:"overdue_months"`
-	}
+	s := loadIncentiveScheme(database.DB, companyID)
+	req := s // yang tidak dikirim tetap memakai nilai lama
+	req.Tiers, req.SpvTiers, req.ManagerTiers, req.OutletBonus = nil, nil, nil, nil
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data skema tidak valid", err.Error())
 		return
 	}
-	for _, r := range []float64{req.SalesRate, req.SpvRate, req.ManagerRate} {
-		if r < 0 || r > 100 {
-			utils.SendError(c, http.StatusBadRequest, "Tarif harus 0 - 100%", nil)
-			return
-		}
-	}
-	seen := map[float64]bool{}
-	for _, t := range req.Tiers {
-		if t.MinPct < 0 || t.Rate < 0 || t.Rate > 100 {
-			utils.SendError(c, http.StatusBadRequest, "Tingkat target: % pencapaian dan tarif tidak boleh negatif (tarif maks 100%)", nil)
-			return
-		}
-		if seen[t.MinPct] {
-			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Tingkat pencapaian %.0f%% ditulis dua kali", t.MinPct), nil)
-			return
-		}
-		seen[t.MinPct] = true
-	}
-	if req.OverdueMonths < 1 || req.OverdueMonths > 60 {
-		utils.SendError(c, http.StatusBadRequest, "Batas tagihan macet harus 1 - 60 bulan", nil)
+	fail := func(msg string) { utils.SendError(c, http.StatusBadRequest, msg, nil) }
+	if req.SalesRate < 0 || req.SalesRate > 100 {
+		fail("Tarif harus 0 - 100%")
 		return
 	}
-	s := loadIncentiveScheme(database.DB, companyID)
-	sort.Slice(req.Tiers, func(i, j int) bool { return req.Tiers[i].MinPct < req.Tiers[j].MinPct })
-	tiers, _ := json.Marshal(req.Tiers)
-	s.SalesRate, s.SpvRate, s.ManagerRate = req.SalesRate, req.SpvRate, req.ManagerRate
-	s.TiersJSON, s.Tiers = string(tiers), req.Tiers
-	s.OverdueEnabled, s.OverdueMonths, s.UpdatedBy = req.OverdueEnabled, req.OverdueMonths, &userID
+	for name, list := range map[string][]models.IncentiveTier{"Sales": req.Tiers, "SPV": req.SpvTiers, "Manager": req.ManagerTiers} {
+		if len(list) == 0 {
+			fail("Tingkat pencapaian " + name + " belum diisi")
+			return
+		}
+		seen := map[float64]bool{}
+		for _, t := range list {
+			if t.MinPct < 0 || t.Rate < 0 || t.Bonus < 0 || t.Rate+t.Bonus > 100 {
+				fail("Tingkat " + name + ": % pencapaian, insentif, dan bonus tidak boleh negatif (jumlah tarif maksimal 100%)")
+				return
+			}
+			if seen[t.MinPct] {
+				fail(fmt.Sprintf("Tingkat %s: pencapaian %v%% ditulis dua kali", name, t.MinPct))
+				return
+			}
+			seen[t.MinPct] = true
+		}
+	}
+	seenCount := map[int]bool{}
+	for _, b := range req.OutletBonus {
+		if b.Count < 1 || b.Amount < 0 || seenCount[b.Count] {
+			fail("Bonus outlet baru: jumlah outlet minimal 1 dan tidak boleh ditulis dua kali")
+			return
+		}
+		seenCount[b.Count] = true
+	}
+	if req.OutletTarget < 0 || req.OutletWindow < 0 || req.OutletWindow > 12 || req.OutletSpvRate < 0 || req.OutletManagerRate < 0 {
+		fail("Aturan outlet baru tidak valid")
+		return
+	}
+	if req.LockMonths < 0 || req.LockMonths > 60 || req.ReleaseDays < 0 || req.ReleaseDays > 365 {
+		fail("Kunci pelanggan 0 - 60 bulan, lepas otomatis 0 - 365 hari")
+		return
+	}
+	if req.OverdueMonths < 1 || req.OverdueMonths > 60 {
+		fail("Batas faktur belum lunas harus 1 - 60 bulan")
+		return
+	}
+	if req.OutletBonus == nil {
+		req.OutletBonus = []models.IncentiveOutletBonus{}
+	}
+	s.SalesRate, s.OverdueEnabled, s.OverdueMonths, s.UpdatedBy = req.SalesRate, req.OverdueEnabled, req.OverdueMonths, &userID
+	s.OutletTarget, s.OutletWindow, s.OutletSpvRate, s.OutletManagerRate = req.OutletTarget, req.OutletWindow, req.OutletSpvRate, req.OutletManagerRate
+	s.LockMonths, s.ReleaseDays = req.LockMonths, req.ReleaseDays
+	s.TiersJSON, s.SpvTiersJSON, s.ManagerTiersJSON, s.OutletBonusJSON = tiersJSON(req.Tiers), tiersJSON(req.SpvTiers), tiersJSON(req.ManagerTiers), tiersJSON(req.OutletBonus)
 	if err := database.DB.Save(&s).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan skema", err.Error())
 		return
 	}
-	if s.Tiers == nil {
-		s.Tiers = []models.IncentiveTier{}
-	}
-	utils.SendSuccess(c, "Skema insentif disimpan. Berlaku untuk perhitungan berikutnya (periode yang sudah disetujui tidak berubah).", s)
+	utils.SendSuccess(c, "Aturan insentif disimpan. Berlaku untuk perhitungan berikutnya (periode yang sudah dikunci tidak berubah).", loadIncentiveScheme(database.DB, companyID))
 }
 
 // ---------- Pelanggan per sales ----------
@@ -349,10 +430,11 @@ func (h *SalesHandler) IncentiveCustomers(c *gin.Context) {
 		SalesRepID    *uuid.UUID `json:"sales_rep_id"`
 		SalesRepName  string     `json:"sales_rep_name"`
 		Outstanding   float64    `json:"outstanding"`
+		CustomerCare
 	}
 	q := `SELECT c.id, c.code, c.name, COALESCE(c.city, '') AS city, c.territory_id, COALESCE(t.name, '') AS territory_name,
 			c.sales_rep_id, COALESCE(r.name, '') AS sales_rep_name,
-			COALESCE((SELECT SUM(s.remaining_amount) FROM sales s WHERE s.customer_id = c.id AND s.deleted_at IS NULL AND s.status <> 'CANCELLED'), 0) AS outstanding
+			COALESCE((SELECT SUM(s.remaining_amount) FROM sales s WHERE s.customer_id = c.id AND s.deleted_at IS NULL AND s.status <> 'CANCELLED'), 0) AS outstanding, ` + customerCareCols + `
 		FROM customers c
 		LEFT JOIN territories t ON t.id = c.territory_id
 		LEFT JOIN sales_representatives r ON r.id = c.sales_rep_id
@@ -383,6 +465,10 @@ func (h *SalesHandler) IncentiveCustomers(c *gin.Context) {
 	if rows == nil {
 		rows = []row{}
 	}
+	scheme := loadIncentiveScheme(database.DB, companyID)
+	for i := range rows {
+		rows[i].fill(scheme, rows[i].SalesRepID != nil)
+	}
 	utils.SendSuccess(c, "Pelanggan per sales", rows)
 }
 
@@ -401,24 +487,57 @@ func (h *SalesHandler) AssignIncentiveCustomers(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Pilih pelanggan terlebih dulu", nil)
 		return
 	}
-	upd := map[string]interface{}{"sales_rep_id": nil}
+	var rep *models.SalesRepresentative
 	if req.SalesRepID != nil && *req.SalesRepID != uuid.Nil {
-		var rep models.SalesRepresentative
-		if err := database.DB.Where("id = ? AND company_id = ?", *req.SalesRepID, companyID).First(&rep).Error; err != nil {
+		rep = &models.SalesRepresentative{}
+		if err := database.DB.Where("id = ? AND company_id = ?", *req.SalesRepID, companyID).First(rep).Error; err != nil {
 			utils.SendError(c, http.StatusBadRequest, "Sales tidak ditemukan", nil)
 			return
 		}
-		upd["sales_rep_id"] = rep.ID
-		if req.SetTerritory && rep.TerritoryID != nil {
-			upd["territory_id"] = *rep.TerritoryID
-		}
 	}
-	res := database.DB.Model(&models.Customer{}).Where("company_id = ? AND id IN ?", companyID, req.CustomerIDs).Updates(upd)
-	if res.Error != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan", res.Error.Error())
+	userID := c.MustGet("user_id").(uuid.UUID)
+	scheme := loadIncentiveScheme(database.DB, companyID)
+	var custs []models.Customer
+	database.DB.Where("company_id = ? AND id IN ?", companyID, req.CustomerIDs).Find(&custs)
+	changed, locked := 0, []string{}
+	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		for i := range custs {
+			cu := &custs[i]
+			var to *uuid.UUID
+			if rep != nil {
+				to = &rep.ID
+			}
+			if msg := customerLocked(tx, scheme, cu, to); msg != "" {
+				locked = append(locked, msg)
+				continue
+			}
+			if err := moveCustomerSales(tx, cu, to, &userID, ""); err != nil {
+				return err
+			}
+			upd := map[string]interface{}{"sales_rep_id": cu.SalesRepID, "sales_assigned_at": cu.SalesAssignedAt, "sales_released_at": cu.SalesReleasedAt}
+			if rep != nil && req.SetTerritory && rep.TerritoryID != nil {
+				upd["territory_id"] = *rep.TerritoryID
+			}
+			if err := tx.Model(&models.Customer{}).Where("id = ?", cu.ID).Updates(upd).Error; err != nil {
+				return err
+			}
+			changed++
+		}
+		return nil
+	})
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan", err.Error())
 		return
 	}
-	utils.SendSuccess(c, fmt.Sprintf("%d pelanggan diperbarui", res.RowsAffected), nil)
+	if changed == 0 && len(locked) > 0 {
+		utils.SendError(c, http.StatusConflict, strings.Join(locked, "\n"), nil)
+		return
+	}
+	msg := fmt.Sprintf("%d pelanggan diperbarui", changed)
+	if len(locked) > 0 {
+		msg += fmt.Sprintf(". %d tidak dipindahkan:\n%s", len(locked), strings.Join(locked, "\n"))
+	}
+	utils.SendSuccess(c, msg, nil)
 }
 
 func cleanUUIDPtr(id *uuid.UUID) *uuid.UUID {

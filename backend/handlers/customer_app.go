@@ -75,7 +75,7 @@ func ownsCustomer(c *gin.Context, customerID uuid.UUID) bool {
 // ownsDocument: akun pelanggan hanya boleh mengakses dokumen sarananya sendiri.
 func ownsDocument(c *gin.Context, entityType string, entityID uuid.UUID) bool {
 	if !isUserPelanggan(c) {
-		return true
+		return salesOwnsDocument(c, entityType, entityID)
 	}
 	if entityType != "customer" { // SP pesanan dibaca lewat /customer-app/orders/:id
 		utils.SendError(c, http.StatusForbidden, "Akun pelanggan tidak memiliki akses ke dokumen ini", nil)

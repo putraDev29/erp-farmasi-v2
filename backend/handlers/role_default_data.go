@@ -279,6 +279,7 @@ func EnsureDefaultRolePermissions(roleID uuid.UUID, roleName string) []models.Ro
 					}
 				}
 			}
+			applyPreset(&p, roleName)
 			missing = append(missing, p)
 		}
 	}

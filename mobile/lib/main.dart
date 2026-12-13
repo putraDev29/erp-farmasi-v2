@@ -7,10 +7,12 @@ import 'providers/catalog_provider.dart';
 import 'providers/warehouse_provider.dart';
 import 'screens/splash_screen.dart';
 import 'screens/fulfillment/cancel_alert_screen.dart';
+import 'services/busy.dart';
 import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  WidgetsBinding.instance.addObserver(BusyBackGuard());
   await NotificationService.init();
   runApp(const ErpFarmasiApp());
 }
@@ -32,6 +34,7 @@ class ErpFarmasiApp extends StatelessWidget {
         navigatorKey: CancelAlert.navigatorKey,
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
+        builder: (_, child) => BusyOverlay(child: child!),
         home: const SplashScreen(),
       ),
     );

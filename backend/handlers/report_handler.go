@@ -27,8 +27,11 @@ func (h *ReportHandler) ExportSalesReportExcel(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
 	var sales []models.Sale
-	database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
-		Preload("Customer").Preload("User").
+	q := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
+	if sc := salesScopeOf(c); sc != nil {
+		q = q.Where(sc.sale("sales"))
+	}
+	q.Preload("Customer").Preload("User").
 		Order("date DESC").Find(&sales)
 
 	f := excelize.NewFile()

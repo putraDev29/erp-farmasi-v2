@@ -7,7 +7,7 @@ export function printElement(el: HTMLElement | null, title: string) {
     .map((n) => n.outerHTML)
     .join("\n");
   w.document.write(
-    `<!DOCTYPE html><html><head><title>${title}</title>${styles}</head><body style="background:#fff;padding:16px">${el.outerHTML}</body></html>`
+    `<!DOCTYPE html><html><head><title>${String(title).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as Record<string, string>)[ch])}</title>${styles}</head><body style="background:#fff;padding:16px">${el.outerHTML}</body></html>`
   );
   w.document.close();
   const go = () => {

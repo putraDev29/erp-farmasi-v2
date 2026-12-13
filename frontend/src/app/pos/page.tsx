@@ -363,7 +363,7 @@ export default function PosPage() {
               />
             </div>
 
-            {/* Modal Cari Item Button (Matching Ketoko Spec) */}
+            {/* Modal Cari Item Button (Matching ApotekPro Spec) */}
             <button
               type="button"
               onClick={() => setIsCariModalOpen(true)}

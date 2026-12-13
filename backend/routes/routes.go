@@ -5,6 +5,7 @@ import (
 	"farmasi/backend/database"
 	"farmasi/backend/handlers"
 	"farmasi/backend/middleware"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -15,6 +16,8 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	}
 
 	r := gin.New()
+	// Hanya proxy di server yang sama yang boleh menentukan IP asli client
+	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	r.Use(gin.Recovery())
 	r.Use(middleware.StructuredLogger())
 	r.Use(middleware.CORSMiddleware())
@@ -31,8 +34,9 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	})
 
 	// Serve static uploaded files (both root and api prefix for maximum client compatibility)
-	r.Static("/uploads", "./uploads")
-	r.Static("/api/v1/uploads", "./uploads")
+	// Berkas unggahan: header pengaman supaya isi berkas tidak dijalankan browser sebagai halaman/skrip
+	r.Group("/uploads", middleware.UploadHeaders()).Static("/", "./uploads")
+	r.Group("/api/v1/uploads", middleware.UploadHeaders()).Static("/", "./uploads")
 
 	authHandler := handlers.NewAuthHandler(cfg)
 	companyHandler := handlers.NewCompanyHandler()
@@ -54,10 +58,14 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	api := r.Group("/api/v1")
 	{
 		// Public Auth routes
-		auth := api.Group("/auth")
+		auth := api.Group("/auth", middleware.IPRateLimit(30, 5*time.Minute))
 		{
 			auth.POST("/login", authHandler.Login)
 			auth.POST("/register-customer", authHandler.RegisterCustomer)
+			// Langkah kedua login: aplikasi authenticator (token verifikasi dari /auth/login)
+			auth.POST("/2fa/setup", authHandler.TOTPSetup)
+			auth.POST("/2fa/enable", authHandler.TOTPEnable)
+			auth.POST("/2fa/verify", authHandler.TOTPVerify)
 		}
 
 		// Protected routes
@@ -70,12 +78,34 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 		protected.Use(middleware.CompanyGuard(database.DB))
 		// Akun pelanggan hanya boleh memakai endpoint aplikasi pelanggan
 		protected.Use(handlers.CustomerOnlyRoutes())
+		// Hak per modul (Pengaturan > Kelompok Akses User) juga dicek di server, bukan hanya di menu web
+		protected.Use(handlers.ModuleAccess())
+		// Sales / SPV / Manager hanya melihat pelanggan & penjualan sendiri dan bawahannya
+		protected.Use(handlers.SalesDataGuard())
 		{
 			// Auth Profile
 			protected.GET("/auth/me", authHandler.Me)
 			protected.POST("/auth/change-password", authHandler.ChangePassword)
 			protected.GET("/auth/units", authHandler.GetUnits)
 			protected.POST("/auth/switch", authHandler.SwitchUnit)
+			protected.POST("/auth/logout", authHandler.Logout)
+			protected.GET("/auth/2fa/status", authHandler.TOTPStatus)
+			protected.POST("/auth/2fa/backup-codes", authHandler.RegenerateBackupCodes)
+
+			// Pantau Aktivitas Login (khusus Superadmin)
+			securityHandler := handlers.NewSecurityHandler()
+			sec := protected.Group("/security")
+			sec.Use(middleware.RequireRole("SuperAdmin"))
+			{
+				sec.GET("/login-activity", securityHandler.LoginActivity)
+				sec.GET("/sessions", securityHandler.ActiveSessions)
+				sec.POST("/sessions/:id/revoke", securityHandler.RevokeSession)
+				sec.GET("/users", securityHandler.UsersTwoFA)
+				sec.POST("/users/:id/reset-2fa", securityHandler.ResetUserTOTP)
+				sec.POST("/users/:id/revoke-sessions", securityHandler.RevokeUserSessions)
+				sec.GET("/settings", securityHandler.GetSettings)
+				sec.PUT("/settings", securityHandler.UpdateSettings)
+			}
 
 			// Dashboard
 			protected.GET("/dashboard/summary", dashboardHandler.GetSummary)
@@ -83,15 +113,15 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			// Company, Branch, Warehouse
 			protected.GET("/companies", companyHandler.GetCompanies)
 			protected.GET("/companies/all", companyHandler.GetAllCompanies)
-			protected.POST("/companies", companyHandler.CreateCompany)
-			protected.DELETE("/companies/:id", companyHandler.DeleteCompany)
-			protected.POST("/companies/:id/seed-drugs", companyHandler.SeedDrugMaster)
-			protected.DELETE("/branches/:id", companyHandler.DeleteBranch)
-			protected.PUT("/companies/:id", companyHandler.UpdateCompany)
-			protected.POST("/companies/upload", companyHandler.UploadAsset)
+			protected.POST("/companies", handlers.RequireSystemAdmin(), companyHandler.CreateCompany)
+			protected.DELETE("/companies/:id", handlers.RequireSystemAdmin(), companyHandler.DeleteCompany)
+			protected.POST("/companies/:id/seed-drugs", handlers.RequireSystemAdmin(), companyHandler.SeedDrugMaster)
+			protected.DELETE("/branches/:id", handlers.RequireSystemAdmin(), companyHandler.DeleteBranch)
+			protected.PUT("/companies/:id", handlers.RequireSystemAdmin(), companyHandler.UpdateCompany)
+			protected.POST("/companies/upload", handlers.RequireSystemAdmin(), companyHandler.UploadAsset)
 			protected.GET("/branches", companyHandler.GetBranches)
-			protected.POST("/branches", companyHandler.CreateBranch)
-			protected.PUT("/branches/:id", companyHandler.UpdateBranch)
+			protected.POST("/branches", handlers.RequireSystemAdmin(), companyHandler.CreateBranch)
+			protected.PUT("/branches/:id", handlers.RequireSystemAdmin(), companyHandler.UpdateBranch)
 			protected.GET("/warehouses", companyHandler.GetWarehouses)
 			protected.POST("/warehouses", companyHandler.CreateWarehouse)
 			protected.PUT("/warehouses/:id", companyHandler.UpdateWarehouse)
@@ -99,15 +129,16 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Users & IAM
 			protected.GET("/users", userHandler.GetUsers)
-			protected.POST("/users", userHandler.CreateUser)
-			protected.PUT("/users/:id", userHandler.UpdateUser)
-			protected.DELETE("/users/:id", userHandler.DeleteUser)
+			protected.POST("/users", handlers.RequireSystemAdmin(), userHandler.CreateUser)
+			protected.PUT("/users/:id", handlers.RequireSystemAdmin(), userHandler.UpdateUser)
+			protected.PUT("/users/:id/active", middleware.RequireRole("SuperAdmin"), userHandler.SetUserActive)
+			protected.DELETE("/users/:id", handlers.RequireSystemAdmin(), userHandler.DeleteUser)
 			protected.GET("/roles", userHandler.GetRoles)
-			protected.POST("/roles", userHandler.CreateRole)
-			protected.PUT("/roles/:id", userHandler.UpdateRole)
-			protected.DELETE("/roles/:id", userHandler.DeleteRole)
+			protected.POST("/roles", handlers.RequireSystemAdmin(), userHandler.CreateRole)
+			protected.PUT("/roles/:id", handlers.RequireSystemAdmin(), userHandler.UpdateRole)
+			protected.DELETE("/roles/:id", handlers.RequireSystemAdmin(), userHandler.DeleteRole)
 			protected.GET("/roles/:id/permissions", userHandler.GetRolePermissions)
-			protected.PUT("/roles/:id/permissions", userHandler.UpdateRolePermissions)
+			protected.PUT("/roles/:id/permissions", handlers.RequireSystemAdmin(), userHandler.UpdateRolePermissions)
 			protected.GET("/permissions", userHandler.GetPermissions)
 
 			// Master Data
@@ -291,6 +322,15 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			protected.GET("/purchases", purchaseHandler.GetPurchases)
 			protected.GET("/purchases/check-tax-invoice", purchaseHandler.CheckPurchaseTaxInvoice)
+			// Cocokkan Pajak Masukan dengan data Coretax
+			protected.GET("/purchases/coretax", purchaseHandler.GetCoretaxCompare)
+			protected.DELETE("/purchases/coretax", purchaseHandler.DeleteCoretaxPeriod)
+			protected.GET("/purchases/coretax/status", purchaseHandler.GetCoretaxStatus)
+			protected.GET("/purchases/coretax/items", purchaseHandler.GetCoretaxItems)
+			protected.POST("/purchases/coretax/import", purchaseHandler.ImportCoretaxInput)
+			protected.POST("/purchases/coretax/:id/link", purchaseHandler.LinkCoretaxInput)
+			protected.POST("/purchases/coretax/:id/apply-tax-no", purchaseHandler.ApplyCoretaxTaxNo)
+			protected.POST("/purchases/coretax/:id/review", purchaseHandler.ReviewCoretaxInput)
 			protected.GET("/purchases/:id", purchaseHandler.GetPurchase)
 			protected.GET("/purchases/:id/payment-history", purchaseHandler.GetPurchasePaymentHistory)
 			protected.POST("/purchases", purchaseHandler.CreatePurchase)
@@ -461,16 +501,22 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/sales-incentive/periods/:id", salesHandler.IncentivePeriodDetail)
 			protected.GET("/sales-incentive/periods/:id/slip/:rep_id", salesHandler.IncentiveSlip)
 			protected.POST("/sales-incentive/periods/:id/approve", salesHandler.ApproveIncentivePeriod)
-			protected.POST("/sales-incentive/periods/:id/reopen", salesHandler.ReopenIncentivePeriod)
+			protected.GET("/sales-incentive/periods/:id/export", salesHandler.ExportIncentivePeriod)
+			protected.GET("/sales-incentive/targets", salesHandler.IncentiveTargets)
+			protected.PUT("/sales-incentive/targets", salesHandler.SaveIncentiveTargets)
+			protected.GET("/sales-incentive/deductions", salesHandler.IncentiveDeductions)
+			protected.POST("/sales-incentive/deductions", salesHandler.CreateIncentiveDeduction)
+			protected.POST("/sales-incentive/deductions/:id/cancel", salesHandler.CancelIncentiveDeduction)
 			protected.POST("/sales-incentive/periods/:id/pay", salesHandler.PayIncentivePeriod)
 			protected.GET("/sales-incentive/me", salesHandler.MyIncentive)
 			protected.GET("/sales-incentive/me/customers", salesHandler.MyIncentiveCustomers)
 			protected.GET("/sales-incentive/me/receivables", salesHandler.MyIncentiveReceivables)
+			protected.GET("/sales-incentive/me/visits", salesHandler.CustomerVisits)
+			protected.POST("/sales-incentive/me/visits", salesHandler.CheckInCustomer)
 			protected.GET("/sales-incentive/me/slips", salesHandler.MyIncentiveSlips)
 			protected.GET("/sales-incentive/me/slips/:id", salesHandler.MyIncentiveSlip)
 
 			protected.GET("/sales/commissions", salesHandler.GetSalesCommissions)
-			protected.POST("/sales/commissions", salesHandler.CreateSalesCommission)
 			protected.DELETE("/sales/commissions/:id", salesHandler.DeleteSalesCommission)
 			protected.GET("/sales/commissions/bg-checks", salesHandler.GetSalesCommissionBGChecks)
 			protected.PUT("/sales/commissions/bg-checks/:id", salesHandler.UpdateSalesCommissionBGCheckStatus)
@@ -598,16 +644,17 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Settings, Numbering, Audit Logs, Integrations & System
 			protected.GET("/settings/numbering", settingHandler.GetNumberingFormats)
-			protected.PUT("/settings/numbering/:id", settingHandler.UpdateNumberingFormat)
+			protected.PUT("/settings/numbering/:id", handlers.RequireSystemAdmin(), settingHandler.UpdateNumberingFormat)
 			protected.GET("/settings/audit-logs", settingHandler.GetAuditLogs)
+			protected.GET("/settings/audit-logs/users", settingHandler.GetAuditLogUsers)
 			protected.GET("/settings/groups/:group", settingHandler.GetGroupSettings)
-			protected.PUT("/settings/groups/:group", settingHandler.UpdateGroupSettings)
-			protected.POST("/settings/apply-margin-profit", settingHandler.ApplyMarginProfitToAllProducts)
+			protected.PUT("/settings/groups/:group", handlers.RequireSystemAdmin(), settingHandler.UpdateGroupSettings)
+			protected.POST("/settings/apply-margin-profit", handlers.RequireSystemAdmin(), settingHandler.ApplyMarginProfitToAllProducts)
 			protected.POST("/products/apply-margin-profit", settingHandler.ApplyMarginProfitToAllProducts)
 			protected.GET("/settings/open-modules", settingHandler.GetOpenModules)
-			protected.DELETE("/settings/open-modules/:id", settingHandler.CloseOpenModule)
+			protected.DELETE("/settings/open-modules/:id", handlers.RequireSystemAdmin(), settingHandler.CloseOpenModule)
 			protected.GET("/settings/database/stats", settingHandler.GetDatabaseStats)
-			protected.POST("/settings/database/vacuum", settingHandler.VacuumDatabase)
+			protected.POST("/settings/database/vacuum", handlers.RequireSystemAdmin(), settingHandler.VacuumDatabase)
 			protected.GET("/settings/system-info", settingHandler.GetSystemInfo)
 
 			// Document & PBF Compliance Attachments (Dual Mode Upload, Approval Workflow & Edit)

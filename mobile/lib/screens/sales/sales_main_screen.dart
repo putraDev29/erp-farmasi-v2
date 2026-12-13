@@ -17,7 +17,8 @@ final _rp = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits:
 String _q(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 String _err(Object e) => e.toString().replaceAll('Exception: ', '');
 
-/// Aplikasi Sales lapangan: Buat Pesanan (SO) → Admin memproses → pantau status sampai diterima pelanggan.
+/// Aplikasi Sales / SPV / Manager: Dashboard, Pesanan, Pelanggan, Akun. Fiturnya sama dengan web;
+/// server membatasi data ke milik sendiri dan bawahannya.
 class SalesMainScreen extends StatefulWidget {
   const SalesMainScreen({super.key});
 
@@ -28,38 +29,69 @@ class SalesMainScreen extends StatefulWidget {
 class _SalesMainScreenState extends State<SalesMainScreen> {
   int _tab = 0;
   final _ordersKey = GlobalKey<_MyOrdersTabState>();
+  String _level = '';
+  bool _hasTeam = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final p = await SalesAppService.profile();
+      if (mounted) {
+        setState(() {
+          _level = p.level;
+          _hasTeam = p.hasTeam;
+        });
+      }
+    } catch (_) {} // dicoba lagi saat pindah menu
+  }
+
+  Future<void> _newOrder() async {
+    final ok = await openOrderForm(context);
+    if (ok) _ordersKey.currentState?.load();
+  }
 
   @override
   Widget build(BuildContext context) {
     final name = Provider.of<AuthProvider>(context).user?.fullName ?? 'Sales';
     NotificationService.start(); // idempoten: kabar antaran "Dibawa Sales"
-    final selectedBg = WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? AppTheme.primary : Colors.white);
-    final selectedFg = WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : AppTheme.textSecondary);
-    // Warna sama dengan marketplace pelanggan: header, tombol & pilihan aktif hijau utama
-    return Theme(
-      data: Theme.of(context).copyWith(
-        segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(backgroundColor: selectedBg, foregroundColor: selectedFg)),
-      ),
-      child: Scaffold(
+    return _salesTheme(
+      context,
+      Scaffold(
         backgroundColor: AppTheme.background,
         appBar: AppBar(
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white)),
-            const Text('Aplikasi Sales PBF', style: TextStyle(fontSize: 10, color: Colors.white70)),
+            Text('${_levelName(_level)} PBF', style: TextStyle(fontSize: 10, color: Colors.white70)),
           ]),
         ),
         body: SafeArea(
           child: IndexedStack(index: _tab, children: [
-            NewOrderTab(
-                active: _tab == 0,
-                onSubmitted: () {
-                  setState(() => _tab = 1);
-                  _ordersKey.currentState?.load();
-                }),
-            _MyOrdersTab(key: _ordersKey),
-            const DeliveryTabs(),
-            IncentiveTab(active: _tab == 3),
-            const _AccountTab(),
+            SalesDashboardTab(active: _tab == 0, hasTeam: _hasTeam),
+            _Tabs(
+              key: ValueKey('pesanan$_hasTeam'),
+              titles: const ['Pesanan', 'Penjualan', 'Antar', 'Retur'],
+              children: [
+                _MyOrdersTab(key: _ordersKey, hasTeam: _hasTeam, onNew: _newOrder),
+                SalesInvoicesList(hasTeam: _hasTeam),
+                const DeliveryTabs(),
+                SalesReturnsList(hasTeam: _hasTeam),
+              ],
+            ),
+            _Tabs(
+              key: ValueKey('pelanggan$_hasTeam'),
+              titles: const ['Pelanggan', 'Tagihan', 'Pembayaran'],
+              children: [
+                SalesCustomersList(hasTeam: _hasTeam),
+                SalesReceivablesList(hasTeam: _hasTeam),
+                SalesPaymentsList(hasTeam: _hasTeam),
+              ],
+            ),
+            _AccountTab(level: _level, hasTeam: _hasTeam),
           ]),
         ),
         bottomNavigationBar: NavigationBar(
@@ -68,16 +100,14 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
           onDestinationSelected: (i) {
             setState(() => _tab = i);
             if (i == 1) _ordersKey.currentState?.load();
+            if (_level.isEmpty) _loadProfile();
           },
           destinations: const [
             NavigationDestination(
-                icon: Icon(Icons.add_shopping_cart_outlined), selectedIcon: Icon(Icons.add_shopping_cart, color: AppTheme.primaryDark), label: 'Buat Pesanan'),
+                icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard, color: AppTheme.primaryDark), label: 'Dashboard'),
             NavigationDestination(
-                icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long, color: AppTheme.primaryDark), label: 'Pesanan Saya'),
-            NavigationDestination(
-                icon: Icon(Icons.local_shipping_outlined), selectedIcon: Icon(Icons.local_shipping, color: AppTheme.primaryDark), label: 'Antar Barang'),
-            NavigationDestination(
-                icon: Icon(Icons.emoji_events_outlined), selectedIcon: Icon(Icons.emoji_events, color: AppTheme.primaryDark), label: 'Insentif'),
+                icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long, color: AppTheme.primaryDark), label: 'Pesanan'),
+            NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront, color: AppTheme.primaryDark), label: 'Pelanggan'),
             NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person, color: AppTheme.primaryDark), label: 'Akun'),
           ],
         ),
@@ -86,7 +116,61 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
   }
 }
 
-// ═════════════════════════ PESANAN SAYA ═════════════════════════
+String _levelName(String level) => switch (level) { 'MANAGER' => 'Manager Sales', 'SPV' => 'SPV Sales', _ => 'Sales' };
+
+/// Warna sama dengan marketplace pelanggan: tombol & pilihan aktif hijau utama.
+Widget _salesTheme(BuildContext context, Widget child) {
+  final selectedBg = WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? AppTheme.primary : Colors.white);
+  final selectedFg = WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : AppTheme.textSecondary);
+  return Theme(
+    data: Theme.of(context).copyWith(
+      segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(backgroundColor: selectedBg, foregroundColor: selectedFg)),
+    ),
+    child: child,
+  );
+}
+
+/// Buka form pesanan baru / ubah pesanan. true = tersimpan.
+Future<bool> openOrderForm(BuildContext context, {SalesOrderDetail? edit}) async =>
+    await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (ctx) => _salesTheme(
+        ctx,
+        Scaffold(
+          backgroundColor: AppTheme.background,
+          appBar: AppBar(title: Text(edit == null ? 'Buat Pesanan' : 'Ubah ${edit.progress.orderNo}')),
+          body: SafeArea(child: NewOrderTab(edit: edit, onSubmitted: () => Navigator.of(ctx).pop(true))),
+        ),
+      ),
+    )) ??
+    false;
+
+/// Beberapa layar dalam satu menu, dipilih lewat tab di atas.
+class _Tabs extends StatelessWidget {
+  final List<String> titles;
+  final List<Widget> children;
+  const _Tabs({super.key, required this.titles, required this.children});
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+        length: titles.length,
+        child: Column(children: [
+          Material(
+            color: Colors.white,
+            child: TabBar(
+              labelColor: AppTheme.primaryDark,
+              unselectedLabelColor: AppTheme.textSecondary,
+              indicatorColor: AppTheme.primary,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+              labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+              tabs: [for (final t in titles) Tab(text: t)],
+            ),
+          ),
+          Expanded(child: TabBarView(children: children)),
+        ]),
+      );
+}
+
+// ═════════════════════════ PESANAN ═════════════════════════
 const _stages = ['SO_MASUK', 'DIPROSES', 'PICKING', 'PENGECEKAN', 'SIAP_KIRIM', 'DIKIRIM', 'SELESAI'];
 const _stageShort = ['SO masuk', 'Diproses', 'Diambil', 'Dicek', 'Siap kirim', 'Dikirim', 'Diterima'];
 
@@ -99,13 +183,29 @@ Color _stageColor(String s) => switch (s) {
     };
 
 class _MyOrdersTab extends StatefulWidget {
-  const _MyOrdersTab({super.key});
+  final bool hasTeam;
+  final VoidCallback onNew;
+  const _MyOrdersTab({super.key, required this.hasTeam, required this.onNew});
 
   @override
   State<_MyOrdersTab> createState() => _MyOrdersTabState();
 }
 
-class _MyOrdersTabState extends State<_MyOrdersTab> {
+class _MyOrdersTabState extends State<_MyOrdersTab> with AutomaticKeepAliveClientMixin {
+  late bool _team = widget.hasTeam;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void didUpdateWidget(covariant _MyOrdersTab old) {
+    super.didUpdateWidget(old);
+    if (old.hasTeam != widget.hasTeam) {
+      _team = widget.hasTeam;
+      load();
+    }
+  }
+
   List<SalesOrderRow> _list = [];
   bool _loading = true;
   String? _error;
@@ -128,8 +228,9 @@ class _MyOrdersTabState extends State<_MyOrdersTab> {
   Future<void> load({bool silent = false}) async {
     if (!silent && mounted) setState(() => _loading = true);
     try {
-      final l = await SalesAppService.myOrders();
-      if (mounted)
+      final team = _team;
+      final l = await SalesAppService.myOrders(team: team);
+      if (mounted && team == _team)
         setState(() {
           _list = l;
           _error = null;
@@ -146,6 +247,7 @@ class _MyOrdersTabState extends State<_MyOrdersTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final shown = _list.where((o) {
       if (_filter == 'AKTIF') return o.stage != 'SELESAI' && o.stage != 'BATAL';
       if (_filter == 'SELESAI') return o.stage == 'SELESAI' || o.stage == 'BATAL';
@@ -155,9 +257,23 @@ class _MyOrdersTabState extends State<_MyOrdersTab> {
       Container(
         color: Colors.white,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Pesanan Saya', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+            if (widget.hasTeam)
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: const [ButtonSegment(value: false, label: Text('Saya')), ButtonSegment(value: true, label: Text('Tim'))],
+                selected: {_team},
+                onSelectionChanged: (s) {
+                  _team = s.first;
+                  load();
+                },
+              )
+            else
+              const Text('Pesanan Saya', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            FilledButton.icon(onPressed: widget.onNew, icon: const Icon(Icons.add, size: 18), label: const Text('Buat Pesanan')),
+          ]),
+          const SizedBox(height: 10),
           SegmentedButton<String>(
             showSelectedIcon: false,
             segments: [
@@ -205,7 +321,10 @@ class _MyOrdersTabState extends State<_MyOrdersTab> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppTheme.borderLight)),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _OrderDetailScreen(id: o.id, title: o.orderNo))),
+        onTap: () async {
+          final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => _OrderDetailScreen(id: o.id, title: o.orderNo)));
+          if (changed == true) load();
+        },
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -276,6 +395,34 @@ class _OrderDetailScreenState extends State<_OrderDetailScreen> {
     _load();
   }
 
+  Future<void> _edit() async {
+    final nav = Navigator.of(context);
+    if (await openOrderForm(context, edit: _d)) nav.pop(true);
+  }
+
+  Future<void> _delete() async {
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Hapus ${widget.title}?'),
+        content: const Text('Pesanan ini belum diproses Admin. Setelah dihapus tidak bisa dikembalikan.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: AppTheme.error), onPressed: () => Navigator.pop(ctx, true), child: const Text('Hapus')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    try {
+      await SalesAppService.deleteOrder(widget.id);
+      nav.pop(true);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(backgroundColor: AppTheme.error, content: Text(_err(e))));
+    }
+  }
+
   Future<void> _load() async {
     try {
       final d = await SalesAppService.orderDetail(widget.id);
@@ -290,7 +437,12 @@ class _OrderDetailScreenState extends State<_OrderDetailScreen> {
     final d = _d;
     return Scaffold(
       backgroundColor: AppTheme.background,
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(title: Text(widget.title), actions: [
+        if (d != null && d.progress.canEdit) ...[
+          IconButton(tooltip: 'Ubah pesanan', onPressed: _edit, icon: const Icon(Icons.edit)),
+          if (d.progress.stage != 'BATAL') IconButton(tooltip: 'Hapus pesanan', onPressed: _delete, icon: const Icon(Icons.delete_outline)),
+        ],
+      ]),
       body: d == null
           ? Center(child: _error != null ? Text(_error!) : const CircularProgressIndicator())
           : RefreshIndicator(
@@ -383,7 +535,13 @@ class _OrderDetailScreenState extends State<_OrderDetailScreen> {
 
 // ═════════════════════════ AKUN ═════════════════════════
 class _AccountTab extends StatelessWidget {
-  const _AccountTab();
+  final String level;
+  final bool hasTeam;
+  const _AccountTab({required this.level, required this.hasTeam});
+
+  void _open(BuildContext context, String title, Widget list) => Navigator.of(context).push(MaterialPageRoute(
+        builder: (ctx) => _salesTheme(ctx, Scaffold(backgroundColor: AppTheme.background, appBar: AppBar(title: Text(title)), body: SafeArea(child: list))),
+      ));
 
   @override
   Widget build(BuildContext context) {
@@ -399,8 +557,26 @@ class _AccountTab extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       Text(name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-      Text('SALES • ${u?.username ?? ''}', textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textSecondary)),
-      const SizedBox(height: 28),
+      Text('${_levelName(level)} • ${u?.username ?? ''}', textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textSecondary)),
+      const SizedBox(height: 24),
+      Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppTheme.borderLight)),
+        child: Column(children: [
+          ListTile(
+              leading: const Icon(Icons.medication_outlined, color: AppTheme.primaryDark),
+              title: const Text('Daftar obat, harga & stok'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(context, 'Daftar obat', const SalesProductsList())),
+          const Divider(height: 1),
+          ListTile(
+              leading: const Icon(Icons.history, color: AppTheme.primaryDark),
+              title: const Text('History harga jual'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(context, 'History harga jual', SalesPriceHistoryList(hasTeam: hasTeam))),
+        ]),
+      ),
+      const SizedBox(height: 8),
       Card(
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppTheme.borderLight)),
@@ -408,7 +584,7 @@ class _AccountTab extends StatelessWidget {
           padding: EdgeInsets.all(14),
           child: Text(
             'Alur: Anda kirim SO → Admin memproses & membuat invoice → Gudang mengambil barang → Checker memeriksa → dikirim ke pelanggan. '
-            'Status setiap pesanan bisa dipantau di Pesanan Saya.',
+            'Status setiap pesanan bisa dipantau di menu Pesanan.',
             style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary, height: 1.4),
           ),
         ),

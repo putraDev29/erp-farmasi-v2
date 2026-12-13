@@ -21,7 +21,7 @@ export default function SalesDeliveriesPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  // Filters matching Ketoko Spec (Image 12)
+  // Filters matching ApotekPro Spec (Image 12)
   const [keyword, setKeyword] = useState("");
   const [trackingNo, setTrackingNo] = useState("");
   const [courier, setCourier] = useState("");

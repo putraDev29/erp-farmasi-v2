@@ -150,7 +150,7 @@ class _DriverHomeState extends State<_DriverHome> with WidgetsBindingObserver {
 
   Future<bool> _post(String code) async {
     try {
-      final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/pickup', body: {'barcode': code}).timeout(const Duration(seconds: 15));
+      final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/pickup', body: {'barcode': code}, timeout: const Duration(seconds: 15));
       ScanFeedback.ok();
       if (mounted) _snack('${res['message'] ?? 'Diambil'}', ok: true);
       _load();
@@ -182,7 +182,7 @@ class _DriverHomeState extends State<_DriverHome> with WidgetsBindingObserver {
                 }
                 busy = true;
                 try {
-                  final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/pickup', body: {'barcode': code}).timeout(const Duration(seconds: 15));
+                  final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/pickup', body: {'barcode': code}, timeout: const Duration(seconds: 15), silent: true);
                   ScanFeedback.ok();
                   _view.value = ScanView(ok: true, complete: true, count: '✓', title: '${res['message'] ?? 'Diambil'}');
                   await Future.delayed(const Duration(milliseconds: 900));
@@ -262,8 +262,7 @@ class _DriverHomeState extends State<_DriverHome> with WidgetsBindingObserver {
     final reason = await showDialog<String>(context: context, builder: (_) => _FailDialog(customer: s.customer));
     if (reason == null || !mounted) return;
     try {
-      final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/cancel', body: {'delivery_no': s.deliveryNo, 'reason': reason})
-          .timeout(const Duration(seconds: 20));
+      final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/cancel', body: {'delivery_no': s.deliveryNo, 'reason': reason}, timeout: const Duration(seconds: 20));
       if (mounted) _snack('${res['message'] ?? 'Tersimpan'}', ok: true);
     } catch (e) {
       if (mounted) _snack(_err(e));
@@ -513,8 +512,7 @@ class _DeliveryListViewState extends State<DeliveryListView> with WidgetsBinding
     final reason = await showDialog<String>(context: context, builder: (_) => _FailDialog(customer: s.customer));
     if (reason == null || !mounted) return;
     try {
-      final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/cancel', body: {'delivery_no': s.deliveryNo, 'reason': reason})
-          .timeout(const Duration(seconds: 20));
+      final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/cancel', body: {'delivery_no': s.deliveryNo, 'reason': reason}, timeout: const Duration(seconds: 20));
       if (mounted) _snack('${res['message'] ?? 'Tersimpan'}', ok: true);
     } catch (e) {
       if (mounted) _snack(_err(e));
@@ -662,7 +660,7 @@ class _FailDialogState extends State<_FailDialog> {
 
 Future<String?> takeDeliveryPhoto(BuildContext context) async {
   try {
-    final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 75, maxWidth: 2000);
+    final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600, maxHeight: 1600);
     return x?.path;
   } catch (_) {
     if (context.mounted) {
@@ -726,8 +724,8 @@ class _DeliveryConfirmScreenState extends State<DeliveryConfirmScreen> {
       final url = '${ApiConfig.fulfillment}/ship/proof';
       final data = {'delivery_no': widget.stop.deliveryNo, 'received_by': name};
       final res = _photos.isEmpty
-          ? await ApiClient.post(url, body: data).timeout(const Duration(seconds: 20))
-          : await ApiClient.postFiles(url, fields: {'data': jsonEncode(data)}, filePaths: _photos).timeout(const Duration(seconds: 90));
+          ? await ApiClient.post(url, body: data, timeout: const Duration(seconds: 20))
+          : await ApiClient.postFiles(url, fields: {'data': jsonEncode(data)}, filePaths: _photos, timeout: const Duration(seconds: 90));
       if (mounted) Navigator.of(context).pop('${res['message'] ?? 'Antaran selesai'}');
     } catch (e) {
       if (mounted) {

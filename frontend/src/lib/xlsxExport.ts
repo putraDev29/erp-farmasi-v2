@@ -1,3 +1,5 @@
+import { beginBusy } from "./busy";
+
 /**
  * Pembuat file .xlsx (Office Open XML) tanpa library eksternal.
  * Membangun paket ZIP (metode "stored", tanpa kompresi) berisi workbook satu sheet.
@@ -178,6 +180,7 @@ export function buildXlsx(sheetName: string, columns: XlsxColumn[], rows: XlsxCe
 }
 
 export function downloadBlob(blob: Blob, filename: string) {
+  beginBusy("Menyiapkan file ekspor...")(); // klik kedua saat file dibuat tidak menghasilkan file ganda
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

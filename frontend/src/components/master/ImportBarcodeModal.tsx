@@ -3,6 +3,7 @@
 import React, { useRef, useState } from "react";
 import { X, Download, Upload } from "lucide-react";
 import { api } from "@/lib/api";
+import { withBusy } from "@/lib/busy";
 import { buildXlsx, downloadBlob } from "@/lib/xlsxExport";
 
 interface Row {
@@ -30,7 +31,7 @@ export default function ImportBarcodeModal({ onClose, onDone }: { onClose: () =>
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const downloadTemplate = async () => {
+  const downloadTemplate = async () => withBusy("Menyiapkan file...", async () => {
     setBusy(true);
     try {
       const res = await api.get("/products/barcode-sheet");
@@ -54,7 +55,7 @@ export default function ImportBarcodeModal({ onClose, onDone }: { onClose: () =>
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   const send = async (f: File, apply: boolean) => {
     setBusy(true);

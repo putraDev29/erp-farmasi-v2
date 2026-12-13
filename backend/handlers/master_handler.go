@@ -54,6 +54,8 @@ func (h *MasterHandler) UploadProductImage(c *gin.Context) {
 		return
 	}
 
+	utils.CompressImageFile(destPath) // kecilkan foto agar hemat ruang & cepat dimuat
+
 	webPath := fmt.Sprintf("/uploads/products/%s", storedFileName)
 	utils.SendSuccess(c, "Gambar produk berhasil diunggah", gin.H{
 		"url": webPath,
@@ -72,7 +74,7 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	stockOption := c.Query("stock_option")
 	discontinued := c.Query("discontinued")
 	sortBy := c.DefaultQuery("sort_by", "code")
-	sortDir := c.DefaultQuery("sort_dir", "asc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "asc"))
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "25"))
 	if page < 1 {
@@ -605,7 +607,7 @@ func (h *MasterHandler) GetSuppliers(c *gin.Context) {
 		search = c.Query("q")
 	}
 	sortBy := c.DefaultQuery("sort_by", "name")
-	sortDir := c.DefaultQuery("sort_dir", "asc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "asc"))
 
 	query := database.DB.Where("company_id = ?", companyID)
 	if search != "" {
@@ -702,11 +704,14 @@ func (h *MasterHandler) GetCustomers(c *gin.Context) {
 		search = c.Query("q")
 	}
 	sortBy := c.DefaultQuery("sort_by", "name")
-	sortDir := c.DefaultQuery("sort_dir", "asc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "asc"))
 
 	query := database.DB.Where("company_id = ?", companyID).Preload("CustomerGroup").Preload("Territory").Preload("SalesRep", func(db *gorm.DB) *gorm.DB { return db.Select("id, code, name") })
 	if isUserPelanggan(c) {
 		query = query.Where("user_id = ?", c.MustGet("user_id").(uuid.UUID))
+	}
+	if s := queryScope(c); s != nil {
+		query = query.Where(s.customer("customers"))
 	}
 	if search != "" {
 		searchPattern := "%" + strings.ToLower(search) + "%"
@@ -829,8 +834,21 @@ func (h *MasterHandler) CreateCustomer(c *gin.Context) {
 	cust.CustomerGroupID = req.CustomerGroupID
 	cust.TerritoryID = req.TerritoryID
 	cust.SalesRepID = cleanUUIDPtr(req.SalesRepID)
+	if s := salesScopeOf(c); s != nil { // pelanggan baru dari sales: miliknya sendiri, atau bawahannya bila dipilih
+		if cust.SalesRepID == nil || !s.hasRep(*cust.SalesRepID) {
+			if s.rep == nil {
+				utils.SendError(c, http.StatusBadRequest, "Akun ini belum dihubungkan ke Master Sales. Minta Admin menghubungkannya.", nil)
+				return
+			}
+			cust.SalesRepID = &s.rep.ID
+		}
+	}
 	if cust.SalesRepID == nil {
 		cust.SalesRepID = defaultSalesForTerritory(database.DB, companyID, cust.TerritoryID)
+	}
+	if cust.SalesRepID != nil {
+		now := time.Now()
+		cust.SalesAssignedAt = &now
 	}
 	cust.Phone = req.Phone
 	cust.Email = req.Email
@@ -938,8 +956,19 @@ func (h *MasterHandler) UpdateCustomer(c *gin.Context) {
 		cust.Name = strings.TrimSpace(req.Name)
 	}
 	cust.CustomerGroupID = req.CustomerGroupID
-	cust.TerritoryID = req.TerritoryID
-	cust.SalesRepID = cleanUUIDPtr(req.SalesRepID)
+	if salesScopeOf(c) == nil { // penanggung jawab & wilayah menentukan insentif: hanya Admin yang memindahkan
+		cust.TerritoryID = req.TerritoryID
+		to := cleanUUIDPtr(req.SalesRepID)
+		if msg := customerLocked(database.DB, loadIncentiveScheme(database.DB, companyID), &cust, to); msg != "" {
+			utils.SendError(c, http.StatusConflict, msg, nil)
+			return
+		}
+		uid := c.MustGet("user_id").(uuid.UUID)
+		if err := moveCustomerSales(database.DB, &cust, to, &uid, ""); err != nil {
+			utils.SendError(c, http.StatusInternalServerError, "Gagal memindahkan pelanggan", err.Error())
+			return
+		}
+	}
 	cust.Phone = req.Phone
 	cust.Email = req.Email
 	cust.Address = req.Address
@@ -1075,7 +1104,7 @@ func (h *MasterHandler) GetSalesReps(c *gin.Context) {
 		search = c.Query("q")
 	}
 	sortBy := c.DefaultQuery("sort_by", "created_at")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 
 	query := database.DB.Where("company_id = ?", companyID)
 	if search != "" {
@@ -1099,8 +1128,20 @@ func (h *MasterHandler) GetSalesReps(c *gin.Context) {
 	if c.Query("active") == "1" {
 		query = query.Where("is_active = true")
 	}
+	if s := salesScopeOf(c); s != nil {
+		query = query.Where("id IN ?", s.reps)
+	}
 	var reps []models.SalesRepresentative
 	query.Preload("Territory").Order(orderClause).Find(&reps)
+	var off []uuid.UUID
+	database.DB.Model(&models.User{}).Where("company_id = ? AND is_active = false", companyID).Pluck("id", &off)
+	inactive := map[uuid.UUID]bool{}
+	for _, id := range off {
+		inactive[id] = true
+	}
+	for i := range reps {
+		reps[i].UserInactive = reps[i].UserID != nil && inactive[*reps[i].UserID]
+	}
 	utils.SendSuccess(c, "Daftar sales", reps)
 }
 
@@ -1570,7 +1611,7 @@ func (h *MasterHandler) GetShippingFees(c *gin.Context) {
 	fromCity := c.Query("from_city")
 	toCity := c.Query("to_city")
 	sortBy := c.DefaultQuery("sort_by", "expedition")
-	sortDir := c.DefaultQuery("sort_dir", "asc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "asc"))
 
 	query := database.DB.Where("company_id = ?", companyID)
 	if expedition != "" {

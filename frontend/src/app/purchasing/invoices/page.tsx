@@ -419,7 +419,7 @@ export default function PurchaseInvoicesPage() {
       {/* 3. TOP TOOLBAR */}
       <div className="shrink-0">{renderToolbar()}</div>
 
-      {/* 4. MAIN DATA TABLE (Matching Ketoko Screenshot 1) */}
+      {/* 4. MAIN DATA TABLE (Matching ApotekPro Screenshot 1) */}
       <div className="flex-1 min-h-0 bg-white border border-slate-300 rounded overflow-auto shadow-2xs">
         <table className="w-full text-left text-[11px] border-collapse whitespace-nowrap">
           <thead className="bg-slate-50 border-b border-slate-300 text-slate-700 font-semibold sticky top-0 z-10 shadow-2xs">

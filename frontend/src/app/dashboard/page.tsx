@@ -33,6 +33,7 @@ import {
   Legend,
 } from "recharts";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
+import SalesDashboard from "@/components/sales/SalesDashboard";
 
 export default function DashboardPage() {
   const [showExpiryModal, setShowExpiryModal] = useState(false);
@@ -117,6 +118,9 @@ export default function DashboardPage() {
       </div>
     );
   }
+
+  // Akun Sales / SPV / Manager: dashboard penjualan sendiri & tim (bukan data perusahaan)
+  if (data?.mode === "SALES") return <SalesDashboard />;
 
   const fin = data?.financials || {};
   const chartData = data?.chart_data || [];

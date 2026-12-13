@@ -34,7 +34,7 @@ class FulfillmentService {
       'stage': stage,
       'expiry_barcode': label,
       if (saleItemId != null) 'sale_item_id': saleItemId,
-    }).timeout(const Duration(seconds: 10));
+    }, timeout: const Duration(seconds: 10), silent: true);
     final data = res['data'] as Map<String, dynamic>;
     return ScanResult(
       FulfillmentDetail.fromJson(data['detail']),

@@ -94,7 +94,7 @@ export default function PurchaseOrdersPage() {
 
   // Form state
   const [formSupplierId, setFormSupplierId] = useState("");
-  const [cheap, setCheap] = useState<{ idx: number; name: string; rows: CheapestRow[] } | null>(null);
+  const [cheap, setCheap] = useState<{ idx: number; productId: string; name: string; rows: CheapestRow[] } | null>(null);
   const [formWarehouseId, setFormWarehouseId] = useState("");
   const [formExpectedDate, setFormExpectedDate] = useState("");
   const [formNotes, setFormNotes] = useState("");
@@ -356,7 +356,7 @@ export default function PurchaseOrdersPage() {
         if (manual) alert("Barang ini belum pernah dibeli (belum ada faktur pembelian terverifikasi).");
         return;
       }
-      setCheap({ idx: index, name: prod ? `${prod.code} - ${prod.name}` : "", rows });
+      setCheap({ idx: index, productId, name: prod ? `${prod.code} - ${prod.name}` : "", rows });
     } catch {
       if (manual) alert("Gagal mengambil harga termurah");
     }
@@ -450,7 +450,7 @@ export default function PurchaseOrdersPage() {
         </div>
       </div>
 
-      {/* 2. FILTER SECTION (Ketoko Filter Spec - Compact Modern) */}
+      {/* 2. FILTER SECTION (ApotekPro Filter Spec - Compact Modern) */}
       <div className="shrink-0 bg-white p-2.5 rounded-lg shadow-2xs border border-slate-200 space-y-2">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 text-xs">
           {/* Kata Kunci */}
@@ -1487,6 +1487,8 @@ export default function PurchaseOrdersPage() {
       />
       {cheap && (
         <CheapestPricePopup
+          key={`${cheap.idx}-${cheap.productId}`}
+          productId={cheap.productId}
           productName={cheap.name}
           rows={cheap.rows}
           currentSupplierId={formSupplierId}

@@ -27,7 +27,7 @@ export default function CashierListPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  // Filters matching Ketoko Spec (Image 8)
+  // Filters matching ApotekPro Spec (Image 8)
   const [keyword, setKeyword] = usePersistedState("sales/cashier:keyword", "");
   const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("sales/cashier:selectedWarehouse", "all");
   const [startDate, setStartDate] = usePersistedState("sales/cashier:startDate", () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });

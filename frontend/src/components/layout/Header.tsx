@@ -21,6 +21,7 @@ import { UnitSwitcher } from "./UnitSwitcher";
 import { ChangePasswordForm } from "./ChangePassword";
 import AlertBell from "./AlertBell";
 import FulfillmentNotifier from "./FulfillmentNotifier";
+import { AccountSecurityModal, SecurityNotice } from "./AccountSecurity";
 
 export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSidebar }) => {
   const pathname = usePathname();
@@ -28,6 +29,7 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   const { user, logout } = useAuthStore();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const [secOpen, setSecOpen] = useState(false);
 
   // Determine current page title & category
   let pageTitle = "Dashboard";
@@ -236,6 +238,8 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
 
   return (
     <>
+      <AccountSecurityModal open={secOpen} onClose={() => setSecOpen(false)} />
+      <SecurityNotice />
       {pwOpen && (
         <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/50 p-4">
           <ChangePasswordForm onClose={() => setPwOpen(false)} />
@@ -354,6 +358,16 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
               >
                 <Shield className="w-3.5 h-3.5 text-slate-400" />
                 <span>Ganti Password</span>
+              </button>
+              <button
+                onClick={() => {
+                  setUserDropdownOpen(false);
+                  setSecOpen(true);
+                }}
+                className="w-full flex items-center gap-2 px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium transition"
+              >
+                <Shield className="w-3.5 h-3.5 text-slate-400" />
+                <span>Keamanan Akun</span>
               </button>
 
               <div className="border-t border-slate-100 my-1"></div>

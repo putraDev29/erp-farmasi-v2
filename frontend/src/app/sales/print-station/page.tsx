@@ -53,7 +53,7 @@ export default function PrintStationPage() {
     busy.current = true;
     (async () => {
       try {
-        await api.post(`/fulfillment/print-jobs/${next.id}/claim`, { station: name });
+        await api.post(`/fulfillment/print-jobs/${next.id}/claim`, { station: name }, { silent: true });
       } catch {
         busy.current = false;
         refetch();
@@ -65,11 +65,11 @@ export default function PrintStationPage() {
         // tunggu kertas ter-render, lalu cetak (Chrome --kiosk-printing = tanpa dialog)
         await new Promise((r) => setTimeout(r, 400));
         window.print();
-        await api.post(`/fulfillment/print-jobs/${next.id}/done`, { ok: true });
+        await api.post(`/fulfillment/print-jobs/${next.id}/done`, { ok: true }, { silent: true });
         setLog(`✓ ${next.invoice_no} dicetak ${fmtT(new Date().toISOString())} (diminta ${next.requested_by_name})`);
       } catch (e) {
         const msg = ffErrMsg(e);
-        await api.post(`/fulfillment/print-jobs/${next.id}/done`, { ok: false, error: msg }).catch(() => {});
+        await api.post(`/fulfillment/print-jobs/${next.id}/done`, { ok: false, error: msg }, { silent: true }).catch(() => {});
         setLog(`✗ ${next.invoice_no} gagal: ${msg}`);
       } finally {
         setCurrent(null);

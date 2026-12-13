@@ -196,14 +196,13 @@ func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 
 	for _, fileHeader := range filesToProcess {
 		origName := filepath.Base(fileHeader.Filename)
-		cleanExt := strings.ToLower(filepath.Ext(origName))
-		safeBase := strings.TrimSuffix(origName, cleanExt)
-		safeBase = strings.ReplaceAll(safeBase, " ", "_")
-		if len(safeBase) > 40 {
-			safeBase = safeBase[:40]
+		cleanExt, okExt := utils.UploadExt(origName, utils.DocumentExts)
+		if !okExt {
+			utils.SendError(c, http.StatusBadRequest, "Jenis berkas "+origName+" tidak diizinkan (gunakan "+utils.AllowedList(utils.DocumentExts)+")", nil)
+			return
 		}
-
-		storedFileName := fmt.Sprintf("%s_%d%s", safeBase, time.Now().UnixNano(), cleanExt)
+		// Nama acak: berkas di /uploads tidak bisa ditebak dari nama aslinya
+		storedFileName := uuid.NewString() + cleanExt
 		destPath := filepath.Join(uploadDir, storedFileName)
 
 		// Open source file
@@ -227,6 +226,8 @@ func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 			os.Remove(destPath)
 			continue
 		}
+		// Foto dikecilkan (PDF/dokumen lain tidak diubah)
+		storedSize := utils.CompressImageFile(destPath)
 
 		// Web accessible path
 		webPath := fmt.Sprintf("/uploads/documents/%s", storedFileName)
@@ -244,7 +245,7 @@ func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 			FileName:       storedFileName,
 			OriginalName:   origName,
 			FilePath:       webPath,
-			FileSize:       fileHeader.Size,
+			FileSize:       storedSize,
 			MimeType:       mimeType,
 			Notes:          notes,
 			ExpiryDate:     docExpiryDate,
@@ -456,14 +457,13 @@ func (h *DocumentHandler) UpdateDocument(c *gin.Context) {
 			uploadDir := filepath.Join(".", "uploads", "documents")
 			if err := os.MkdirAll(uploadDir, 0755); err == nil {
 				origName := filepath.Base(fileHeader.Filename)
-				cleanExt := strings.ToLower(filepath.Ext(origName))
-				safeBase := strings.TrimSuffix(origName, cleanExt)
-				safeBase = strings.ReplaceAll(safeBase, " ", "_")
-				if len(safeBase) > 40 {
-					safeBase = safeBase[:40]
+				cleanExt, okExt := utils.UploadExt(origName, utils.DocumentExts)
+				if !okExt {
+					utils.SendError(c, http.StatusBadRequest, "Jenis berkas "+origName+" tidak diizinkan (gunakan "+utils.AllowedList(utils.DocumentExts)+")", nil)
+					return
 				}
-
-				storedFileName := fmt.Sprintf("%s_%d%s", safeBase, time.Now().UnixNano(), cleanExt)
+				// Nama acak: berkas di /uploads tidak bisa ditebak dari nama aslinya
+				storedFileName := uuid.NewString() + cleanExt
 				destPath := filepath.Join(uploadDir, storedFileName)
 
 				src, err := fileHeader.Open()
@@ -471,6 +471,8 @@ func (h *DocumentHandler) UpdateDocument(c *gin.Context) {
 					dst, err := os.Create(destPath)
 					if err == nil {
 						if _, err := io.Copy(dst, src); err == nil {
+							dst.Close()
+							newSize := utils.CompressImageFile(destPath)
 							// Successfully written new file -> remove old file
 							oldPath := filepath.Join(".", filepath.Clean(doc.FilePath))
 							os.Remove(oldPath)
@@ -483,7 +485,7 @@ func (h *DocumentHandler) UpdateDocument(c *gin.Context) {
 							doc.FileName = storedFileName
 							doc.OriginalName = origName
 							doc.FilePath = fmt.Sprintf("/uploads/documents/%s", storedFileName)
-							doc.FileSize = fileHeader.Size
+							doc.FileSize = newSize
 							doc.MimeType = mimeType
 
 							// Hanya dokumen pelanggan yang perlu verifikasi ulang

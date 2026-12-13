@@ -15,7 +15,7 @@ export default function SalesCommissionBGCheckStatusPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  // Filters matching Ketoko Spec (Image 1)
+  // Filters matching ApotekPro Spec (Image 1)
   const [salesRepId, setSalesRepId] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [bgNumber, setBgNumber] = useState("");
@@ -53,7 +53,7 @@ export default function SalesCommissionBGCheckStatusPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["commissions-bg-checks"] });
-      alert("Status lunas BG/Cek komisi sales berhasil disimpan!");
+      alert("Status lunas BG/Cek insentif sales berhasil disimpan!");
     },
   });
 
@@ -111,7 +111,7 @@ export default function SalesCommissionBGCheckStatusPage() {
             <BackIcon className="w-4 h-4" />
           </button>
           <h1 className="text-sm font-bold text-slate-800">
-            Status Lunas Komisi Sales
+            Status Lunas Insentif Sales
           </h1>
         </div>
         <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
@@ -211,7 +211,7 @@ export default function SalesCommissionBGCheckStatusPage() {
             {isLoading ? (
               <tr>
                 <td colSpan={6} className="text-center py-12 text-slate-400">
-                  Memuat data status lunas komisi sales...
+                  Memuat data status lunas insentif sales...
                 </td>
               </tr>
             ) : bgChecks.length === 0 ? (

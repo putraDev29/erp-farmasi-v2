@@ -606,7 +606,7 @@ export default function SalesRepsPage() {
                       onChange={(e) => setFormData({ ...formData, effective_date: e.target.value })}
                       className="h-6 px-2 rounded border border-amber-300 bg-white"
                     />
-                    <span className="text-[10px] text-amber-700">Kosong = hari ini. Pembayaran sebelum tanggal ini tetap memakai struktur lama.</span>
+                    <span className="text-[10px] text-amber-700">Kosong = hari ini. Insentif bulan itu memakai struktur di akhir bulannya.</span>
                   </div>
                 )}
                 <div className="grid grid-cols-3 gap-3">
@@ -619,7 +619,7 @@ export default function SalesRepsPage() {
                       onChange={(e) => setFormData({ ...formData, monthly_target: Number(e.target.value) })}
                       className="w-full h-6 px-3 rounded border border-slate-300 text-right"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">{rupiah(formData.monthly_target)} • 0 = tanpa target (tarif dasar)</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">{rupiah(formData.monthly_target)}, dipakai bila target bulanan di menu Insentif Sales belum diisi</p>
                   </div>
                   <div className="col-span-2">
                     <label className="flex items-center gap-2 text-slate-700 font-semibold mb-1 cursor-pointer">
@@ -644,7 +644,7 @@ export default function SalesRepsPage() {
                         )}
                       </div>
                     ) : (
-                      <p className="text-[10px] text-slate-500">Tarif mengikuti <a href="/sales/incentive/scheme" className="text-sky-600 underline">Skema Insentif</a> (tingkat pencapaian target & tarif per level).</p>
+                      <p className="text-[10px] text-slate-500">Tarif mengikuti <a href="/sales/incentive/scheme" className="text-sky-600 underline">Aturan Insentif</a> (tingkat pencapaian target per level).</p>
                     )}
                   </div>
                 </div>

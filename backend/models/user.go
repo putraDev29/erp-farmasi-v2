@@ -51,6 +51,8 @@ type User struct {
 	FullName            string     `gorm:"size:150;not null" json:"full_name"`
 	Phone               string     `gorm:"size:30" json:"phone"`
 	IsActive            bool       `gorm:"default:true" json:"is_active"`
+	DeactivatedAt       *time.Time `json:"deactivated_at"` // resign / diberhentikan (IsActive = false)
+	DeactivatedReason   string     `gorm:"size:255" json:"deactivated_reason"`
 	// Owner: boleh membuka semua unit usaha (PBF & Apotek) dan semua cabang
 	IsOwner             bool       `gorm:"default:false" json:"is_owner"`
 	LastLoginAt         *time.Time `json:"last_login_at"`
@@ -63,6 +65,13 @@ type User struct {
 	FailedLogins        int        `gorm:"default:0" json:"failed_logins"`          // salah password berturut-turut
 	LockedUntil         *time.Time `json:"locked_until"`                             // terkunci sementara setelah 5x salah
 	MustChangePassword  bool       `gorm:"default:false" json:"must_change_password"` // wajib ganti password saat login berikutnya
+
+	// Authenticator (TOTP). Rahasia disimpan terenkripsi; kode cadangan disimpan sebagai hash (JSON array).
+	TOTPSecret      string     `gorm:"column:totp_secret;size:255" json:"-"`
+	TOTPEnabled     bool       `gorm:"column:totp_enabled;default:false" json:"totp_enabled"`
+	TOTPEnabledAt   *time.Time `gorm:"column:totp_enabled_at" json:"totp_enabled_at"`
+	TOTPLastCounter int64      `gorm:"column:totp_last_counter;default:0" json:"-"`
+	TOTPBackupCodes string     `gorm:"column:totp_backup_codes;type:text" json:"-"`
 
 	Company         *Company          `gorm:"foreignKey:CompanyID" json:"company,omitempty"`
 	Branch          *Branch           `gorm:"foreignKey:BranchID" json:"branch,omitempty"`

@@ -9,6 +9,7 @@ import (
 
 	"farmasi/backend/config"
 	"farmasi/backend/database"
+	"farmasi/backend/middleware"
 	"farmasi/backend/models"
 	"farmasi/backend/services"
 	"farmasi/backend/utils"
@@ -21,7 +22,8 @@ import (
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	CheckOrigin:     func(r *http.Request) bool { return true }, // klien HP; autentikasi lewat token JWT
+	// HP tidak mengirim Origin; tab web hanya dari alamat yang terdaftar di CORS_ALLOWED_ORIGINS
+	CheckOrigin: func(r *http.Request) bool { return middleware.OriginAllowed(r.Header.Get("Origin")) },
 }
 
 // GET /ws?token=<jwt>[&client=web] — WebSocket realtime (HP picker/checker, dan tab web ERP). Token lewat query karena
@@ -29,6 +31,9 @@ var wsUpgrader = websocket.Upgrader{
 func RealtimeWS(cfg *config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		claims, err := utils.ValidateToken(c.Query("token"), cfg.JWTSecret)
+		if err == nil && (claims.Purpose != "" || !sessionOK(claims.SessionID)) {
+			err = fmt.Errorf("sesi tidak berlaku")
+		}
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "Token tidak valid"})
 			return
@@ -37,7 +42,7 @@ func RealtimeWS(cfg *config.Config) gin.HandlerFunc {
 		if err != nil {
 			return
 		}
-		services.Realtime.Serve(conn, claims.UserID, claims.CompanyID, c.Query("client") == "web")
+		services.Realtime.Serve(conn, claims.UserID, claims.CompanyID, c.Query("client") == "web", isSalesRoleNames(claims.Roles))
 	}
 }
 

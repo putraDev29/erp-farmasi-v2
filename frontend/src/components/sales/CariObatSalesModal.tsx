@@ -42,7 +42,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
 }) => {
   const { data: spTypeList } = useSPTypes();
   const spClass = spDrugClass(spTypeList, spType);
-  // Filters matching Ketoko Spec (Image 2)
+  // Filters matching ApotekPro Spec (Image 2)
   const [keyword, setKeyword] = useState("");
   const [selectedWarehouse, setSelectedWarehouse] = useState(warehouseId || "all");
   const [selectedDrugClass, setSelectedDrugClass] = useState("Semua");
@@ -350,7 +350,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-2xs flex items-center justify-center p-2 sm:p-4 select-none">
       <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-7xl max-h-[96vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-xs">
-        {/* Title Bar - Ketoko Green Theme */}
+        {/* Title Bar - ApotekPro Green Theme */}
         <div className="px-4 py-2.5 bg-[#00c875] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-bold text-white tracking-wide">Cari Item / Obat (Aturan FEFO)</h2>

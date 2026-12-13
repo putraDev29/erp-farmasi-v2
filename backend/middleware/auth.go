@@ -8,6 +8,7 @@ import (
 	"farmasi/backend/utils"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
@@ -33,7 +34,23 @@ func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 			return
 		}
 
+		// Token verifikasi (langkah authenticator) tidak boleh dipakai sebagai token akses.
+		// Token tanpa sesi (dibuat sebelum fitur sesi login) wajib login ulang.
+		if claims.Purpose != "" || claims.SessionID == "" {
+			utils.SendError(c, http.StatusUnauthorized, "Sesi login tidak berlaku. Silakan login ulang.", nil)
+			c.Abort()
+			return
+		}
+		sid, err := uuid.Parse(claims.SessionID)
+		if err != nil || !SessionActive(sid) {
+			utils.SendError(c, http.StatusUnauthorized, "Sesi Anda sudah diakhiri. Silakan login ulang.", nil)
+			c.Abort()
+			return
+		}
+
 		// Inject into gin context
+		c.Set("session_id", sid)
+		c.Set("client", claims.Client)
 		c.Set("user_id", claims.UserID)
 		c.Set("company_id", claims.CompanyID)
 		c.Set("branch_id", claims.BranchID)

@@ -1,0 +1,280 @@
+package handlers
+
+import (
+	"log"
+	"strings"
+
+	"farmasi/backend/database"
+	"farmasi/backend/models"
+
+	"github.com/google/uuid"
+)
+
+// Modul tambahan untuk halaman yang belum ada di Kelompok Akses User, supaya setiap halaman
+// di menu web punya hak "Buka" yang bisa diatur per kelompok.
+var extraModules = []DefaultModuleDef{
+	{"Master Data", "Datasheet", false, false, false, false, false},
+	{"Master Data", "Point Pelanggan", true, true, true, false, false},
+	{"Master Data", "Bank", true, true, true, false, false},
+	{"Master Data", "Jenis SP", true, true, true, false, false},
+	{"Master Data", "Varian", true, true, true, false, false},
+
+	{"Pembelian", "Usulan Pembelian", true, false, false, false, false},
+	{"Pembelian", "Faktur Pajak Masukan", true, true, true, false, false},
+
+	{"Penjualan", "Kasir", true, true, true, false, false},
+	{"Penjualan", "Shift Kasir & Setoran", true, true, false, false, false},
+	{"Penjualan", "Picking & Cek Nota", true, true, false, false, false},
+	{"Penjualan", "Pengiriman", true, true, false, false, false},
+	{"Penjualan", "Stasiun Cetak Faktur", false, false, false, false, false},
+	{"Penjualan", "Data Pengiriman", false, false, false, false, false},
+	{"Penjualan", "Resep Dokter", true, true, true, false, false},
+	{"Penjualan", "Insentif Sales", true, true, false, false, false},
+	{"Penjualan", "Faktur Pajak Keluaran", true, true, true, false, false},
+
+	{"Persediaan", "Obat Kadaluarsa (ED)", false, false, false, false, false},
+	{"Persediaan", "Pemusnahan & Berita Acara", true, true, true, false, false},
+	{"Persediaan", "Penelusuran Batch / Recall", false, false, false, false, false},
+	{"Persediaan", "Log Suhu Gudang (CDOB)", true, true, true, false, false},
+	{"Persediaan", "Proses Perbaikan Saldo", true, false, false, false, false},
+
+	{"Laporan", "Menu Laporan", false, false, false, false, false},
+	{"Laporan", "Laporan Penjualan (Excel)", false, false, false, false, false},
+	{"Laporan", "Laporan Persediaan (Excel)", false, false, false, false, false},
+	{"Laporan", "Laporan Regulasi (e-Report / SIPNAP)", false, false, false, false, false},
+	{"Laporan", "Umur Piutang / Hutang", false, false, false, false, false},
+	{"Laporan", "Konsolidasi Owner", false, false, false, false, false},
+
+	{"Pengaturan Lainnya", "Unit Usaha & Cabang", false, true, false, false, false},
+	{"Pengaturan Lainnya", "Mini Printer", false, true, false, false, false},
+	{"Pengaturan Lainnya", "Pengaturan Tema", false, true, false, false, false},
+	{"Pengaturan Lainnya", "Aktivitas Login", false, false, false, false, false},
+	{"Pengaturan Lainnya", "Informasi Sistem", false, false, false, false, false},
+}
+
+func isExtraModule(name string) bool {
+	for _, m := range extraModules {
+		if m.Module == name {
+			return true
+		}
+	}
+	return false
+}
+
+func init() {
+	DefaultModules = append(DefaultModules, extraModules...)
+}
+
+// accessGrant: hak per modul pada preset kelompok (Buka, Tambah, Ubah, Hapus).
+type accessGrant struct{ open, create, edit, del bool }
+
+var (
+	view = accessGrant{open: true}
+	add  = accessGrant{open: true, create: true}
+	work = accessGrant{open: true, create: true, edit: true}
+	full = accessGrant{open: true, create: true, edit: true, del: true}
+)
+
+// Preset hak akses web per kelompok. Bisa diubah lagi kapan saja di Pengaturan > Kelompok Akses User.
+var accessPresets = map[string]map[string]accessGrant{
+	// Sales: pesanan & pelanggan sendiri, lihat stok/harga, tagihan dan insentifnya
+	"SALES": {
+		"Daftar Item":                    view,
+		"Pelanggan":                      work,
+		"Pesanan Penjualan":              full,
+		"Penjualan":                      view,
+		"Bayar Piutang":                  view,
+		"Retur Jual":                     view,
+		"Dokumen Penjualan (PBF & CDOB)": add,
+		"History Harga Jual":             view,
+		"Tampil Menu Master":             view,
+		"Tampil Menu Penjualan":          view,
+	},
+	// Keuangan: piutang, hutang, kas & akuntansi, pajak, komisi/insentif, semua laporan ("cat:" = semua modul di kategori itu)
+	"KEUANGAN": {
+		"cat:Akuntansi":         full,
+		"cat:Laporan":           view,
+		"Daftar Item":           view,
+		"Kartu Stok":            view,
+		"Supplier":              view,
+		"Pelanggan":             view,
+		"Sales":                 view,
+		"Bank":                  view,
+		"Pesanan Pembelian":     view,
+		"Pembelian":             view,
+		"Retur Beli":            view,
+		"Bayar Hutang":          full,
+		"History Harga Beli":    view,
+		"Faktur Pajak Masukan":  work,
+		"Pesanan Penjualan":     view,
+		"Penjualan":             view,
+		"Retur Jual":            work,
+		"Bayar Piutang":         full,
+		"Bayar Komisi Sales":    work,
+		"Insentif Sales":        work,
+		"Faktur Pajak Keluaran": work,
+		"Shift Kasir & Setoran": view,
+		"Tampil Menu Master":    view,
+		"Tampil Menu Pembelian": view,
+		"Tampil Menu Penjualan": view,
+		"Tampil Menu Akuntansi": view,
+		"Tampil Menu Laporan":   view,
+	},
+	// Purchasing: pesanan & pembelian ke supplier, usulan beli, stok minimum/ED
+	"PURCHASING": {
+		"Daftar Item":                    view,
+		"Kartu Stok":                     view,
+		"Supplier":                       work,
+		"Pesanan Pembelian":              full,
+		"Pembelian":                      work,
+		"Retur Beli":                     work,
+		"Dokumen Pembelian (PBF & CDOB)": add,
+		"History Harga Beli":             view,
+		"Usulan Pembelian":               view,
+		"Stok Minimum":                   view,
+		"Obat Kadaluarsa (ED)":           view,
+		"Laporan Item Masuk":             view,
+		"Laporan Persediaan (Excel)":     view,
+		"Tampil Menu Master":             view,
+		"Tampil Menu Pembelian":          view,
+		"Tampil Menu Persediaan":         view,
+		"Tampil Menu Laporan":            view,
+	},
+	// Gudang: terima barang, picking/cek, kirim, mutasi stok, ED, CDOB
+	"GUDANG": {
+		"Daftar Item":                    view,
+		"Kartu Stok":                     view,
+		"Gudang":                         view,
+		"Pesanan Pembelian":              view,
+		"Pembelian":                      view,
+		"Retur Beli":                     view,
+		"Dokumen Pembelian (PBF & CDOB)": add,
+		"Dokumen Penjualan (PBF & CDOB)": view,
+		"Picking & Cek Nota":             work,
+		"Pengiriman":                     work,
+		"Stasiun Cetak Faktur":           view,
+		"Data Pengiriman":                view,
+		"Item Masuk":                     work,
+		"Item Keluar":                    work,
+		"Pesanan Transfer Item":          work,
+		"Transfer Item":                  work,
+		"Stok Opname":                    view,
+		"Stok Minimum":                   view,
+		"Obat Kadaluarsa (ED)":           view,
+		"Pemusnahan & Berita Acara":      add,
+		"Penelusuran Batch / Recall":     view,
+		"Log Suhu Gudang (CDOB)":         work,
+		"Laporan Item Masuk":             view,
+		"Laporan Item Keluar":            view,
+		"Laporan Mutasi Item":            view,
+		"Laporan Item Opname":            view,
+		"Laporan Persediaan (Excel)":     view,
+		"Tampil Menu Master":             view,
+		"Tampil Menu Pembelian":          view,
+		"Tampil Menu Penjualan":          view,
+		"Tampil Menu Persediaan":         view,
+		"Tampil Menu Laporan":            view,
+	},
+}
+
+func presetKey(roleName string) string {
+	up := strings.ToUpper(strings.TrimSpace(roleName))
+	switch {
+	case up == "GUDANG" || up == "WAREHOUSE":
+		return "GUDANG"
+	case strings.Contains(up, "SALES") && !strings.Contains(up, "ADMIN"):
+		return "SALES"
+	case up == "KEUANGAN" || up == "FINANCE":
+		return "KEUANGAN"
+	case up == "PURCHASING" || up == "PEMBELIAN":
+		return "PURCHASING"
+	}
+	return ""
+}
+
+// applyPreset mengisi hak modul baru sesuai preset kelompok (bila ada). Aktivitas Login hanya untuk SuperAdmin.
+func applyPreset(p *models.RoleModulePermission, roleName string) {
+	if p.Module == "Aktivitas Login" && !strings.EqualFold(roleName, "SuperAdmin") {
+		p.CanOpen, p.CanCreate, p.CanEdit, p.CanDelete = false, false, false, false
+		return
+	}
+	// Kasir: dari halaman tambahan hanya kasir, shift, dan resep (bukan picking/pengiriman/insentif)
+	if strings.EqualFold(roleName, "Kasir") && isExtraModule(p.Module) {
+		ok := p.Module == "Kasir" || p.Module == "Shift Kasir & Setoran" || p.Module == "Resep Dokter"
+		p.CanOpen, p.CanCreate, p.CanEdit, p.CanDelete = ok, ok, ok && p.Module != "Shift Kasir & Setoran", false
+		return
+	}
+	preset := accessPresets[presetKey(roleName)]
+	if preset == nil {
+		return
+	}
+	g, found := preset[p.Module]
+	if !found {
+		g = preset["cat:"+p.Category]
+	}
+	p.CanOpen, p.CanCreate, p.CanEdit, p.CanDelete = g.open, g.create, g.edit, g.del
+	p.LockTransactionNumber, p.LockDate = false, false
+}
+
+const accessPresetFlag = "access_preset_v1"
+
+// ApplyAccessPresets dijalankan sekali saat server mulai: melengkapi modul baru di semua kelompok
+// dan menerapkan preset untuk kelompok Sales & Gudang yang sudah ada. Setelah itu tidak diulang,
+// sehingga perubahan manual di Kelompok Akses User tidak tertimpa.
+func ApplyAccessPresets() {
+	defer grantFinanceSalesReturnV3()
+	defer fixSalesIncentiveV2()
+	var done models.Setting
+	if database.DB.Where("company_id = ? AND key = ?", uuid.Nil, accessPresetFlag).First(&done).Error == nil {
+		return
+	}
+	var roles []models.Role
+	database.DB.Find(&roles)
+	for _, r := range roles {
+		perms := EnsureDefaultRolePermissions(r.ID, r.Name)
+		if presetKey(r.Name) == "" && !strings.EqualFold(r.Name, "ADMINISTRATOR") && !strings.EqualFold(r.Name, "Kasir") {
+			continue
+		}
+		for _, p := range perms {
+			before := p
+			applyPreset(&p, r.Name)
+			if before.CanOpen != p.CanOpen || before.CanCreate != p.CanCreate || before.CanEdit != p.CanEdit || before.CanDelete != p.CanDelete ||
+				before.LockTransactionNumber != p.LockTransactionNumber || before.LockDate != p.LockDate {
+				database.DB.Model(&models.RoleModulePermission{}).Where("id = ?", p.ID).Updates(map[string]interface{}{
+					"can_open": p.CanOpen, "can_create": p.CanCreate, "can_edit": p.CanEdit, "can_delete": p.CanDelete,
+					"lock_transaction_number": p.LockTransactionNumber, "lock_date": p.LockDate,
+				})
+			}
+		}
+	}
+	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: accessPresetFlag, Value: "1", Group: "SECURITY",
+		Description: "Preset hak akses halaman (Sales & Gudang) sudah diterapkan"})
+	log.Printf("[Akses] Preset hak akses halaman diterapkan untuk %d kelompok", len(roles))
+}
+
+// v3: retur penjualan dikerjakan Keuangan, Admin, atau Owner (bukan Sales). Sekali saja; setelah itu ikut Kelompok Akses User.
+func grantFinanceSalesReturnV3() {
+	const flag = "access_preset_v3"
+	var done models.Setting
+	if database.DB.Where("company_id = ? AND key = ?", uuid.Nil, flag).First(&done).Error == nil {
+		return
+	}
+	if err := database.DB.Exec(`UPDATE role_module_permissions SET can_open = true, can_create = true, can_edit = true
+		WHERE module = 'Retur Jual' AND deleted_at IS NULL AND role_id IN (SELECT id FROM roles WHERE upper(name) IN ('KEUANGAN', 'FINANCE'))`).Error; err != nil {
+		log.Printf("[Akses] Hak retur penjualan Keuangan gagal diterapkan: %v", err)
+		return
+	}
+	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Keuangan boleh membuat & memproses retur penjualan"})
+}
+
+// v2: halaman Insentif di web khusus admin/keuangan (server menolak Sales); Sales melihat insentifnya di aplikasi HP.
+func fixSalesIncentiveV2() {
+	const flag = "access_preset_v2"
+	var done models.Setting
+	if database.DB.Where("company_id = ? AND key = ?", uuid.Nil, flag).First(&done).Error == nil {
+		return
+	}
+	database.DB.Exec(`UPDATE role_module_permissions SET can_open = false, can_create = false, can_edit = false, can_delete = false
+		WHERE module = 'Insentif Sales' AND deleted_at IS NULL AND role_id IN (SELECT id FROM roles WHERE upper(name) = 'SALES')`)
+	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Insentif Sales di web hanya admin/keuangan"})
+}

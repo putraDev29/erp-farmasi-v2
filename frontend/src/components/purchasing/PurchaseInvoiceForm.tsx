@@ -1,6 +1,7 @@
 "use client";
 
 import { useGoBack } from "@/lib/navigation";
+import { withBusy } from "@/lib/busy";
 import ItemDiscountBreakdown from "@/components/common/ItemDiscountBreakdown";
 import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 
@@ -206,7 +207,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   const [extraFee, setExtraFee] = useState<number>(0);
   const [extraFeeCheckbox, setExtraFeeCheckbox] = useState(false);
 
-  // Payment / Bayar state matching Ketoko Image 2
+  // Payment / Bayar state matching ApotekPro Image 2
   const [paidAmount, setPaidAmount] = useState<number>(0);
   const [paymentStatus, setPaymentStatus] = useState("UNPAID");
   const [payAccount, setPayAccount] = useState("KAS");
@@ -862,7 +863,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
 
   // Save Invoice Mutation
   const saveMutation = useMutation({
-    mutationFn: async (opts: boolean | { shouldVerify?: boolean; updateMasterCost?: boolean } = true) => {
+    mutationFn: async (opts: boolean | { shouldVerify?: boolean; updateMasterCost?: boolean } = true) => withBusy("Memproses data...", async () => {
       const updateMasterCost = typeof opts === "object" ? Boolean(opts?.updateMasterCost) : false;
       if (!selectedSupplier?.id) {
         throw new Error("Pilih Supplier terlebih dahulu.");
@@ -929,7 +930,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         ...payload,
         id: draftInvoiceId,
       });
-    },
+    }),
     onSuccess: () => {
       formDraft.clear();
       queryClient.invalidateQueries({ queryKey: ["purchases"] });
@@ -2379,7 +2380,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         </div>
       )}
 
-      {/* MODAL 9: PEMBAYARAN FAKTUR (Matching Ketoko Image 2 - Elegan & Menarik) */}
+      {/* MODAL 9: PEMBAYARAN FAKTUR (Matching ApotekPro Image 2 - Elegan & Menarik) */}
       {isBayarModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3">
           <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-lg overflow-hidden text-xs flex flex-col animate-in fade-in zoom-in-95 duration-150">
@@ -2659,7 +2660,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       {isSaveConfirmModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-2xs p-3 animate-in fade-in duration-150">
           <div className="bg-white rounded-lg shadow-2xl border border-slate-300 w-full max-w-md overflow-hidden">
-            {/* Header Ketoko Green */}
+            {/* Header ApotekPro Green */}
             <div className="px-4 py-2.5 bg-[#00c875] text-white flex justify-between items-center">
               <span className="font-bold text-sm flex items-center gap-1.5">
                 <Check className="w-4 h-4 text-white stroke-[3]" />

@@ -4,6 +4,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileSpreadsheet, X, Download, Upload, CheckCircle2, AlertTriangle } from "lucide-react";
 import { api, formatCurrency, formatDateOnly } from "@/lib/api";
+import { withBusy } from "@/lib/busy";
 import { buildXlsx, downloadBlob } from "@/lib/xlsxExport";
 
 type ParsedRow = {
@@ -76,7 +77,7 @@ export function ImportPembayaranPiutangModal({ onClose }: { onClose: () => void 
   const totalDisc = validRows.reduce((s, r) => s + r.discount, 0);
 
   // Template berisi seluruh faktur yang masih punya sisa piutang; user cukup mengisi Jumlah Bayar
-  const downloadTemplate = async () => {
+  const downloadTemplate = async () => withBusy("Menyiapkan file...", async () => {
     setDownloading(true);
     try {
       const res = await api.get("/sales?has_debt=true&exclude_cancelled=true&sort_by=date&sort_dir=asc");
@@ -111,7 +112,7 @@ export function ImportPembayaranPiutangModal({ onClose }: { onClose: () => void 
     } finally {
       setDownloading(false);
     }
-  };
+  });
 
   const handleFile = async (file?: File | null) => {
     if (!file) return;

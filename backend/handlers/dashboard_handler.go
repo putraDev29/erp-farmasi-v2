@@ -20,6 +20,10 @@ func NewDashboardHandler() *DashboardHandler {
 
 func (h *DashboardHandler) GetSummary(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
+	if s := queryScope(c); s != nil { // Sales / SPV / Manager: dashboard penjualan sendiri / tim
+		salesDashboard(c, s)
+		return
+	}
 
 	// 1. Sales metrics
 	var salesCount int64

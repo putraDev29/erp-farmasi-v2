@@ -93,7 +93,7 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Struk Kasir - ${sale?.invoice_no || "Faktur"}</title>
+          <title>Struk Kasir - ${String(sale?.invoice_no || "Faktur").replace(/[&<>"]/g, "")}</title>
           <meta charset="utf-8" />
           <style>
             @page {

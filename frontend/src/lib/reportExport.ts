@@ -3,7 +3,16 @@
  * Compatible with Excel, Google Sheets, LibreOffice without third-party binary libraries.
  */
 
+import { nextPaint, withBusy } from "./busy";
+
+const EXPORTING = "Menyiapkan file ekspor...";
+const exporting = (fn: () => void) => void withBusy(EXPORTING, async () => { await nextPaint(); fn(); }).catch(() => alert("Gagal membuat file ekspor, coba lagi."));
+
 export function downloadCSV(filename: string, headers: string[], rows: (string | number)[][]) {
+  exporting(() => buildCSV(filename, headers, rows));
+}
+
+function buildCSV(filename: string, headers: string[], rows: (string | number)[][]) {
   const escapeCell = (cell: string | number | null | undefined): string => {
     if (cell === null || cell === undefined) return '""';
     const str = String(cell).replace(/"/g, '""');
@@ -20,7 +29,11 @@ export function downloadCSV(filename: string, headers: string[], rows: (string |
   triggerDownload(blob, filename.endsWith(".csv") ? filename : `${filename}.csv`);
 }
 
-export function downloadExcel(
+export function downloadExcel(filename: string, sheetName: string, headers: string[], rows: (string | number)[][]) {
+  exporting(() => buildExcel(filename, sheetName, headers, rows));
+}
+
+function buildExcel(
   filename: string,
   sheetName: string,
   headers: string[],

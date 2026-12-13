@@ -26,7 +26,7 @@ export default function CustomerPaymentsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  // Filters matching Ketoko Spec
+  // Filters matching ApotekPro Spec
   const [keyword, setKeyword] = usePersistedState("sales/payments:keyword", "");
   const [startDate, setStartDate] = usePersistedState("sales/payments:startDate", "");
   const [endDate, setEndDate] = usePersistedState("sales/payments:endDate", "");
@@ -291,7 +291,7 @@ export default function CustomerPaymentsPage() {
       {/* 3. TOP TOOLBAR */}
       <div className="shrink-0">{renderToolbar(true)}</div>
 
-      {/* 4. TABLE SECTION (10 Columns Matching Ketoko Spec) */}
+      {/* 4. TABLE SECTION (10 Columns Matching ApotekPro Spec) */}
       <div className="flex-1 min-h-0 bg-white rounded border border-slate-300 overflow-auto shadow-2xs">
         <table className="w-full text-[11px] text-left border-collapse whitespace-nowrap">
           <thead className="bg-[#f8fafc] text-slate-700 font-bold border-b border-slate-300 sticky top-0 z-10 shadow-2xs h-6">

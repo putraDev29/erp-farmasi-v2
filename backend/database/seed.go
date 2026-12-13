@@ -767,9 +767,6 @@ func SeedInitialData(db *gorm.DB) error {
 		SeedSampleSales(db)
 	}
 
-	// 29. Seed Comprehensive Activity Logs for all categories
-	SeedActivityLogs(db, company.ID, adminUser.ID)
-
 	log.Println("[Seed] All initial data seeded successfully!")
 	return nil
 }

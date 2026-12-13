@@ -49,6 +49,7 @@ class SalesOrderRow {
   final DateTime? date, shippedAt, receivedDate;
   final double total;
   final int itemCount;
+  final bool canEdit; // buatan sendiri & belum diproses Admin
 
   SalesOrderRow.fromJson(Map<String, dynamic> j)
       : id = j['id'] ?? '',
@@ -70,7 +71,8 @@ class SalesOrderRow {
         shippedAt = _dt(j['shipped_at']),
         receivedDate = _dt(j['received_date']),
         total = _d(j['total_amount']),
-        itemCount = (j['item_count'] as num?)?.toInt() ?? 0;
+        itemCount = (j['item_count'] as num?)?.toInt() ?? 0,
+        canEdit = j['can_edit'] == true;
 }
 
 class SalesOrderLine {
@@ -90,10 +92,12 @@ class SalesOrderDetail {
   final List<SalesOrderLine> lines;
   final String customerAddress;
   final List<Map<String, dynamic>> cancellations;
+  final Map<String, dynamic> order; // data SO lengkap, dipakai saat diubah
 
   SalesOrderDetail.fromJson(Map<String, dynamic> j)
       : progress = SalesOrderRow.fromJson(Map<String, dynamic>.from(j['progress'] ?? {})),
         lines = (((j['order'] ?? {})['items'] as List?) ?? []).map((e) => SalesOrderLine.fromJson(Map<String, dynamic>.from(e))).toList(),
+        order = Map<String, dynamic>.from(j['order'] ?? {}),
         customerAddress = ((j['order'] ?? {})['customer'] as Map?)?['address'] ?? '',
         cancellations = ((j['cancellations'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
 }
@@ -149,8 +153,14 @@ class SalesAppService {
     return ((res['data'] as List?) ?? []).map((e) => SalesProduct.fromJson(Map<String, dynamic>.from(e))).toList();
   }
 
-  static Future<List<SalesOrderRow>> myOrders() async {
-    final res = await ApiClient.get('$_base/orders');
+  /// Level (SALES / SPV / MANAGER) dan apakah punya bawahan, dari Master Sales.
+  static Future<({String level, bool hasTeam})> profile() async {
+    final d = (await ApiClient.get('$_base/form'))['data'] ?? {};
+    return (level: '${d['level'] ?? ''}', hasTeam: d['has_team'] == true);
+  }
+
+  static Future<List<SalesOrderRow>> myOrders({bool team = true}) async {
+    final res = await ApiClient.get('$_base/orders${team ? '' : '?scope=me'}');
     return ((res['data'] as List?) ?? []).map((e) => SalesOrderRow.fromJson(Map<String, dynamic>.from(e))).toList();
   }
 
@@ -182,11 +192,13 @@ class SalesAppService {
     return ((res['data'] as List?) ?? []).map((e) => SalesBatch.fromJson(Map<String, dynamic>.from(e))).toList();
   }
 
-  /// Kirim SO ke Admin (sumber SALES_APP, status PENDING — dipaksa server untuk akun Sales).
-  static Future<({String id, String orderNo})> submit(Map<String, dynamic> header, List<CartLine> lines) async {
-    final res = await ApiClient.post(ApiConfig.salesOrders, body: {
+  static Future<void> deleteOrder(String id) => ApiClient.delete('${ApiConfig.salesOrders}/$id');
+
+  /// Kirim SO ke Admin (sumber SALES_APP, status PENDING — dipaksa server untuk akun Sales). editId = simpan perubahan SO itu.
+  static Future<({String id, String orderNo})> submit(Map<String, dynamic> header, List<CartLine> lines, {String? editId}) async {
+    final body = {
       ...header,
-      'source': 'SALES_APP',
+      if (editId == null) 'source': 'SALES_APP',
       'computer_name': 'HP Sales',
       'items': lines
           .map((l) => {
@@ -199,7 +211,8 @@ class SalesAppService {
                 if (l.batchNumber.isNotEmpty && l.batchExpired != null) 'expired_date': l.batchExpired!.toUtc().toIso8601String(),
               })
           .toList(),
-    });
+    };
+    final res = editId == null ? await ApiClient.post(ApiConfig.salesOrders, body: body) : await ApiClient.put('${ApiConfig.salesOrders}/$editId', body: body);
     final data = res['data'] as Map? ?? {};
     return (id: '${data['id'] ?? ''}', orderNo: '${data['order_no'] ?? ''}');
   }

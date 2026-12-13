@@ -161,7 +161,7 @@ export function useWarehouses() {
 export function printHTML(title: string, body: string, css = "") {
   const w = window.open("", "_blank", "width=900,height=700");
   if (!w) return;
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
     body{font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#111;margin:16px}
     table{border-collapse:collapse;width:100%} th,td{border:1px solid #444;padding:4px 6px;text-align:left}
     h2,h3{margin:4px 0} .c{text-align:center} .r{text-align:right} .nb td,.nb th{border:none}

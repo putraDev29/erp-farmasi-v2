@@ -168,13 +168,13 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
   // Items table
   const [items, setItems] = useState<POItemRow[]>([]);
   // Popup harga beli termurah dari semua supplier (muncul saat item dipilih)
-  const [cheap, setCheap] = useState<{ idx: number; name: string; supplierId: string; rows: CheapestRow[]; defaultPrice: number; unitName: string } | null>(null);
+  const [cheap, setCheap] = useState<{ idx: number; productId: string; unitId: string; name: string; supplierId: string; rows: CheapestRow[]; defaultPrice: number; unitName: string } | null>(null);
   const showCheapest = async (idx: number, row: { product_id: string; unit_id: string; code: string; name: string; supplier_id?: string }, manual = false) => {
     try {
       const res = await api.get(`/purchases/cheapest-price?product_id=${row.product_id}&unit_id=${row.unit_id || ""}`);
       const d = res.data?.data || {};
       const rows: CheapestRow[] = d.rows || [];
-      setCheap({ idx, name: `${row.code} - ${row.name}`, supplierId: row.supplier_id || "", rows, defaultPrice: Number(d.default_price) || 0, unitName: d.unit_name || "" });
+      setCheap({ idx, productId: row.product_id, unitId: row.unit_id || "", name: `${row.code} - ${row.name}`, supplierId: row.supplier_id || "", rows, defaultPrice: Number(d.default_price) || 0, unitName: d.unit_name || "" });
     } catch {
       if (manual) alert("Gagal mengambil harga termurah");
     }
@@ -602,6 +602,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       updated[existingIndex].line_total = baseTotal - discAmt;
       setItems(updated);
       setSelectedRowIndex(existingIndex);
+      // Item yang sudah ada di daftar juga tetap bisa memilih harga termurah
+      if (!updated[existingIndex].is_fulfilled) showCheapest(existingIndex, updated[existingIndex]);
     } else {
       const price = Number(product.purchase_price || 0);
       const defaultUnit = units.find((u: any) => u.name === "Pcs / Buah" || u.code === "PCS") || units[0];
@@ -2625,7 +2627,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       {isSaveConfirmModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-2xs p-3 animate-in fade-in duration-150">
           <div className="bg-white rounded-lg shadow-2xl border border-slate-300 w-full max-w-md overflow-hidden">
-            {/* Header Ketoko Green */}
+            {/* Header ApotekPro Green */}
             <div className="px-4 py-2.5 bg-[#00c875] text-white flex justify-between items-center">
               <span className="font-bold text-sm flex items-center gap-1.5">
                 <Save className="w-4 h-4 text-white" />
@@ -2832,6 +2834,9 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       />
       {cheap && (
         <CheapestPricePopup
+          key={`${cheap.idx}-${cheap.productId}`}
+          productId={cheap.productId}
+          unitId={cheap.unitId}
           productName={cheap.name}
           rows={cheap.rows}
           currentSupplierId={cheap.supplierId}

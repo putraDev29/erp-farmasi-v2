@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"farmasi/backend/database"
 	"farmasi/backend/models"
@@ -103,15 +102,20 @@ func (h *CompanyHandler) UploadAsset(c *gin.Context) {
 		return
 	}
 
-	origName := filepath.Base(fileHeader.Filename)
-	cleanExt := strings.ToLower(filepath.Ext(origName))
-	storedFileName := fmt.Sprintf("asset_%d%s", time.Now().UnixNano(), cleanExt)
+	cleanExt, okExt := utils.UploadExt(fileHeader.Filename, utils.ImageExts)
+	if !okExt {
+		utils.SendError(c, http.StatusBadRequest, "Format gambar tidak didukung (gunakan "+utils.AllowedList(utils.ImageExts)+")", nil)
+		return
+	}
+	storedFileName := "asset_" + uuid.NewString() + cleanExt
 	destPath := filepath.Join(uploadDir, storedFileName)
 
 	if err := c.SaveUploadedFile(fileHeader, destPath); err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan file", err.Error())
 		return
 	}
+
+	utils.CompressImageFile(destPath) // kecilkan foto agar hemat ruang & cepat dimuat
 
 	webPath := fmt.Sprintf("/uploads/company/%s", storedFileName)
 	utils.SendSuccess(c, "File berhasil diunggah", gin.H{

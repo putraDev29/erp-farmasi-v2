@@ -1,6 +1,6 @@
 "use client";
 
-import { useGoBack, usePersistedState } from "@/lib/navigation";
+import { usePersistedState } from "@/lib/navigation";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -9,7 +9,6 @@ import {
   ChevronRight,
   ChevronDown,
   Search,
-  FileText,
   RotateCcw,
   FileSpreadsheet,
   FileCode2,
@@ -17,6 +16,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
+import { CORETAX_STATUS, type CoretaxStatus } from "@/components/purchasing/coretaxStatus";
+import { TaxInputTabs } from "@/components/purchasing/TaxInputTabs";
 import { SupplierDetailModal } from "@/components/purchasing/SupplierDetailModal";
 import { buildXlsx, downloadBlob } from "@/lib/xlsxExport";
 import { useAuthStore } from "@/lib/auth-store";
@@ -86,7 +87,6 @@ const MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep
 
 /** Faktur Pajak Masukan: daftar & export sesuai format impor Coretax (InputSpecialDocBulk). */
 export default function PurchaseTaxInvoicesPage() {
-  const goBack = useGoBack("/purchasing/payments");
   const user = useAuthStore((s) => s.user);
 
   const [search, setSearch] = useState("");
@@ -124,6 +124,13 @@ export default function PurchaseTaxInvoicesPage() {
       const list: any[] = (await api.get(`/purchases?${params.toString()}`)).data?.data || [];
       return applied.ppnOnly ? list.filter((p) => num(p.tax_amount) > 0) : list;
     },
+  });
+
+  // Hasil cek dengan data impor Coretax
+  const { data: coretax } = useQuery<Record<string, { status: CoretaxStatus; reviewed: boolean; issues: string[]; year: number; month: number }>>({
+    queryKey: ["coretax-status", applied.startDate, applied.endDate],
+    queryFn: async () => (await api.get("/purchases/coretax/status", { params: { start_date: applied.startDate, end_date: applied.endDate } })).data?.data || {},
+    enabled: !!applied.startDate && !!applied.endDate,
   });
 
   const docs: (MasukanDoc & { purchase: any })[] = useMemo(
@@ -208,16 +215,7 @@ export default function PurchaseTaxInvoicesPage() {
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs gap-1.5 overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-1 gap-1 shrink-0">
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={goBack} className="p-1 hover:bg-slate-100 rounded text-slate-600 transition" title="Kembali">
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <FileText className="w-4 h-4 text-amber-600" />
-          <h1 className="text-xs sm:text-sm font-semibold text-slate-800 tracking-tight">Faktur Pajak Masukan</h1>
-          <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">Format Coretax</span>
-        </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
+      <TaxInputTabs>
           <span className="text-[11px] text-slate-500 mr-1">
             NPWP Perusahaan: <span className="font-mono font-semibold text-slate-700">{toNpwp16(companyNpwp) || "-"}</span>
           </span>
@@ -236,8 +234,7 @@ export default function PurchaseTaxInvoicesPage() {
             title="Export XML InputSpecialDocBulk untuk diunggah ke Coretax">
             <FileCode2 className="w-3.5 h-3.5" /> XML Coretax
           </button>
-        </div>
-      </div>
+      </TaxInputTabs>
 
       {/* Filter */}
       <form onSubmit={apply} className="shrink-0 flex flex-wrap items-end gap-2 bg-slate-50/60 border border-slate-300 rounded p-1.5 text-[11px]">
@@ -302,6 +299,7 @@ export default function PurchaseTaxInvoicesPage() {
             <tr>
               <th className={`${th} w-8 text-center`}>No</th>
               <th className={th}>No. Dokumen (SpecialDocNo)</th>
+              <th className={th} title="Hasil pencocokan dengan data impor Coretax">Hasil Coretax</th>
               <th className={th}>Tgl Dokumen</th>
               <th className={`${th} text-center`}>Masa Pajak</th>
               <th className={`${th} text-center`}>Type / Code / Dok</th>
@@ -312,14 +310,14 @@ export default function PurchaseTaxInvoicesPage() {
               <th className={`${th} text-right`}>PPN (TotalVAT)</th>
               <th className={`${th} text-right bg-indigo-50/60`} title="Harga Pokok Pembelian = DPP + ongkos kirim (tanpa PPN). Hanya informasi, tidak ikut export Coretax.">HPP</th>
               <th className={`${th} text-right`}>PPnBM</th>
-              <th className="py-1 px-2">Cek</th>
+              <th className={th}>Cek</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-slate-700">
             {isLoading ? (
-              <tr><td colSpan={13} className="py-8 text-center text-slate-400">Memuat transaksi...</td></tr>
+              <tr><td colSpan={14} className="py-8 text-center text-slate-400">Memuat transaksi...</td></tr>
             ) : pageRows.length === 0 ? (
-              <tr><td colSpan={13} className="py-8 text-center text-slate-400">Tidak ada transaksi pembelian pada filter ini.</td></tr>
+              <tr><td colSpan={14} className="py-8 text-center text-slate-400">Tidak ada transaksi pembelian pada filter ini.</td></tr>
             ) : (
               pageRows.map((d, i) => {
                 const p = d.purchase;
@@ -338,6 +336,17 @@ export default function PurchaseTaxInvoicesPage() {
                       <span className={fromTaxNo ? "font-semibold text-slate-900" : "text-amber-700"} title={fromTaxNo ? "No. Faktur Pajak" : "No. Faktur Pajak belum diinput — memakai No. Faktur Supplier"}>
                         {d.SpecialDocNo || "-"}
                       </span>
+                    </td>
+                    <td className={td}>
+                      {coretax?.[p.id] ? (
+                        <Link href={`/purchasing/tax-invoices/compare?year=${coretax[p.id].year}&month=${coretax[p.id].month}&cari=${encodeURIComponent(p.invoice_no)}`}
+                          title={coretax[p.id].issues.join("\n") || "Nomor dan nilainya sama dengan Coretax"}
+                          className={`inline-block px-1.5 rounded border font-semibold hover:underline ${CORETAX_STATUS[coretax[p.id].reviewed ? "SESUAI" : coretax[p.id].status].cls}`}>
+                          {coretax[p.id].reviewed ? "Sudah dicek" : CORETAX_STATUS[coretax[p.id].status].label}
+                        </Link>
+                      ) : coretax ? (
+                        <span className="text-slate-400">{fromTaxNo ? "Data bulan ini belum diimpor" : "No. faktur pajak belum diinput"}</span>
+                      ) : null}
                     </td>
                     <td className={td}>{fmtDate(d.SpecialDocDate)}</td>
                     <td className={`${td} text-center`}>{MONTHS[d.TaxPeriodMonth] || d.TaxPeriodMonth} {d.TaxPeriodYear}</td>
@@ -361,7 +370,7 @@ export default function PurchaseTaxInvoicesPage() {
                     <td className={`${td} text-right font-mono font-semibold`}>{formatCurrency(d.TotalVAT)}</td>
                     <td className={`${td} text-right font-mono text-indigo-700 bg-indigo-50/30`}>{formatCurrency(hppOf(p))}</td>
                     <td className={`${td} text-right font-mono text-slate-500`}>{formatCurrency(d.TotalSTLG)}</td>
-                    <td className="py-0.5 px-2">
+                    <td className={td}>
                       {d.warnings.length ? (
                         <span className="inline-flex items-center gap-1 text-amber-700" title={d.warnings.join("\n")}>
                           <AlertTriangle className="w-3.5 h-3.5" /> {d.warnings[0]}
@@ -374,7 +383,7 @@ export default function PurchaseTaxInvoicesPage() {
                   {open && (
                     <tr className="bg-slate-50/70">
                       <td />
-                      <td colSpan={12} className="py-1 px-2">
+                      <td colSpan={13} className="py-1 px-2">
                         <table className="w-full text-[10.5px] border border-slate-200 bg-white">
                           <thead className="bg-slate-100 text-slate-600">
                             <tr>
@@ -422,7 +431,7 @@ export default function PurchaseTaxInvoicesPage() {
           {docs.length > 0 && (
             <tfoot className="bg-slate-50 font-bold border-t-2 border-slate-300 text-[10.5px] sticky bottom-0">
               <tr>
-                <td colSpan={8} className="py-1 px-2 text-right text-slate-600">
+                <td colSpan={9} className="py-1 px-2 text-right text-slate-600">
                   Total {docs.length} dokumen · {totals.withTaxNo} sudah ber-No. Faktur Pajak
                 </td>
                 <td className="py-1 px-2 text-right font-mono">{formatCurrency(totals.taxBase)}</td>

@@ -413,6 +413,9 @@ func (h *SalesHandler) GetFulfillmentCancellations(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	userID := c.MustGet("user_id").(uuid.UUID)
 	q := database.DB.Where("company_id = ?", companyID)
+	if sc := salesScopeOf(c); sc != nil {
+		q = q.Where("sale_id IN (SELECT x.id FROM sales x WHERE ?)", sc.sale("x"))
+	}
 	if sid := c.Query("sale_id"); sid != "" {
 		q = q.Where("sale_id = ?", sid)
 	} else {
@@ -676,7 +679,11 @@ func (h *SalesHandler) GetShippingLabel(c *gin.Context) {
 		return
 	}
 	var sales []models.Sale
-	database.DB.Preload("Customer").Preload("Items.Product").Preload("Items.Unit").Where("company_id = ? AND id IN ?", companyID, ids).Order("invoice_no").Find(&sales)
+	lq := database.DB.Preload("Customer").Preload("Items.Product").Preload("Items.Unit").Where("company_id = ? AND id IN ?", companyID, ids)
+	if sc := salesScopeOf(c); sc != nil {
+		lq = lq.Where(sc.sale("sales"))
+	}
+	lq.Order("invoice_no").Find(&sales)
 	var company struct {
 		Name    string `json:"name"`
 		Address string `json:"address"`

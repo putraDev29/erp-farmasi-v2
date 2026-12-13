@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"database/sql"
 	"net/http"
 	"strings"
+	"time"
 
 	"farmasi/backend/database"
 	"farmasi/backend/models"
@@ -96,6 +98,10 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 
 	if !branchInCompany(req.BranchID, companyID) {
 		utils.SendError(c, http.StatusBadRequest, "Cabang tidak ditemukan di unit usaha ini", nil)
+		return
+	}
+	if rolesArePrivileged(req.RoleIDs) && !isSuperOrOwner(c) {
+		utils.SendError(c, http.StatusForbidden, "Hanya SuperAdmin yang dapat memberi peran SuperAdmin / ADMINISTRATOR", nil)
 		return
 	}
 	if req.IsOwner && !isOwnerCtx(c) {
@@ -200,8 +206,9 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 	if updateData.Phone != "" {
 		user.Phone = updateData.Phone
 	}
-	if updateData.IsActive != nil {
-		user.IsActive = *updateData.IsActive
+	if updateData.IsActive != nil && *updateData.IsActive != user.IsActive {
+		utils.SendError(c, http.StatusBadRequest, "Pakai tombol Nonaktifkan / Aktifkan di Daftar User (khusus SuperAdmin)", nil)
+		return
 	}
 	if updateData.Password != "" {
 		if err := utils.ValidatePassword(updateData.Password, user.Username); err != nil {
@@ -255,6 +262,15 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 		user.WarehouseAccessType = updateData.WarehouseAccessType
 	}
 
+	if (userIsPrivileged(user.ID) || rolesArePrivileged(updateData.RoleIDs)) && !isSuperOrOwner(c) {
+		utils.SendError(c, http.StatusForbidden, "Hanya SuperAdmin yang dapat mengubah akun atau peran SuperAdmin / ADMINISTRATOR", nil)
+		return
+	}
+	if updateData.RoleIDs != nil && user.ID == c.MustGet("user_id").(uuid.UUID) && !isSuperOrOwner(c) {
+		utils.SendError(c, http.StatusForbidden, "Anda tidak dapat mengubah peran akun sendiri", nil)
+		return
+	}
+
 	tx := database.DB.Begin()
 	if err := tx.Save(&user).Error; err != nil {
 		tx.Rollback()
@@ -279,6 +295,83 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 	utils.SendSuccess(c, "Data pengguna diperbarui", user)
 }
 
+// userHasTransactions: pernah membuat transaksi, memegang nota, mengantar, atau terhubung ke data sales.
+func userHasTransactions(id uuid.UUID) bool {
+	found := true // gagal memeriksa = anggap ada
+	database.DB.Raw(`SELECT EXISTS (SELECT 1 FROM sales WHERE created_by = @u OR picker_id = @u OR checker_id = @u OR warehouse_shipped_by = @u)
+		OR EXISTS (SELECT 1 FROM sales_orders WHERE created_by = @u) OR EXISTS (SELECT 1 FROM purchases WHERE created_by = @u)
+		OR EXISTS (SELECT 1 FROM purchase_orders WHERE created_by = @u) OR EXISTS (SELECT 1 FROM sales_deliveries WHERE created_by = @u OR driver_id = @u)
+		OR EXISTS (SELECT 1 FROM cash_transactions WHERE created_by = @u) OR EXISTS (SELECT 1 FROM journals WHERE created_by = @u)
+		OR EXISTS (SELECT 1 FROM sales_representatives WHERE user_id = @u)`, sql.Named("u", id)).Scan(&found)
+	return found
+}
+
+// SetUserActive: PUT /users/:id/active {is_active, reason}, khusus SuperAdmin.
+// Karyawan / sales resign: akun tidak bisa login dan tidak bisa dipilih untuk tugas baru. Data transaksi, data sales,
+// peran, dan laporan tidak disentuh sama sekali.
+func (h *UserHandler) SetUserActive(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		utils.SendError(c, http.StatusBadRequest, "ID tidak valid", nil)
+		return
+	}
+	var req struct {
+		IsActive *bool  `json:"is_active"`
+		Reason   string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.IsActive == nil {
+		utils.SendError(c, http.StatusBadRequest, "Data tidak lengkap", nil)
+		return
+	}
+	var user models.User
+	if err := database.DB.First(&user, "id = ?", id).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Pengguna tidak ditemukan", nil)
+		return
+	}
+	by := c.MustGet("user_id").(uuid.UUID)
+	reason := truncRunes(strings.TrimSpace(req.Reason), 255)
+	switch {
+	case user.CompanyID != c.MustGet("company_id").(uuid.UUID) && !isOwnerCtx(c):
+		utils.SendError(c, http.StatusForbidden, "Pengguna ini milik unit usaha lain", nil)
+		return
+	case user.ID == by:
+		utils.SendError(c, http.StatusBadRequest, "Anda tidak dapat menonaktifkan akun sendiri", nil)
+		return
+	case user.IsOwner && !isOwnerCtx(c):
+		utils.SendError(c, http.StatusForbidden, "Akun Owner hanya dapat diubah oleh Owner", nil)
+		return
+	case !*req.IsActive && reason == "":
+		utils.SendError(c, http.StatusBadRequest, "Isi alasan, misalnya: resign", nil)
+		return
+	}
+	upd := map[string]interface{}{"is_active": true, "deactivated_at": nil, "deactivated_reason": "", "failed_logins": 0, "locked_until": nil}
+	if !*req.IsActive {
+		upd = map[string]interface{}{"is_active": false, "deactivated_at": time.Now(), "deactivated_reason": reason}
+	}
+	if err := database.DB.Model(&user).Updates(upd).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan", err.Error())
+		return
+	}
+	if *req.IsActive {
+		utils.SendSuccess(c, user.FullName+" aktif kembali", nil)
+		return
+	}
+	revokeSessions(user.ID, nil, &by, "Akun dinonaktifkan") // langsung keluar dari web & HP
+
+	// Tugas yang masih dipegang perlu dialihkan Admin
+	var open []string
+	database.DB.Raw(`SELECT DISTINCT s.invoice_no FROM sales s LEFT JOIN sales_deliveries sd ON sd.company_id = s.company_id
+			AND sd.delivery_no = s.delivery_order_no AND s.delivery_order_no <> '' AND sd.deleted_at IS NULL
+		WHERE s.deleted_at IS NULL AND s.status <> 'CANCELLED' AND ((s.picker_id = @u AND s.fulfillment_status = 'PICKING')
+			OR (s.checker_id = @u AND s.fulfillment_status IN ('CEK', 'MENUNGGU_CETAK')) OR (sd.driver_id = @u AND s.status = 'DIKIRIM' AND sd.proof_at IS NULL))
+		ORDER BY 1`, sql.Named("u", user.ID)).Scan(&open)
+	msg := user.FullName + " dinonaktifkan. Data transaksi dan laporan tidak berubah."
+	if len(open) > 0 {
+		msg += " Masih memegang nota: " + strings.Join(open, ", ") + ". Alihkan lewat menu Picking / Pengiriman."
+	}
+	utils.SendSuccess(c, msg, gin.H{"open_tasks": open})
+}
+
 func (h *UserHandler) DeleteUser(c *gin.Context) {
 	idStr := c.Param("id")
 	id, err := uuid.Parse(idStr)
@@ -296,8 +389,16 @@ func (h *UserHandler) DeleteUser(c *gin.Context) {
 		utils.SendError(c, http.StatusForbidden, "Pengguna ini milik unit usaha lain", nil)
 		return
 	}
+	if userIsPrivileged(user.ID) && !isSuperOrOwner(c) {
+		utils.SendError(c, http.StatusForbidden, "Hanya SuperAdmin yang dapat menghapus akun SuperAdmin / ADMINISTRATOR", nil)
+		return
+	}
 	if user.ID == c.MustGet("user_id").(uuid.UUID) {
-		utils.SendError(c, http.StatusBadRequest, "Anda tidak dapat menghapus akun sendiri", nil)
+		utils.SendError(c, http.StatusForbidden, "Anda tidak dapat menghapus akun sendiri", nil)
+		return
+	}
+	if userHasTransactions(user.ID) {
+		utils.SendError(c, http.StatusConflict, "User ini sudah punya data transaksi, jadi tidak bisa dihapus. Minta SuperAdmin menonaktifkan supaya data & laporannya tetap utuh.", nil)
 		return
 	}
 
@@ -397,6 +498,10 @@ func (h *UserHandler) UpdateRole(c *gin.Context) {
 		utils.SendError(c, http.StatusNotFound, "Kelompok akses tidak ditemukan", err.Error())
 		return
 	}
+	if roleIsPrivileged(role.ID) && !isSuperOrOwner(c) {
+		utils.SendError(c, http.StatusForbidden, "Peran sistem hanya dapat diubah oleh SuperAdmin", nil)
+		return
+	}
 
 	var req RoleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -438,6 +543,10 @@ func (h *UserHandler) DeleteRole(c *gin.Context) {
 	var role models.Role
 	if err := database.DB.First(&role, id).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Kelompok akses tidak ditemukan", err.Error())
+		return
+	}
+	if roleIsPrivileged(role.ID) && !isSuperOrOwner(c) {
+		utils.SendError(c, http.StatusForbidden, "Peran sistem hanya dapat diubah oleh SuperAdmin", nil)
 		return
 	}
 
@@ -511,6 +620,10 @@ func (h *UserHandler) UpdateRolePermissions(c *gin.Context) {
 		utils.SendError(c, http.StatusNotFound, "Kelompok akses tidak ditemukan", err.Error())
 		return
 	}
+	if roleIsPrivileged(role.ID) && !isSuperOrOwner(c) {
+		utils.SendError(c, http.StatusForbidden, "Peran sistem hanya dapat diubah oleh SuperAdmin", nil)
+		return
+	}
 
 	var items []UpdatePermissionItem
 	if err := c.ShouldBindJSON(&items); err != nil {
@@ -564,6 +677,7 @@ func (h *UserHandler) UpdateRolePermissions(c *gin.Context) {
 		}
 	}
 	tx.Commit()
+	ForgetModulePerms() // hak baru langsung berlaku di server
 
 	var updatedList []models.RoleModulePermission
 	database.DB.Where("role_id = ?", id).Order("category ASC, id ASC").Find(&updatedList)

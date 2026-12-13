@@ -230,20 +230,19 @@ export default function DatasheetPage() {
                 <th className="py-2 px-3 border-r border-slate-300 text-right">Harga Jual</th>
                 <th className="py-2 px-3 border-r border-slate-300">Keterangan</th>
                 <th className="py-2 px-2.5 border-r border-slate-300 text-right">Poin</th>
-                <th className="py-2 px-2.5 text-right">Komisi Sales</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={14} className="py-16 text-center text-slate-500">
+                  <td colSpan={13} className="py-16 text-center text-slate-500">
                     <div className="w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
                     <span>Memuat datasheet...</span>
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={14} className="py-16 text-center text-slate-400 font-medium">
+                  <td colSpan={13} className="py-16 text-center text-slate-400 font-medium">
                     No data
                   </td>
                 </tr>
@@ -288,9 +287,6 @@ export default function DatasheetPage() {
                     </td>
                     <td className="py-1.5 px-2.5 border-r border-slate-200 text-right font-mono text-slate-600">
                       {(item.points || 0).toFixed(2)}
-                    </td>
-                    <td className="py-1.5 px-2.5 text-right font-mono text-slate-600">
-                      {(item.sales_commission || 0).toFixed(2)}
                     </td>
                   </tr>
                 ))

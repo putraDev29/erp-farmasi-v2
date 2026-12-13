@@ -5,6 +5,7 @@ package handlers
 import (
 	"net/http"
 	"sort"
+	"time"
 
 	"farmasi/backend/database"
 	"farmasi/backend/models"
@@ -46,6 +47,17 @@ func subtreeIDs(ctx *incCtx, root uuid.UUID) map[uuid.UUID]bool {
 	return out
 }
 
+// fillVisibleCustomers: jumlah pelanggan tiap anggota sama dengan yang tampil di daftar pelanggannya.
+func fillVisibleCustomers(companyID uuid.UUID, n *repNode) {
+	var cnt int64
+	database.DB.Raw("SELECT COUNT(*) FROM customers x WHERE x.company_id = ? AND x.deleted_at IS NULL AND x.is_active = true AND ?",
+		companyID, repScope(companyID, n.ID).customer("x")).Scan(&cnt)
+	n.Customers = int(cnt)
+	for _, k := range n.Children {
+		fillVisibleCustomers(companyID, k)
+	}
+}
+
 // GET /sales-incentive/me?period=
 func (h *SalesHandler) MyIncentive(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
@@ -61,20 +73,21 @@ func (h *SalesHandler) MyIncentive(c *gin.Context) {
 	out := repLinesPayload(f, *id)
 	_, byID := buildRepTree(companyID, f, false)
 	if n := byID[*id]; n != nil {
+		fillVisibleCustomers(companyID, n)
 		out["team"] = n // pohon diri sendiri + bawahan
 	}
-	if r := f.ctx.reps[*id]; r != nil && r.ParentID != nil {
-		if p := f.ctx.reps[*r.ParentID]; p != nil {
-			out["parent_name"] = p.Name
+	if r := f.ctx.reps[*id]; r != nil {
+		if parent, _ := f.ctx.positionIn(r); parent != nil && f.ctx.reps[*parent] != nil {
+			out["parent_name"] = f.ctx.reps[*parent].Name
 		}
 	}
-	// tingkat target untuk ditampilkan di HP
-	out["tiers"] = f.ctx.scheme.Tiers
-	out["base_rate"] = f.ctx.scheme.SalesRate
-	if r := f.ctx.reps[*id]; r != nil {
-		out["custom_rate"] = r.CustomRate
+	goal := f.goalOf(*id)
+	out["goal"] = goal
+	// tren 6 bulan terakhir: omzet lunas pribadi, atau omzet tim untuk SPV / Manager
+	mine := map[uuid.UUID]bool{*id: true}
+	if goal.Team {
+		mine = subtreeIDs(f.ctx, *id)
 	}
-	// tren 6 bulan terakhir (pembayaran masuk pribadi)
 	type trend struct {
 		Period string  `json:"period"`
 		Base   float64 `json:"base"`
@@ -84,7 +97,7 @@ func (h *SalesHandler) MyIncentive(c *gin.Context) {
 		evs := f.ctx.events(ps.AddDate(0, -5, 0), ps.AddDate(0, 1, 0))
 		sum := map[string]float64{}
 		for _, e := range evs {
-			if s := f.ctx.sellerOf(e.RepID, e.CustomerID); s != nil && *s == *id {
+			if s := f.ctx.sellerOf(e.RepID, e.CustomerID); s != nil && mine[*s] {
 				sum[e.Date.In(ps.Location()).Format("2006-01")] += e.Base
 			}
 		}
@@ -94,6 +107,7 @@ func (h *SalesHandler) MyIncentive(c *gin.Context) {
 		}
 	}
 	out["trend"] = trends
+	out["month_ended"] = !f.ctx.end.After(time.Now())
 	utils.SendSuccess(c, "Insentif saya", out)
 }
 
@@ -109,12 +123,12 @@ func (h *SalesHandler) MyIncentiveCustomers(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	scope := map[uuid.UUID]bool{*id: true}
-	if c.Query("scope") == "team" {
-		scope = subtreeIDs(ctx, *id)
-	}
+	scope := newSalesScope(companyID, c.MustGet("user_id").(uuid.UUID), c.Query("scope") == "team")
 	recv := map[uuid.UUID][2]float64{} // pelanggan → [piutang, lewat batas]
 	for _, inv := range openInvoices(ctx) {
+		if inv.SellerID == nil || !scope.hasRep(*inv.SellerID) { // tagihan sales lain untuk pelanggan yang sama
+			continue
+		}
 		v := recv[inv.CustomerID]
 		v[0] += inv.Remaining
 		if inv.Overdue {
@@ -133,21 +147,22 @@ func (h *SalesHandler) MyIncentiveCustomers(c *gin.Context) {
 		SalesName   string    `json:"sales_name"`
 		Outstanding float64   `json:"outstanding"`
 		Overdue     float64   `json:"overdue"`
+		Owned       bool      `json:"-"`
+		CustomerCare
 	}
 	var all []row
 	database.DB.Raw(`SELECT c.id, c.code, c.name, COALESCE(c.address, '') AS address, COALESCE(c.city, '') AS city, COALESCE(c.phone, '') AS phone,
-			COALESCE(t.name, '') AS territory
+			COALESCE(t.name, '') AS territory, c.sales_rep_id IS NOT NULL AS owned, `+customerCareCols+`
 		FROM customers c LEFT JOIN territories t ON t.id = c.territory_id
-		WHERE c.company_id = ? AND c.deleted_at IS NULL AND c.is_active = true ORDER BY c.name`, companyID).Scan(&all)
+		WHERE c.company_id = ? AND c.deleted_at IS NULL AND c.is_active = true AND ? ORDER BY c.name`, companyID, scope.customer("c")).Scan(&all)
 	out := []row{}
 	for _, r := range all {
-		s := ctx.sellerOf(nil, r.ID)
-		if s == nil || !scope[*s] {
-			continue
+		if s := ctx.sellerOf(nil, r.ID); s != nil {
+			r.SalesName = ctx.reps[*s].Name
 		}
-		r.SalesName = ctx.reps[*s].Name
 		v := recv[r.ID]
 		r.Outstanding, r.Overdue = round2(v[0]), round2(v[1])
+		r.fill(ctx.scheme, r.Owned)
 		out = append(out, r)
 	}
 	utils.SendSuccess(c, "Pelanggan saya", out)
@@ -208,7 +223,7 @@ func (h *SalesHandler) MyIncentiveSlips(c *gin.Context) {
 	var rows []row
 	database.DB.Raw(`SELECT p.id AS period_id, p.period, p.status, x.total_amount, COALESCE(x.payment_no, '') AS payment_no
 		FROM incentive_payouts x JOIN incentive_periods p ON p.id = x.period_id AND p.deleted_at IS NULL
-		WHERE x.sales_rep_id = ? AND x.deleted_at IS NULL AND p.status <> ? ORDER BY p.period DESC`, *id, models.IncentiveDraft).Scan(&rows)
+		WHERE x.sales_rep_id = ? AND x.deleted_at IS NULL AND p.status <> ? AND (x.total_amount <> 0 OR x.personal_base <> 0 OR x.team_base <> 0) ORDER BY p.period DESC`, *id, models.IncentiveDraft).Scan(&rows)
 	if rows == nil {
 		rows = []row{}
 	}
@@ -226,7 +241,7 @@ func (h *SalesHandler) MyIncentiveSlip(c *gin.Context) {
 		return
 	}
 	if p.Status == models.IncentiveDraft {
-		utils.SendError(c, http.StatusBadRequest, "Slip tersedia setelah insentif disetujui", nil)
+		utils.SendError(c, http.StatusBadRequest, "Slip tersedia setelah insentif dikunci", nil)
 		return
 	}
 	utils.SendSuccess(c, "Slip insentif", slipPayload(p, *id))

@@ -107,7 +107,7 @@ func (h *PurchaseHandler) GetPurchaseOrders(c *gin.Context) {
 
 	// Sorting
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	switch strings.ToLower(sortBy) {
 	case "no_transaksi", "order_no", "code", "kode":
 		query = query.Order("purchase_orders.order_no " + sortDir)
@@ -897,7 +897,7 @@ func (h *PurchaseHandler) GetPurchases(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	switch strings.ToLower(sortBy) {
 	case "no_transaksi", "invoice_no", "code", "kode":
 		query = query.Order("purchases.invoice_no " + sortDir)
@@ -3442,7 +3442,7 @@ func (h *PurchaseHandler) GetPurchaseReturns(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	switch strings.ToLower(sortBy) {
 	case "no_transaksi", "return_no":
 		query = query.Order("purchase_returns.return_no " + sortDir)
@@ -5400,7 +5400,7 @@ func (h *PurchaseHandler) GetSupplierPayments(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	switch strings.ToLower(sortBy) {
 	case "no_transaksi", "payment_no":
 		query = query.Order("supplier_payments.payment_no " + sortDir)
@@ -6923,6 +6923,9 @@ func (h *PurchaseHandler) GetCheapestPrice(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "product_id tidak valid", nil)
 		return
 	}
+	// Filter bulan / tahun faktur (kosong = semua): harga terakhir per supplier di dalam periode itu
+	month, _ := strconv.Atoi(c.Query("month"))
+	year, _ := strconv.Atoi(c.Query("year"))
 	type row struct {
 		SupplierID   uuid.UUID `json:"supplier_id"`
 		SupplierCode string    `json:"supplier_code"`
@@ -6949,13 +6952,14 @@ func (h *PurchaseHandler) GetCheapestPrice(c *gin.Context) {
 			WHERE p.company_id = ? AND pi.product_id = ? AND pi.qty > 0
 			  AND p.deleted_at IS NULL AND pi.deleted_at IS NULL AND COALESCE(p.status, '') <> 'CANCELLED'
 			  AND (p.is_verified = true OR p.verification_status IN ('APPROVED', 'SELESAI'))
+			  AND (? = 0 OR EXTRACT(MONTH FROM p.date) = ?) AND (? = 0 OR EXTRACT(YEAR FROM p.date) = ?)
 		)
 		SELECT DISTINCT ON (h.supplier_id) h.supplier_id, s.code AS supplier_code, s.name AS supplier_name,
 			h.invoice_no, h.date, ROUND(h.base_price::numeric, 2) AS base_price,
 			COALESCE((SELECT u.name FROM products pr JOIN units u ON u.id = pr.base_unit_id WHERE pr.id = ?), '') AS base_unit,
 			COUNT(*) OVER (PARTITION BY h.supplier_id) AS buy_count
 		FROM h JOIN suppliers s ON s.id = h.supplier_id
-		ORDER BY h.supplier_id, h.date DESC, h.created_at DESC`, companyID, productID, productID).Scan(&rows).Error
+		ORDER BY h.supplier_id, h.date DESC, h.created_at DESC`, companyID, productID, month, month, year, year, productID).Scan(&rows).Error
 	if err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil harga termurah", err.Error())
 		return
@@ -6990,5 +6994,9 @@ func (h *PurchaseHandler) GetCheapestPrice(c *gin.Context) {
 	if convPrice > 0 {
 		defPrice = convPrice
 	}
-	utils.SendSuccess(c, "Harga beli terakhir per supplier", gin.H{"rows": rows, "default_price": defPrice, "unit_name": unitName})
+	years := []int{} // pilihan tahun: hanya tahun yang ada pembeliannya
+	database.DB.Raw(`SELECT DISTINCT EXTRACT(YEAR FROM p.date)::int AS y FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id
+		WHERE p.company_id = ? AND pi.product_id = ? AND pi.qty > 0 AND p.deleted_at IS NULL AND pi.deleted_at IS NULL AND COALESCE(p.status, '') <> 'CANCELLED'
+		  AND (p.is_verified = true OR p.verification_status IN ('APPROVED', 'SELESAI')) ORDER BY y DESC`, companyID, productID).Scan(&years)
+	utils.SendSuccess(c, "Harga beli terakhir per supplier", gin.H{"rows": rows, "default_price": defPrice, "unit_name": unitName, "years": years})
 }

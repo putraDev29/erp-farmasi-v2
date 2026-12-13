@@ -23,6 +23,7 @@ import {
   PackageCheck,
 } from "lucide-react";
 import { useAuthStore } from "@/lib/auth-store";
+import { useAccess } from "@/lib/access";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
@@ -37,6 +38,8 @@ interface SubMenuItem {
   href: string;
   /** hanya tampil pada jenis unit tertentu */
   only?: "PBF" | "APOTEK";
+  /** dipakai bila pengguna tidak boleh membuka href tetapi boleh membuka halaman ini */
+  altHref?: string;
   children?: NestedSubItem[];
 }
 
@@ -164,26 +167,7 @@ const menuItems: MenuItem[] = [
           { title: "Status Lunas BG/Cek", href: "/sales/payments/bg-check-status" },
         ],
       },
-      {
-        title: "Komisi Sales",
-        href: "/sales/commissions",
-        children: [
-          { title: "Daftar Pembayaran", href: "/sales/commissions" },
-          { title: "Status Lunas BG/Cek", href: "/sales/commissions/bg-check-status" },
-        ],
-      },
-      {
-        title: "Insentif Sales",
-        href: "/sales/incentive",
-        children: [
-          { title: "Struktur Tim", href: "/sales/incentive/structure" },
-          { title: "Pencapaian", href: "/sales/incentive/achievement" },
-          { title: "Piutang per Sales", href: "/sales/incentive/receivables" },
-          { title: "Hitung & Bayar Insentif", href: "/sales/incentive" },
-          { title: "Pelanggan per Sales", href: "/sales/incentive/customers" },
-          { title: "Skema Insentif", href: "/sales/incentive/scheme" },
-        ],
-      },
+      { title: "Insentif Sales", href: "/sales/incentive", altHref: "/sales/commissions" },
       { title: "Faktur Pajak Keluaran", href: "/sales/tax-invoices" },
       // { title: "Ekspor CSV/XML Faktur Pajak", href: "/sales/tax-export" },
       { title: "Terminal Harga", href: "/sales/price-terminal" },
@@ -315,6 +299,7 @@ const menuItems: MenuItem[] = [
         ],
       },
       { title: "Log Aktivitas", href: "/settings/audit-logs" },
+      { title: "Aktivitas Login", href: "/settings/login-activity" },
       { title: "Daftar Modul Terbuka", href: "/settings/open-modules" },
       {
         title: "Import Data",
@@ -359,6 +344,21 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuthStore();
+  const access = useAccess();
+  // Menu hanya menampilkan halaman yang boleh dibuka (Pengaturan > Kelompok Akses User)
+  const visibleMenu: MenuItem[] = menuItems
+    .map((item) => {
+      if (!item.subItems?.length) return item;
+      const subItems = item.subItems
+        .map((sub) => {
+          if (!sub.children?.length) return sub.altHref && !access.canOpenPath(sub.href) ? { ...sub, href: sub.altHref } : sub;
+          const children = sub.children.filter((ch) => access.canOpenPath(ch.href));
+          return children.length ? { ...sub, href: children[0].href, children } : null;
+        })
+        .filter((sub): sub is SubMenuItem => !!sub && (!!sub.children?.length || access.canOpenPath(sub.href)));
+      return subItems.length ? { ...item, subItems } : null;
+    })
+    .filter((item): item is MenuItem => !!item && (!!item.subItems?.length || !item.href || access.canOpenPath(item.href)));
   const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
   const [pendingPath, setPendingPath] = useState<string | null>(null);
 
@@ -379,7 +379,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
     staleTime: 300000,
   });
 
-  const brandName = generalSettings?.app_brand_name || "Ketoko.co.id";
+  const brandName = generalSettings?.app_brand_name || "ApotekPro";
   const brandSubtitle = generalSettings?.app_brand_subtitle || "ERP & POS";
 
   useEffect(() => {
@@ -456,8 +456,6 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
     "Retur Penjualan": pathname.startsWith("/sales/returns"),
     Point: pathname.startsWith("/sales/points"),
     "Bayar Piutang": pathname.startsWith("/sales/payments"),
-    "Komisi Sales": pathname.startsWith("/sales/commissions"),
-    "Insentif Sales": pathname.startsWith("/sales/incentive"),
     // Persediaan sub-groups
     "Item Transfer": pathname.includes("/inventory/transfer"),
     // Akuntansi sub-groups
@@ -538,7 +536,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
 
       {/* 3. SCROLLABLE MENU HIERARCHY */}
       <div className="flex-1 overflow-y-auto px-2 py-1.5 space-y-0.5 text-xs scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent">
-        {menuItems.map((item) => {
+        {visibleMenu.map((item) => {
           const Icon = item.icon;
           const hasSubs = item.subItems && item.subItems.length > 0;
           const isGroupOpen = openGroups[item.title];
@@ -616,6 +614,8 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
                     const isSubActive =
                       pathname === sub.href ||
                       pendingPath === sub.href ||
+                      (!!sub.altHref && (pathname.startsWith("/sales/incentive") || pathname.startsWith("/sales/commissions"))) ||
+                      (sub.href === "/purchasing/tax-invoices" && pathname.startsWith("/purchasing/tax-invoices/")) ||
                       (sub.href === "/master/items" &&
                         (pathname.startsWith("/master/items") || pathname === "/itemad")) ||
                       (sub.href === "/inventory/stock-card" &&

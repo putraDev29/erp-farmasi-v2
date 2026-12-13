@@ -34,7 +34,12 @@ type wsClient struct {
 	send      chan []byte
 	companyID uuid.UUID
 	web       bool // tab browser web ERP (bukan HP)
+	userID    uuid.UUID
+	sales     bool // akun sales: kabar unit usaha disaring SalesWebFilter
 }
+
+// SalesWebFilter: kabar ini boleh diterima akun sales tersebut (hanya data sendiri / tim). Diisi paket handlers.
+var SalesWebFilter func(userID, companyID uuid.UUID, payload interface{}) bool
 
 type realtimeHub struct {
 	mu      sync.RWMutex
@@ -45,8 +50,8 @@ var Realtime = &realtimeHub{clients: map[uuid.UUID]map[*wsClient]bool{}}
 
 // Serve menjalankan koneksi WebSocket milik userID sampai terputus.
 // web=true untuk tab web ERP (menerima kabar aktivitas picking per unit usaha).
-func (h *realtimeHub) Serve(conn *websocket.Conn, userID, companyID uuid.UUID, web bool) {
-	cl := &wsClient{conn: conn, send: make(chan []byte, 32), companyID: companyID, web: web}
+func (h *realtimeHub) Serve(conn *websocket.Conn, userID, companyID uuid.UUID, web, sales bool) {
+	cl := &wsClient{conn: conn, send: make(chan []byte, 32), companyID: companyID, web: web, userID: userID, sales: sales}
 	h.mu.Lock()
 	if h.clients[userID] == nil {
 		h.clients[userID] = map[*wsClient]bool{}
@@ -125,16 +130,30 @@ func (h *realtimeHub) SendToCompanyWeb(companyID uuid.UUID, payload interface{})
 		return
 	}
 	h.mu.RLock()
-	defer h.mu.RUnlock()
+	var targets []*wsClient
 	for _, set := range h.clients {
 		for cl := range set {
-			if !cl.web || cl.companyID != companyID {
+			if cl.web && cl.companyID == companyID {
+				targets = append(targets, cl)
+			}
+		}
+	}
+	h.mu.RUnlock()
+	allow := map[uuid.UUID]bool{}
+	for _, cl := range targets {
+		if cl.sales {
+			ok, done := allow[cl.userID]
+			if !done {
+				ok = SalesWebFilter != nil && SalesWebFilter(cl.userID, companyID, payload)
+				allow[cl.userID] = ok
+			}
+			if !ok {
 				continue
 			}
-			select {
-			case cl.send <- msg:
-			default:
-			}
+		}
+		select {
+		case cl.send <- msg:
+		default:
 		}
 	}
 }

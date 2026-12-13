@@ -37,11 +37,11 @@ export default function SystemInfoPage() {
       {/* CONTENT AREA */}
       <div className="flex-1 p-6 overflow-y-auto space-y-6 flex flex-col justify-between">
         <div className="space-y-6 max-w-7xl w-full mx-auto">
-          {/* PURPLE HERO BANNER (Ketoko style) */}
+          {/* PURPLE HERO BANNER (ApotekPro style) */}
           <div className="w-full h-32 rounded-lg bg-gradient-to-r from-[#7c1d7e] via-[#89238c] to-[#6d166e] flex items-center justify-between px-8 text-white shadow-md">
             <h1 className="text-xl font-bold tracking-tight">Informasi Sistem</h1>
             <span className="text-3xl font-black tracking-tight drop-shadow-xs">
-              Ketoko.co.id
+              ApotekPro
             </span>
           </div>
 
@@ -58,7 +58,7 @@ export default function SystemInfoPage() {
                   <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
                     Nama Aplikasi
                   </div>
-                  <div className="font-semibold text-slate-800">Ketoko.co.id</div>
+                  <div className="font-semibold text-slate-800">ApotekPro</div>
                 </div>
                 <div>
                   <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
@@ -170,7 +170,7 @@ export default function SystemInfoPage() {
 
         {/* FOOTER TEXT */}
         <div className="text-center text-[11px] text-slate-400 py-4">
-          Aplikasi ini dibuat oleh: Inspirasibiz / Inspirasi Media Kreatif
+          ApotekPro: ERP Farmasi, PBF &amp; Apotek
         </div>
       </div>
     </div>

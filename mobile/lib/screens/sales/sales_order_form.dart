@@ -28,7 +28,8 @@ const _specialClasses = {'NARKOTIKA', 'PSIKOTROPIKA', 'PREKURSOR', 'OOT'};
 class NewOrderTab extends StatefulWidget {
   final bool active; // tab ini sedang tampil (tombol kembali HP mundur satu langkah)
   final VoidCallback onSubmitted;
-  const NewOrderTab({super.key, required this.active, required this.onSubmitted});
+  final SalesOrderDetail? edit; // pesanan sendiri yang diubah (belum diproses Admin)
+  const NewOrderTab({super.key, this.active = true, required this.onSubmitted, this.edit});
 
   @override
   State<NewOrderTab> createState() => _NewOrderTabState();
@@ -90,9 +91,63 @@ class _NewOrderTabState extends State<NewOrderTab> {
         if (_warehouseId.isEmpty && o.warehouses.isNotEmpty) _warehouseId = o.warehouses.first.id;
         if (!o.spTypes.any((t) => t.code == _spCode)) _spCode = o.spTypes.first.code;
       });
+      if (widget.edit != null && _customer == null) await _fillFromOrder(widget.edit!.order);
     } catch (e) {
       if (mounted) setState(() => _optError = _err(e));
     }
+  }
+
+  /// Isi form dari pesanan yang diubah. Stok & batas harga diambil ulang dari server.
+  Future<void> _fillFromOrder(Map<String, dynamic> so) async {
+    double n(dynamic v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
+    Map<String, dynamic> m(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : {};
+    final cust = m(so['customer']);
+    final wh = '${so['warehouse_id'] ?? ''}', sp = '${so['customer_sp_type'] ?? ''}';
+    if (wh.isNotEmpty && _opt!.warehouses.any((w) => w.id == wh)) _warehouseId = wh;
+    if (_opt!.spTypes.any((t) => t.code == sp)) _spCode = sp;
+    final lines = <CartLine>[];
+    for (final raw in (so['items'] as List? ?? [])) {
+      final it = m(raw), p = m(it['product']);
+      final unitId = '${it['unit_id']}', price = n(it['unit_price']), qty = n(it['qty']);
+      final now = (await SalesAppService.products('${p['code'] ?? ''}', warehouseId: _warehouseId)).where((x) => x.id == '${it['product_id']}').firstOrNull;
+      final sameUnit = now != null && now.unitId == unitId;
+      lines.add(CartLine(
+        SalesProduct.fromJson({
+          'id': it['product_id'],
+          'code': p['code'],
+          'name': p['name'],
+          'unit_id': unitId,
+          'unit_name': m(it['unit'])['name'],
+          'drug_class': p['drug_classification'],
+          'price': price,
+          // satuan lain (mis. box dari web): stok & batas harga per satuan dasar tidak bisa dibandingkan, server yang memeriksa
+          'stock': sameUnit ? now.stock : (now == null ? 0 : double.infinity),
+          'min_price': sameUnit ? now.minPrice : 0,
+        }),
+        qty,
+      )
+        ..discPercent = price * qty > 0 ? n(it['discount']) / (price * qty) * 100 : 0
+        ..batchNumber = '${it['batch_number'] ?? ''}'
+        ..batchExpired = DateTime.tryParse('${it['expired_date']}'));
+    }
+    if (!mounted) return;
+    String t(dynamic v) => n(v) > 0 ? _q(n(v)) : '';
+    setState(() {
+      _cart.addAll(lines);
+      _customer = SalesCustomer.fromJson({...cust, 'apj_sipa_no': cust['apj_sipa_number']});
+      _delivery = so['delivery_method'] == 'DIAMBIL' ? 'DIAMBIL' : 'DIKIRIM';
+      _date = DateTime.tryParse('${so['date']}')?.toLocal() ?? _date;
+      _deliveryDate = DateTime.tryParse('${so['delivery_date'] ?? so['customer_sp_date']}')?.toLocal() ?? _deliveryDate;
+      _tax = n(so['tax_percent']);
+      _taxInclude = so['tax_include'] == true;
+      _spNo.text = '${so['customer_sp_number'] ?? ''}';
+      _notes.text = '${so['notes'] ?? ''}';
+      _pot.text = t(so['discount_percent']);
+      _potNota.text = t(so['nota_discount_percent']);
+      if (!_usePercent) _nominal.text = t(so['discount']);
+      _fee.text = t(so['shipping_fee']);
+      _step = 3;
+    });
   }
 
   void _snack(String m) => ScaffoldMessenger.of(context)
@@ -115,8 +170,8 @@ class _NewOrderTabState extends State<NewOrderTab> {
 
   CartLine? _lineOf(SalesProduct p) => _cart.where((l) => l.product.id == p.id).firstOrNull;
 
-  void _setQty(SalesProduct p, double qty) {
-    final l = _lineOf(p);
+  void _setQty(SalesProduct p, double qty, [CartLine? line]) {
+    final l = line ?? _lineOf(p);
     final cls = p.drugClass.toUpperCase();
     if (l == null && _specialClasses.contains(cls) && _sp.drugClass != cls) {
       _snack('${p.name} termasuk $cls. Pilih Jenis SP $cls di langkah 2, dan buat pesanan terpisah dari obat lain.');
@@ -130,7 +185,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
     }
     setState(() {
       if (qty <= 0) {
-        _cart.removeWhere((x) => x.product.id == p.id);
+        _cart.remove(l);
       } else if (l == null) {
         _cart.add(CartLine(p, qty));
       } else {
@@ -174,7 +229,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
     if (src == null) return;
     try {
       if (src == 'cam') {
-        final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 75, maxWidth: 2000);
+        final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600, maxHeight: 1600);
         if (x != null && mounted) setState(() => _spFiles.add((path: x.path, name: 'Foto SP ${_spFiles.length + 1}')));
       } else {
         final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf']);
@@ -230,7 +285,8 @@ class _NewOrderTabState extends State<NewOrderTab> {
         'discount_percent': _num(_pot.text),
         'nota_discount_percent': _num(_potNota.text),
         'shipping_fee': _num(_fee.text),
-      }, _cart);
+        if (widget.edit != null) 'pbf_origin_invoice_no': widget.edit!.order['pbf_origin_invoice_no'] ?? '',
+      }, _cart, editId: widget.edit?.progress.id);
       // Pesanan sudah tersimpan: kegagalan unggah foto tidak boleh membuat pesanan terkirim dua kali.
       while (_spFiles.isNotEmpty) {
         try {
@@ -253,8 +309,8 @@ class _NewOrderTabState extends State<NewOrderTab> {
         context: context,
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.check_circle, color: AppTheme.primaryDark, size: 54),
-          title: const Text('Pesanan terkirim'),
-          content: Text('${so.orderNo} untuk ${_customer!.name}.\nAdmin akan memproses. Pantau di Pesanan Saya.', textAlign: TextAlign.center),
+          title: Text(widget.edit == null ? 'Pesanan terkirim' : 'Perubahan tersimpan'),
+          content: Text('${so.orderNo} untuk ${_customer!.name}.\nAdmin akan memproses. Pantau di menu Pesanan.', textAlign: TextAlign.center),
           actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
         ),
       );
@@ -283,10 +339,32 @@ class _NewOrderTabState extends State<NewOrderTab> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.edit != null && _customer == null && !_sending) {
+      return Center(
+        child: _optError == null
+            ? const CircularProgressIndicator()
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(_optError!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.error)),
+                TextButton(onPressed: _loadOptions, child: const Text('Coba lagi')),
+              ]),
+      );
+    }
     return PopScope(
-      canPop: !widget.active || _step == 0,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_sending) setState(() => _step--);
+      canPop: !widget.active || (_step == 0 && _cart.isEmpty),
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _sending) return;
+        if (_step > 0 && widget.edit == null) return setState(() => _step--);
+        final nav = Navigator.of(context);
+        final yes = widget.edit == null
+            ? await _ask('Tutup pesanan?', 'Daftar obat yang sudah dipilih (${_cart.length}) akan hilang.', 'Tutup')
+            : await _ask('Tutup tanpa menyimpan?', 'Perubahan yang belum disimpan akan hilang.', 'Tutup');
+        if (yes && mounted) {
+          setState(() {
+            _cart.clear();
+            _step = 0;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) => nav.maybePop());
+        }
       },
       child: Column(children: [
         _stepper(),
@@ -316,18 +394,10 @@ class _NewOrderTabState extends State<NewOrderTab> {
       padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
       child: Column(children: [
         Row(children: [
-          if (_step > 0)
-            IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.arrow_back),
-                onPressed: _sending ? null : () => setState(() => _step--))
-          else
-            const SizedBox(width: 12),
-          const Text('Buat Pesanan', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Expanded(
-            child: Text(_step > 0 ? _customer?.name ?? '' : '',
-                textAlign: TextAlign.right, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+            child: Text(_step > 0 ? _customer?.name ?? '' : 'Pilih pelanggan',
+                overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
           ),
           const SizedBox(width: 8),
         ]),
@@ -382,7 +452,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
             icon: _sending
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                 : Icon(last ? Icons.send : Icons.arrow_forward),
-            label: Text(last ? 'Kirim Pesanan' : (_step == 1 ? 'Pilih Obat' : 'Periksa'),
+            label: Text(last ? (widget.edit == null ? 'Kirim Pesanan' : 'Simpan') : (_step == 1 ? 'Pilih Obat' : 'Periksa'),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
           ),
         ),
@@ -483,7 +553,10 @@ class _NewOrderTabState extends State<NewOrderTab> {
         _dateField('Tanggal kirim', _deliveryDate, (d) => _deliveryDate = d),
       ]),
       _card('Data pesanan', [
-        _dateField('Tanggal pesanan', _date, (d) => _date = d),
+        if (widget.edit == null)
+          _dateField('Tanggal pesanan', _date, (d) => _date = d)
+        else
+          InputDecorator(decoration: _dec('Tanggal pesanan', icon: Icons.lock_outline), child: Text(_tgl(_date))),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           key: ValueKey('$_warehouseId$_resetTick'),
@@ -629,7 +702,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
                       style: TextStyle(fontSize: 11.5, color: AppTheme.primaryDark, fontWeight: FontWeight.w600)),
                 ]),
               ),
-              _QtyStepper(qty: l.qty, onChanged: (v) => _setQty(l.product, v)),
+              _QtyStepper(qty: l.qty, onChanged: (v) => _setQty(l.product, v, l)),
             ]),
           ),
         ),

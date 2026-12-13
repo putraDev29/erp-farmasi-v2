@@ -6,16 +6,27 @@ import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { X, Printer } from "lucide-react";
 import { api } from "@/lib/api";
+import { withBusy } from "@/lib/busy";
 import { levelOf, periodLabel, rupiah } from "./incentiveShared";
 
 export const KIND_LABEL: Record<string, { label: string; cls: string }> = {
   PENJUALAN: { label: "Penjualan sendiri", cls: "text-emerald-700" },
-  OVERRIDE: { label: "Override tim", cls: "text-sky-700" },
+  OVERRIDE: { label: "Insentif tim", cls: "text-sky-700" },
   RETUR: { label: "Retur", cls: "text-rose-600" },
-  POTONGAN: { label: "Potongan tagihan macet", cls: "text-rose-700" },
-  PENGEMBALIAN: { label: "Pengembalian potongan", cls: "text-emerald-700" },
+  OUTLET: { label: "Bonus outlet baru", cls: "text-violet-700" },
+  POTONGAN: { label: "Ganti faktur belum lunas", cls: "text-rose-700" },
+  PENGEMBALIAN: { label: "Penggantian dikembalikan", cls: "text-emerald-700" },
   SALDO: { label: "Saldo minus periode lalu", cls: "text-rose-700" },
 };
+
+/** Asal insentif seseorang, dipakai di rincian, slip, dan dashboard supaya namanya sama. */
+export const payoutParts = (p: any): [string, number][] =>
+  ([
+    ["Insentif penjualan sendiri", p?.sales_amount], ["Insentif tim", p?.override_amount], ["Bonus omzet", p?.bonus_amount], ["Bonus outlet baru", p?.outlet_amount],
+    ["Retur", p?.return_amount], ["Ganti faktur belum lunas", p?.overdue_amount], ["Penggantian dikembalikan", p?.refund_amount], ["Saldo minus periode lalu", p?.carry_amount],
+  ] as [string, any][]).map(([k, v]) => [k, Number(v) || 0] as [string, number]).filter(([, v]) => v !== 0);
+
+const pctSum = (a: any, b: any) => (Number(b) ? `${Number(a)}% + ${Number(b)}%` : `${Number(a) || 0}%`);
 
 const fmtDate = (d: string) => (d ? new Date(d).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "-");
 
@@ -30,7 +41,7 @@ export function LinesTable({ lines }: { lines: any[] }) {
           <th className="py-1.5 px-2 text-left">Dokumen</th>
           <th className="py-1.5 px-2 text-left">Pelanggan</th>
           <th className="py-1.5 px-2 text-left">Penjual</th>
-          <th className="py-1.5 px-2 text-right">Dasar</th>
+          <th className="py-1.5 px-2 text-right">Omzet lunas</th>
           <th className="py-1.5 px-2 text-right">Tarif</th>
           <th className="py-1.5 px-2 text-right">Insentif</th>
         </tr>
@@ -49,7 +60,7 @@ export function LinesTable({ lines }: { lines: any[] }) {
               <td className="py-1 px-2">{l.customer || "-"}</td>
               <td className="py-1 px-2 whitespace-nowrap">{l.source_name || "-"}</td>
               <td className="py-1 px-2 text-right font-mono">{l.base ? rupiah(l.base) : "-"}</td>
-              <td className="py-1 px-2 text-right font-mono">{l.rate ? `${Number(l.rate)}%` : "-"}</td>
+              <td className="py-1 px-2 text-right font-mono">{l.base ? pctSum(l.rate, l.bonus_rate) : "-"}</td>
               <td className={`py-1 px-2 text-right font-mono font-semibold ${l.amount < 0 ? "text-rose-600" : ""}`}>{rupiah(l.amount)}</td>
             </tr>
           );
@@ -61,25 +72,20 @@ export function LinesTable({ lines }: { lines: any[] }) {
 
 export function PayoutSummary({ p }: { p: any }) {
   if (!p) return null;
-  const items = [
-    ["Penjualan sendiri", p.sales_amount],
-    ["Override tim", p.override_amount],
-    ["Retur", p.return_amount],
-    ["Potongan tagihan macet", p.overdue_amount],
-    ["Pengembalian potongan", p.refund_amount],
-    ["Saldo minus periode lalu", p.carry_amount],
-  ].filter(([, v]) => Number(v));
+  const items = payoutParts(p);
+  const lead = p.level !== "SALES";
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
       <div className="bg-slate-50 border border-slate-200 rounded p-2">
-        <div className="text-slate-500">Pembayaran masuk (pribadi)</div>
-        <div className="font-bold font-mono">{rupiah(p.personal_base)}</div>
-        {Number(p.target) > 0 && <div className="text-slate-500">Target {rupiah(p.target)} • {Number(p.achievement_pct).toFixed(1)}%</div>}
+        <div className="text-slate-500">Omzet lunas {lead ? "tim" : "sendiri"}</div>
+        <div className="font-bold font-mono">{rupiah(lead ? p.team_base : p.personal_base)}</div>
+        <div className="text-slate-500">{Number(lead ? p.team_target : p.target) > 0 ? `Target ${rupiah(lead ? p.team_target : p.target)} • ${Number(lead ? p.team_pct : p.achievement_pct)}%` : "Target belum diisi"}</div>
       </div>
       <div className="bg-slate-50 border border-slate-200 rounded p-2">
-        <div className="text-slate-500">Tarif sales</div>
-        <div className="font-bold">{Number(p.sales_rate)}%</div>
-        {Number(p.team_base) !== 0 && <div className="text-slate-500">Dasar tim {rupiah(p.team_base)}</div>}
+        <div className="text-slate-500">Insentif + bonus omzet</div>
+        <div className="font-bold">{lead ? pctSum(p.team_rate, p.team_bonus_rate) : pctSum(p.sales_rate, p.sales_bonus_rate)}</div>
+        <div className="text-slate-500">Outlet baru {lead ? `tim ${Number(p.team_outlet_count) || 0}` : `${Number(p.outlet_count) || 0} dari ${Number(p.outlet_target) || 0}`}</div>
+        {lead && Number(p.personal_base) !== 0 && <div className="text-slate-500">Jual sendiri {rupiah(p.personal_base)} × {pctSum(p.sales_rate, p.sales_bonus_rate)}</div>}
       </div>
       <div className="bg-slate-50 border border-slate-200 rounded p-2 space-y-0.5">
         {items.length === 0 ? <div className="text-slate-400">-</div> : items.map(([k, v]) => (
@@ -130,6 +136,7 @@ const rp = (n: any) => rupiah(Number(n) || 0);
 
 /** Cetak slip insentif (data dari /sales-incentive/periods/:id/slip/:rep atau /me/slips/:id). */
 export async function printIncentiveSlip(url: string) {
+  return withBusy("Menyiapkan cetakan...", async () => {
   const w = window.open("", "_blank", "width=900,height=700");
   if (!w) return alert("Popup diblokir browser. Izinkan popup untuk mencetak.");
   w.document.write("<p style='font-family:sans-serif'>Menyiapkan slip...</p>");
@@ -139,11 +146,10 @@ export async function printIncentiveSlip(url: string) {
     const rows = (d.lines || []).map((l: any) => `<tr>
       <td>${esc(new Date(l.date).toLocaleDateString("id-ID"))}</td><td>${esc((KIND_LABEL[l.kind] || { label: l.kind }).label)}</td>
       <td>${esc(l.ref_no)}${l.note ? `<div class="n">${esc(l.note)}</div>` : ""}</td><td>${esc(l.customer || "-")}</td><td>${esc(l.source_name || "-")}</td>
-      <td class="r">${l.base ? rp(l.base) : "-"}</td><td class="r">${l.rate ? Number(l.rate) + "%" : "-"}</td><td class="r">${rp(l.amount)}</td></tr>`).join("");
-    const sum = [
-      ["Penjualan sendiri", p.sales_amount], ["Override tim", p.override_amount], ["Retur", p.return_amount],
-      ["Potongan tagihan macet", p.overdue_amount], ["Pengembalian potongan", p.refund_amount], ["Saldo minus periode lalu", p.carry_amount],
-    ].filter(([, v]) => Number(v)).map(([k, v]) => `<tr><td>${k}</td><td class="r">${rp(v)}</td></tr>`).join("");
+      <td class="r">${l.base ? rp(l.base) : "-"}</td><td class="r">${l.base ? pctSum(l.rate, l.bonus_rate) : "-"}</td><td class="r">${rp(l.amount)}</td></tr>`).join("");
+    const lead = p.level && p.level !== "SALES";
+    const target = Number(lead ? p.team_target : p.target) || 0;
+    const sum = payoutParts(p).map(([k, v]) => `<tr><td>${k}</td><td class="r">${rp(v)}</td></tr>`).join("");
     const css = `body{font-family:Arial,sans-serif;font-size:12px;margin:18px;color:#111}h2{margin:0}
       .hd{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:10px}
       table{width:100%;border-collapse:collapse}th,td{border:1px solid #555;padding:4px 6px;text-align:left;vertical-align:top}.r{text-align:right}
@@ -155,17 +161,18 @@ export async function printIncentiveSlip(url: string) {
       <div style="text-align:right"><h2>SLIP INSENTIF SALES</h2><div>Periode ${esc(periodLabel(d.period?.period))}</div><div>Status: ${esc(d.period?.status)}</div></div></div>
       <table class="info"><tr><td>Nama</td><td><b>${esc(p.name)}</b> (${esc(p.code)})</td><td>Level</td><td>${esc(levelOf(p.level).label)}</td></tr>
       <tr><td>Wilayah</td><td>${esc(p.territory_name || "-")}</td><td>Atasan</td><td>${esc(p.parent_name || "-")}</td></tr>
-      <tr><td>Target</td><td>${Number(p.target) > 0 ? rp(p.target) : "-"}</td><td>Pembayaran masuk</td><td>${rp(p.personal_base)} ${Number(p.target) > 0 ? `(${Number(p.achievement_pct).toFixed(1)}%)` : ""}</td></tr>
-      <tr><td>Tarif sales</td><td>${Number(p.sales_rate)}%</td><td>Dasar tim</td><td>${rp(p.team_base)}</td></tr></table>
-      <h3>Rincian</h3><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Dokumen</th><th>Pelanggan</th><th>Penjual</th><th class="r">Dasar</th><th class="r">Tarif</th><th class="r">Insentif</th></tr></thead><tbody>${rows || `<tr><td colspan="8">-</td></tr>`}</tbody></table>
+      <tr><td>Target ${lead ? "tim" : ""}</td><td>${target > 0 ? rp(target) : "-"}</td><td>Omzet lunas ${lead ? "tim" : ""}</td><td>${rp(lead ? p.team_base : p.personal_base)} ${target > 0 ? `(${Number(lead ? p.team_pct : p.achievement_pct)}%)` : ""}</td></tr>
+      <tr><td>Insentif + bonus</td><td>${lead ? pctSum(p.team_rate, p.team_bonus_rate) : pctSum(p.sales_rate, p.sales_bonus_rate)}</td><td>Outlet baru</td><td>${Number(lead ? p.team_outlet_count : p.outlet_count) || 0}</td></tr></table>
+      <h3>Rincian</h3><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Dokumen</th><th>Pelanggan</th><th>Penjual</th><th class="r">Omzet lunas</th><th class="r">Tarif</th><th class="r">Insentif</th></tr></thead><tbody>${rows || `<tr><td colspan="8">-</td></tr>`}</tbody></table>
       <h3>Ringkasan</h3><table style="width:50%">${sum}<tr><td class="tot">TOTAL</td><td class="r tot">${rp(p.total_amount)}</td></tr></table>
       ${p.total_amount < 0 ? `<p><i>Total minus tidak dibayar dan dibawa ke periode berikutnya.</i></p>` : ""}
       ${p.payment_no ? `<p>Dibayar dengan bukti ${esc(p.payment_no)}</p>` : ""}
-      <p class="n">Dasar insentif = pembayaran yang sudah masuk, nilai barang (tanpa PPN & ongkos kirim).</p>
+      <p class="n">Omzet lunas = faktur yang lunas di bulan ini, nilai barang tanpa PPN & ongkos kirim, dikurangi retur.</p>
       <div class="sg"><div>Dibuat oleh<br><br><br>(________________)</div><div>Disetujui<br><br><br>(________________)</div><div>Diterima<br><br><br>(${esc(p.name)})</div></div>
       <script>window.onload=function(){window.print()}</script></body></html>`);
     w.document.close();
   } catch (e: any) {
     w.document.body.innerHTML = "<p style='font-family:sans-serif;color:#b91c1c'>" + esc(e?.response?.data?.message || e?.message) + "</p>";
   }
+});
 }

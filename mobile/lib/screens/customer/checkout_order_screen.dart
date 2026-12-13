@@ -75,7 +75,7 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
   Future<void> _pick(_SpForm f, {required bool camera}) async {
     try {
       if (camera) {
-        final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 80, maxWidth: 2000);
+        final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600, maxHeight: 1600);
         if (x != null) f.files.add((path: x.path, name: x.name));
       } else {
         final r = await FilePicker.platform.pickFiles(

@@ -66,7 +66,10 @@ const TABS = [
 
 type TabType = (typeof TABS)[number];
 
-// Schema defining visible checkboxes matching Ketoko screenshots
+// Nama tampilan untuk modul yang namanya di database sengaja tidak diubah
+const MODULE_LABEL: Record<string, string> = { "Bayar Komisi Sales": "Riwayat Pembayaran Insentif" };
+
+// Schema defining visible checkboxes matching ApotekPro screenshots
 const MODULE_SCHEMA: Record<string, ModuleSchema> = {
   // 1. Master Data (Image 5)
   "Item Baru": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
@@ -174,6 +177,25 @@ const MODULE_SCHEMA: Record<string, ModuleSchema> = {
   "Pengaturan Database": { canOpen: true, canEdit: true },
   "Informasi Sistem": { canOpen: true },
   "Pengaturan Tema": { canOpen: true, canEdit: true },
+
+  // Halaman tambahan (PBF/Apotek)
+  "Point Pelanggan": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Bank": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Jenis SP": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Varian": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Faktur Pajak Masukan": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Usulan Pembelian": { canOpen: true, canCreate: true },
+  "Kasir": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Shift Kasir & Setoran": { canOpen: true, canCreate: true, canEdit: true },
+  "Picking & Cek Nota": { canOpen: true, canCreate: true, canEdit: true },
+  "Pengiriman": { canOpen: true, canCreate: true, canEdit: true },
+  "Resep Dokter": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Insentif Sales": { canOpen: true, canCreate: true, canEdit: true },
+  "Faktur Pajak Keluaran": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Pemusnahan & Berita Acara": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Log Suhu Gudang (CDOB)": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
+  "Proses Perbaikan Saldo": { canOpen: true, canCreate: true },
+  "Unit Usaha & Cabang": { canOpen: true, canEdit: true },
 
   // 10. Pengaturan E-commerce
   "Koneksi Tokopedia": { canOpen: true, canEdit: true },
@@ -397,10 +419,10 @@ export default function RolesPage() {
   const filteredItems = useMemo(() => {
     if (!searchQuery.trim()) return currentTabItems;
     const q = searchQuery.toLowerCase();
-    return currentTabItems.filter((p) => p.module.toLowerCase().includes(q));
+    return currentTabItems.filter((p) => (MODULE_LABEL[p.module] || p.module).toLowerCase().includes(q));
   }, [currentTabItems, searchQuery]);
 
-  // Dynamic Page Size matching Ketoko screenshot pagination (Image 5 & 9)
+  // Dynamic Page Size matching ApotekPro screenshot pagination (Image 5 & 9)
   const pageSize = useMemo(() => {
     if (activeTab === "Penjualan" || activeTab === "Laporan") return 20;
     return 10;
@@ -484,7 +506,7 @@ export default function RolesPage() {
             </select>
           </div>
 
-          {/* ACTION BUTTON ROW (Warna & icon persis Ketoko) */}
+          {/* ACTION BUTTON ROW (Warna & icon persis ApotekPro) */}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {/* Cari */}
             <button
@@ -568,7 +590,7 @@ export default function RolesPage() {
 
         {/* 3. TABS CONTAINER */}
         <div className="flex-1 min-h-0 bg-white rounded border border-slate-300 flex flex-col shadow-2xs overflow-hidden">
-          {/* TAB BAR (11 Tabs persis Ketoko) */}
+          {/* TAB BAR (11 Tabs persis ApotekPro) */}
           <div className="flex items-center overflow-x-auto border-b border-slate-300 bg-slate-50 shrink-0 scrollbar-none">
             {TABS.map((tab) => {
               const isActive = activeTab === tab;
@@ -664,7 +686,7 @@ export default function RolesPage() {
                       return (
                         <tr key={item.module} className="hover:bg-slate-50 transition">
                           <td className="py-1.5 px-3 border-r border-slate-200 text-slate-700 font-medium">
-                            {item.module}
+                            {MODULE_LABEL[item.module] || item.module}
                           </td>
 
                           {/* 1. NOTIFIKASI TAB */}
@@ -849,7 +871,7 @@ export default function RolesPage() {
         </div>
       </div>
 
-      {/* 5. MODAL: TAMBAH / EDIT KELOMPOK AKSES (Persis Gambar 8 Popup Ketoko) */}
+      {/* 5. MODAL: TAMBAH / EDIT KELOMPOK AKSES (Persis Gambar 8 Popup ApotekPro) */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-4">
           <div className="bg-white rounded border border-slate-400 w-full max-w-sm overflow-hidden shadow-lg animate-in fade-in zoom-in-95 duration-100">

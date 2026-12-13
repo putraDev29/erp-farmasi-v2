@@ -89,6 +89,7 @@ func MigrateDB(db *gorm.DB) error {
 		&models.BranchAccess{},
 		&models.WarehouseAccess{},
 		&models.AuditLog{},
+		&models.UserSession{},
 		&models.Setting{},
 		&models.NumberingFormat{},
 
@@ -147,6 +148,7 @@ func MigrateDB(db *gorm.DB) error {
 		&models.PurchaseOrderItem{},
 		&models.Purchase{},
 		&models.PurchaseItem{},
+		&models.CoretaxInputInvoice{},
 		&models.PurchaseReturn{},
 		&models.PurchaseReturnItem{},
 		&models.PurchaseReturnStatusLog{},
@@ -179,6 +181,10 @@ func MigrateDB(db *gorm.DB) error {
 		&models.IncentivePeriod{},
 		&models.IncentiveLine{},
 		&models.IncentivePayout{},
+		&models.SalesTarget{},
+		&models.IncentiveDeduction{},
+		&models.CustomerVisit{},
+		&models.CustomerSalesLog{},
 		&models.SalesDelivery{},
 
 		// Assembly

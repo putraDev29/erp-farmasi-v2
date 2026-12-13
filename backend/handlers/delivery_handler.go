@@ -138,6 +138,12 @@ func saveProofFiles(files []*multipart.FileHeader) (urls []string, msg string) {
 		if ext == "" {
 			return fail("Berkas harus foto (JPG / PNG) atau PDF")
 		}
+		if ext == ".jpg" || ext == ".png" {
+			// Foto HP bisa beberapa MB: kecilkan sebelum disimpan
+			if small, ok := utils.CompressImageBytes(raw); ok && len(small) < len(raw) {
+				raw = small
+			}
+		}
 		name := "BUKTI_" + uuid.NewString() + ext
 		if os.WriteFile(filepath.Join(dir, name), raw, 0o644) != nil {
 			return fail("Foto gagal disimpan")
@@ -254,8 +260,51 @@ func shipRows(companyID uuid.UUID, tab string) *gorm.DB {
 //   SALES     : mulai saat diserahkan ke sales (Kirim), selesai saat sales konfirmasi diterima
 //   EKSPEDISI : mulai saat diserahkan ke ekspedisi (Kirim), selesai saat resi diisi
 //   DIAMBIL   : mulai = selesai, saat diserahkan ke pengambil
-const deliveryTimeSQL = `CASE WHEN s.delivery_type = 'SOPIR' THEN sd.picked_up_at ELSE s.warehouse_shipped_at END AS delivery_start_at,
-	CASE WHEN s.delivery_type = 'DIAMBIL' THEN s.warehouse_shipped_at ELSE COALESCE(sd.proof_at, s.received_date) END AS delivery_end_at`
+//   nota lama : mulai saat ditandai Dikirim, selesai saat dikonfirmasi diterima
+//
+// SOPIR yang diselesaikan Admin tanpa scan Ambil Barang memakai jam Kirim. Konfirmasi pelanggan dari aplikasinya
+// belum mengakhiri waktu: tiap cara kirim selesai pada langkahnya sendiri (proof_at).
+const deliveryTimeSQL = `CASE WHEN s.delivery_type = 'SOPIR' AND sd.proof_at IS NULL THEN sd.picked_up_at
+		WHEN s.delivery_type = 'SOPIR' THEN COALESCE(sd.picked_up_at, s.warehouse_shipped_at) ELSE s.warehouse_shipped_at END AS delivery_start_at,
+	CASE WHEN s.delivery_type = 'DIAMBIL' THEN s.warehouse_shipped_at WHEN s.delivery_type IN ('SOPIR', 'SALES', 'EKSPEDISI') THEN sd.proof_at
+		ELSE s.received_date END AS delivery_end_at`
+
+// fillSaleTimes mengisi waktu kirim (per cara kirim) dan jam checker menyerahkan nota ke Pengiriman.
+func fillSaleTimes(sales []models.Sale) {
+	byID := map[uuid.UUID]int{}
+	ids := make([]uuid.UUID, 0, len(sales))
+	for i := range sales {
+		if sales[i].DeliveryOrderNo != "" || sales[i].FulfillmentStatus == ffReady {
+			byID[sales[i].ID] = i
+			ids = append(ids, sales[i].ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var times []struct {
+		ID              uuid.UUID
+		DeliveryStartAt *time.Time
+		DeliveryEndAt   *time.Time
+		CheckerSentAt   *time.Time
+	}
+	// Nota sebelum ada scan serah (HANDOVER): masuk Pengiriman saat faktur tercetak, atau saat lulus cek
+	database.DB.Raw("SELECT s.id, "+deliveryTimeSQL+`,
+			CASE WHEN s.fulfillment_status = 'SIAP_KIRIM' THEN COALESCE(l.handover_at, l.printed_at, s.checked_at) END AS checker_sent_at
+		FROM sales s
+		LEFT JOIN sales_deliveries sd ON sd.company_id = s.company_id AND sd.delivery_no = s.delivery_order_no AND s.delivery_order_no <> '' AND sd.deleted_at IS NULL
+		LEFT JOIN LATERAL (SELECT MAX(created_at) FILTER (WHERE action = 'HANDOVER') AS handover_at,
+				MAX(created_at) FILTER (WHERE action = 'PRINTED') AS printed_at
+			FROM fulfillment_logs WHERE sale_id = s.id AND deleted_at IS NULL) l ON true
+		WHERE s.id IN ?`, ids).Scan(&times)
+	for _, t := range times {
+		s := &sales[byID[t.ID]]
+		s.CheckerSentAt = t.CheckerSentAt
+		if s.DeliveryOrderNo != "" {
+			s.DeliveryStartAt, s.DeliveryEndAt = t.DeliveryStartAt, t.DeliveryEndAt
+		}
+	}
+}
 
 func sendShipRows(c *gin.Context, q *gorm.DB, tab string) {
 	rows := []ffShipRow{}
@@ -276,7 +325,11 @@ func sendShipRows(c *gin.Context, q *gorm.DB, tab string) {
 // GET /fulfillment/shipping?tab=ready|shipping|done — daftar menu Pengiriman.
 func (h *SalesHandler) GetShippingList(c *gin.Context) {
 	tab := c.DefaultQuery("tab", "ready")
-	sendShipRows(c, shipRows(c.MustGet("company_id").(uuid.UUID), tab).Scopes(branchScope(c, "s.branch_id")), tab)
+	q := shipRows(c.MustGet("company_id").(uuid.UUID), tab).Scopes(branchScope(c, "s.branch_id"))
+	if sc := salesScopeOf(c); sc != nil {
+		q = q.Where(sc.sale("s"))
+	}
+	sendShipRows(c, q, tab)
 }
 
 // GET /fulfillment/my-deliveries?tab=shipping|done — antaran milik sopir yang login.
@@ -931,4 +984,13 @@ func (h *SalesHandler) CancelDelivery(c *gin.Context) {
 		pushFulfillment(sales[0].ID, "delivery", userID, "Antaran dibatalkan\n"+d.Recipient+" • "+reason, *d.DriverID)
 	}
 	utils.SendSuccess(c, fmt.Sprintf("%d nota kembali ke Siap Kirim", len(sales)), nil)
+}
+
+// receivedAt: form lama hanya mengirim tanggal (jam 00.00 UTC). Untuk hari ini dipakai jam sekarang supaya waktu kirim benar.
+func receivedAt(d, now time.Time) time.Time {
+	u := d.UTC()
+	if u.Hour() == 0 && u.Minute() == 0 && u.Second() == 0 && u.Format("2006-01-02") == now.Format("2006-01-02") {
+		return now
+	}
+	return d
 }

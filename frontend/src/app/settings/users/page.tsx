@@ -15,13 +15,23 @@ import {
   Save,
   Undo2,
   Loader2,
+  UserX,
+  UserCheck,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useAuthStore } from "@/lib/auth-store";
 
 const PAGE_SIZE = 15;
 
 export default function UsersPage() {
   const queryClient = useQueryClient();
+
+  // Nonaktifkan / aktifkan user (karyawan resign): khusus SuperAdmin
+  const { user: me } = useAuthStore();
+  const isSuper = (me?.roles || []).some((r: any) => String(typeof r === "string" ? r : r?.name) === "SuperAdmin");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [activeModal, setActiveModal] = useState<any | null>(null);
+  const [reason, setReason] = useState("");
 
   // Search & Pagination & Selection
   const [currentPage, setCurrentPage] = useState(1);
@@ -52,17 +62,22 @@ export default function UsersPage() {
 
   const showToast = (type: "success" | "error", text: string) => {
     setToastMsg({ type, text });
-    setTimeout(() => setToastMsg(null), 3500);
+    setTimeout(() => setToastMsg(null), text.length > 80 ? 9000 : 3500);
   };
 
   // 1. Fetch Users
-  const { data: users = [], isLoading } = useQuery({
+  const { data: allUsers = [], isLoading } = useQuery({
     queryKey: ["users"],
     queryFn: async () => {
       const res = await api.get("/users");
       return res.data?.data || [];
     },
   });
+
+  const users = useMemo(
+    () => allUsers.filter((u: any) => statusFilter === "all" || (u.is_active !== false) === (statusFilter === "active")),
+    [allUsers, statusFilter]
+  );
 
   // 2. Fetch Roles (Kelompok User)
   const { data: roles = [] } = useQuery({
@@ -132,6 +147,24 @@ export default function UsersPage() {
       setErrorMsg(err.response?.data?.message || "Gagal memperbarui data user");
     },
   });
+
+  const activeMutation = useMutation({
+    mutationFn: async ({ id, is_active }: { id: string; is_active: boolean }) =>
+      await api.put(`/users/${id}/active`, { is_active, reason: reason.trim() }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+      setActiveModal(null);
+      showToast("success", res.data?.message || "Status user tersimpan");
+    },
+    onError: (err: any) => setErrorMsg(err.response?.data?.message || "Gagal mengubah status user"),
+  });
+
+  const openActiveModal = () => {
+    if (!selectedUser) return;
+    setErrorMsg(null);
+    setReason("");
+    setActiveModal(selectedUser);
+  };
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -343,6 +376,29 @@ export default function UsersPage() {
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
+
+            {isSuper && (
+              <button
+                type="button"
+                onClick={openActiveModal}
+                disabled={!selectedUser || selectedUser.id === me?.id}
+                className="h-7 px-2.5 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded flex items-center gap-1.5 font-semibold transition disabled:opacity-40"
+                title="Untuk karyawan / sales yang resign. Data transaksi tidak berubah."
+              >
+                {selectedUser?.is_active === false ? <UserCheck className="w-3.5 h-3.5" /> : <UserX className="w-3.5 h-3.5" />}
+                {selectedUser?.is_active === false ? "Aktifkan" : "Nonaktifkan"}
+              </button>
+            )}
+            <select
+              aria-label="Filter status user"
+              value={statusFilter}
+              onChange={(e) => { setStatusFilter(e.target.value as typeof statusFilter); setCurrentPage(1); setSelectedUserId(null); }}
+              className="h-7 px-2 border border-slate-300 rounded bg-white text-slate-700"
+            >
+              <option value="all">Semua status</option>
+              <option value="active">Aktif</option>
+              <option value="inactive">Nonaktif</option>
+            </select>
           </div>
 
           <div className="text-[11px] font-semibold text-slate-500">
@@ -359,20 +415,21 @@ export default function UsersPage() {
                   <th className="py-2 px-3 border-r border-slate-200 w-36">User ID</th>
                   <th className="py-2 px-3 border-r border-slate-200">Nama User</th>
                   <th className="py-2 px-3 border-r border-slate-200">Kantor/Gudang</th>
-                  <th className="py-2 px-3">Akses</th>
+                  <th className="py-2 px-3 border-r border-slate-200">Akses</th>
+                  <th className="py-2 px-3">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={4} className="py-12 text-center text-slate-400">
+                    <td colSpan={5} className="py-12 text-center text-slate-400">
                       <Loader2 className="w-5 h-5 animate-spin mx-auto mb-1 text-emerald-600" />
                       <span>Memuat data user...</span>
                     </td>
                   </tr>
                 ) : pagedUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-12 text-center text-slate-400">
+                    <td colSpan={5} className="py-12 text-center text-slate-400">
                       Belum ada data user.
                     </td>
                   </tr>
@@ -404,8 +461,19 @@ export default function UsersPage() {
                         <td className="py-2 px-3 text-slate-600 border-r border-slate-200">
                           {branchName}
                         </td>
-                        <td className="py-2 px-3 font-semibold text-slate-700">
+                        <td className="py-2 px-3 font-semibold text-slate-700 border-r border-slate-200">
                           {roleName}
+                        </td>
+                        <td className="py-2 px-3">
+                          {u.is_active === false ? (
+                            <span className="text-rose-700">
+                              <b>Nonaktif</b>
+                              {u.deactivated_at && ` sejak ${new Date(u.deactivated_at).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })}`}
+                              {u.deactivated_reason && `, ${u.deactivated_reason}`}
+                            </span>
+                          ) : (
+                            <span className="font-semibold text-emerald-700">Aktif</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -416,6 +484,42 @@ export default function UsersPage() {
           </div>
         </div>
       </div>
+
+      {/* MODAL: NONAKTIFKAN / AKTIFKAN */}
+      {activeModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              activeMutation.mutate({ id: activeModal.id, is_active: activeModal.is_active === false });
+            }}
+            className="bg-white rounded-lg w-full max-w-md shadow-2xl p-4 space-y-3 text-sm"
+          >
+            <h2 className="font-bold">{activeModal.is_active === false ? "Aktifkan kembali" : "Nonaktifkan"} {activeModal.full_name}?</h2>
+            {activeModal.is_active === false ? (
+              <p className="text-slate-600">User ini bisa login lagi dengan akses yang sama seperti sebelumnya.</p>
+            ) : (
+              <>
+                <ul className="list-disc pl-5 text-slate-600 space-y-1">
+                  <li>Langsung keluar dari web dan aplikasi HP, dan tidak bisa login lagi.</li>
+                  <li>Tidak muncul lagi sebagai pilihan sales di pesanan / penjualan baru, sopir, atau petugas gudang.</li>
+                  <li>Data transaksi, nama di faktur, insentif, dan laporan tidak berubah.</li>
+                </ul>
+                <label className="block font-semibold">Alasan
+                  <input autoFocus required maxLength={255} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Contoh: resign" className="mt-1 w-full h-8 px-2 border border-slate-300 rounded font-normal" />
+                </label>
+              </>
+            )}
+            {errorMsg && <p role="alert" className="text-rose-700">{errorMsg}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => { setActiveModal(null); setErrorMsg(null); }} className="h-8 px-3 border border-slate-300 rounded">Batal</button>
+              <button type="submit" disabled={activeMutation.isPending} className={`h-8 px-3 rounded text-white font-semibold disabled:opacity-50 ${activeModal.is_active === false ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"}`}>
+                {activeModal.is_active === false ? "Aktifkan" : "Nonaktifkan"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* MODAL: TAMBAH / EDIT DATA USER (Persis Screenshot 6) */}
       {modalOpen && (

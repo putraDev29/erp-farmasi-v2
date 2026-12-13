@@ -1,6 +1,6 @@
 "use client";
 
-import { isSalesOrderLocked, isCancelledDoc, SO_LOCKED_TEXT } from "@/lib/salesOrderLock";
+import { isSalesOrderLocked, isCancelledDoc, isOthersOrder, SO_LOCKED_TEXT, SO_OTHERS_TEXT } from "@/lib/salesOrderLock";
 import OrderMergePicker, { useOrderMergeCandidates } from "@/components/sales/OrderMergePicker";
 
 import { useGoBack } from "@/lib/navigation";
@@ -115,7 +115,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   const [isSaveConfirmModalOpen, setIsSaveConfirmModalOpen] = useState(false);
   const [pbfDocCount, setPbfDocCount] = useState(0);
 
-  // Payment states matching Ketoko Payment Modal (Image 1)
+  // Payment states matching ApotekPro Payment Modal (Image 1)
   const [dpAmount, setDpAmount] = useState<number>(0);
   const [cashAccountId, setCashAccountId] = useState("");
   const [bayarTunai, setBayarTunai] = useState<number>(0);
@@ -347,6 +347,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   const isCompleted = Boolean(
     existingSO && (
       isSalesOrderLocked(existingSO) ||
+      isOthersOrder(existingSO, user) ||
       existingSO.process_status === "Selesai" ||
       orderStatus === "SELESAI" ||
       orderStatus === "COMPLETED"
@@ -971,7 +972,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             <span className="font-bold">
               {["SELESAI", "COMPLETED"].includes(existingSO?.status)
                 ? "🟢 STATUS: PESANAN PENJUALAN SELESAI (Transaksi Terkunci - Hanya Dapat Dilihat)"
-                : "🔒 " + SO_LOCKED_TEXT}
+                : "🔒 " + (isSalesOrderLocked(existingSO) ? SO_LOCKED_TEXT : SO_OTHERS_TEXT)}
             </span>
           </div>
           <span className="text-[11px] bg-emerald-200/70 text-emerald-900 px-2 py-0.5 rounded font-mono font-bold">
@@ -1095,7 +1096,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
               className="w-full h-6 px-1.5 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white focus:outline-none focus:border-sky-500 cursor-pointer font-medium"
             >
               <option value="">{isSales ? user?.full_name || user?.username : "-- Tanpa Sales --"}</option>
-              {salesReps.map((sr: any) => (
+              {salesReps.filter((sr: any) => sr.id === salesRepId || (sr.is_active !== false && !sr.user_inactive)).map((sr: any) => (
                 <option key={sr.id} value={sr.id}>
                   {sr.code ? `[${sr.code}] ` : ""}{sr.name}
                 </option>
@@ -2330,7 +2331,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
       {isSaveConfirmModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-2xs p-3 animate-in fade-in duration-150">
           <div className="bg-white rounded-lg shadow-2xl border border-slate-300 w-full max-w-md overflow-hidden">
-            {/* Header Ketoko Green */}
+            {/* Header ApotekPro Green */}
             <div className="px-4 py-2.5 bg-[#00c875] text-white flex justify-between items-center">
               <span className="font-bold text-sm flex items-center gap-1.5">
                 <Save className="w-4 h-4 text-white" />

@@ -28,7 +28,7 @@ export default function GeneralSettingsPage() {
   const [toastMsg, setToastMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // 1. TAB UMUM (Screenshot 10)
-  const [appBrandName, setAppBrandName] = useState("Ketoko.co.id");
+  const [appBrandName, setAppBrandName] = useState("ApotekPro");
   const [appBrandSubtitle, setAppBrandSubtitle] = useState("ERP & POS");
   const [enableReportDesigner, setEnableReportDesigner] = useState(false);
   const [showDebtReminder, setShowDebtReminder] = useState(true);
@@ -527,7 +527,7 @@ export default function GeneralSettingsPage() {
         </button>
       </div>
 
-      {/* TABS HEADER BAR (Sesuai 6 Tab Ketoko Gambar 7, 10, 11, 12, 13, 14) */}
+      {/* TABS HEADER BAR (Sesuai 6 Tab ApotekPro Gambar 7, 10, 11, 12, 13, 14) */}
       <div className="bg-white border-b border-slate-300 px-3 flex items-center gap-1 shrink-0 overflow-x-auto scrollbar-none">
         <button
           type="button"
@@ -633,13 +633,13 @@ export default function GeneralSettingsPage() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        Nama Aplikasi / Brand Header (Default: Ketoko.co.id)
+                        Nama Aplikasi / Brand Header (Default: ApotekPro)
                       </label>
                       <input
                         type="text"
                         value={appBrandName}
                         onChange={(e) => setAppBrandName(e.target.value)}
-                        placeholder="Ketoko.co.id"
+                        placeholder="ApotekPro"
                         className="w-full h-8 px-2.5 text-xs border border-slate-300 rounded font-bold text-slate-800 focus:outline-none focus:border-emerald-500 bg-white shadow-2xs"
                       />
                     </div>

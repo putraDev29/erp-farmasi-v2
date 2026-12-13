@@ -776,7 +776,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
       })),
 
       can_share: canShare,
-      share_link: initialData?.id ? `https://pos.ketoko.co.id/share/item/${initialData.id}` : "",
+      share_link: initialData?.id ? `${typeof window !== "undefined" ? window.location.origin : ""}/share/item/${initialData.id}` : "",
       youtube_video_id: youtubeVideoID.trim(),
       item_condition: itemCondition,
       share_warehouse_id: shareWarehouseID || null,
@@ -1423,7 +1423,6 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                     <th className="py-2 px-2.5 border-r border-slate-300 min-w-[110px]">Barcode</th>
                     <th className="py-2 px-2.5 border-r border-slate-300 min-w-[95px]">SKU</th>
                     <th className="py-2 px-2.5 border-r border-slate-300 text-right min-w-[65px]">Poin</th>
-                    <th className="py-2 px-2.5 border-r border-slate-300 text-right min-w-[75px]">Komisi</th>
                     <th className="py-2 px-2.5 border-r border-slate-300 text-right min-w-[105px]">Harga Pokok</th>
 
                     {(pricingType === "SATU_HARGA" || pricingType === "SATUAN") && (
@@ -1543,18 +1542,6 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                             value={row.points}
                             onChange={(e) =>
                               updatePricingRow(idx, (r) => ({ ...r, points: parseFloat(e.target.value) || 0 }))
-                            }
-                            className="w-full px-1.5 py-1 border border-transparent hover:border-slate-300 focus:border-sky-500 rounded bg-transparent focus:bg-white text-right font-mono text-slate-800 focus:outline-none"
-                          />
-                        </td>
-                        <td className="py-1 px-1.5 border-r border-slate-200">
-                          <CurrencyInput
-                            value={row.sales_commission}
-                            onChange={(val) =>
-                              updatePricingRow(idx, (r) => ({
-                                ...r,
-                                sales_commission: val,
-                              }))
                             }
                             className="w-full px-1.5 py-1 border border-transparent hover:border-slate-300 focus:border-sky-500 rounded bg-transparent focus:bg-white text-right font-mono text-slate-800 focus:outline-none"
                           />
@@ -2104,7 +2091,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                   readOnly
                   value={
                     initialData?.id
-                      ? `https://pos.ketoko.co.id/share/item/${initialData.id}`
+                      ? `${typeof window !== "undefined" ? window.location.origin : ""}/share/item/${initialData.id}`
                       : "[simpan data item terlebih dahulu]"
                   }
                   className="w-full px-2.5 py-1.5 text-slate-500 bg-slate-50 focus:outline-none text-xs"
@@ -2113,7 +2100,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                   type="button"
                   onClick={() => {
                     if (initialData?.id) {
-                      navigator.clipboard.writeText(`https://pos.ketoko.co.id/share/item/${initialData.id}`);
+                      navigator.clipboard.writeText(`${typeof window !== "undefined" ? window.location.origin : ""}/share/item/${initialData.id}`);
                       setCopiedLink(true);
                       setTimeout(() => setCopiedLink(false), 2000);
                     }

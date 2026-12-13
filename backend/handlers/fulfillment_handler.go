@@ -398,6 +398,9 @@ func (h *SalesHandler) GetFulfillmentQueue(c *gin.Context) {
 		Joins("LEFT JOIN customers cu ON cu.id = s.customer_id").
 		Joins("LEFT JOIN ship_groups g ON g.id = s.ship_group_id AND g.deleted_at IS NULL").
 		Where("s.company_id = ? AND s.deleted_at IS NULL AND s.status <> 'CANCELLED'", companyID)
+	if sc := salesScopeOf(c); sc != nil {
+		q = q.Where(sc.sale("s"))
+	}
 	switch stage {
 	case "PICK":
 		q = q.Where("(s.fulfillment_status = ? AND (s.assigned_picker_id IS NULL OR s.assigned_picker_id = ?)) OR (s.fulfillment_status IN ? AND s.picker_id = ?)", ffWaitPick, userID, []string{ffPicking, ffRevise}, userID)

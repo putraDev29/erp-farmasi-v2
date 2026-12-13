@@ -327,7 +327,7 @@ export const TerimaBarangPOModal: React.FC<TerimaBarangPOModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-2xs p-3 animate-in fade-in duration-150 select-none">
       <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden text-xs">
-        {/* Header - Consistent Ketoko Emerald Green */}
+        {/* Header - Consistent ApotekPro Emerald Green */}
         <div className="px-4 py-2.5 bg-[#00c875] text-white flex items-center justify-between shadow-xs">
           <div className="flex items-center gap-2">
             <PackageCheck className="w-5 h-5 text-white" />

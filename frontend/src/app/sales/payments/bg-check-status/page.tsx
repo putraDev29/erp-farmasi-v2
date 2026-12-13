@@ -15,7 +15,7 @@ export default function BGCheckStatusPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  // Filters matching Ketoko Spec (Image 14)
+  // Filters matching ApotekPro Spec (Image 14)
   const [customerId, setCustomerId] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [bgNumber, setBgNumber] = useState("");

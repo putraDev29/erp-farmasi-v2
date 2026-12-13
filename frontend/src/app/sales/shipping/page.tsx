@@ -8,7 +8,7 @@ import { useAuthStore } from "@/lib/auth-store";
 import { FfModal, ffErrMsg, FakturScanBox } from "@/components/sales/FulfillmentShared";
 import { deliveryTypeLabel, ProofModal } from "@/components/sales/DeliveryProof";
 import { printDocs, printManifest } from "@/components/sales/printDelivery";
-import { deliveryTime, DELIVERY_TIME_HINT } from "@/components/sales/deliveryTime";
+import { deliveryClock, deliveryTime, DELIVERY_TIME_HINT } from "@/components/sales/deliveryTime";
 
 /**
  * Menu Pengiriman (PBF): Siap Kirim → Kirim → konfirmasi diterima = Selesai. Foto bukti tidak wajib.
@@ -521,5 +521,5 @@ function DeliveryTimer({ row }: { row: ShipRow }) {
   if (t.text === "-") return null;
   const cls = t.running ? "bg-sky-50 text-sky-800" : t.waiting ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800";
   const label = t.waiting ? t.text : t.running ? `Waktu pengiriman: ${t.text} (berjalan)` : row.delivery_type === "DIAMBIL" ? "Diserahkan langsung" : `Waktu pengiriman: ${t.text}`;
-  return <div title={DELIVERY_TIME_HINT} className={`inline-flex items-center gap-1.5 rounded px-2 py-1 font-semibold ${cls}`}>⏱ {label}</div>;
+  return <div title={DELIVERY_TIME_HINT} className={`inline-flex items-center gap-1.5 rounded px-2 py-1 font-semibold ${cls}`}>⏱ {label}{deliveryClock(row) && <span className="font-normal">{deliveryClock(row)}</span>}</div>;
 }

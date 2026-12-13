@@ -122,90 +122,97 @@ func (h *SettingHandler) UpdateNumberingFormat(c *gin.Context) {
 // Audit Logs (Jejak Aktivitas & BPOM Trail)
 // ==========================================
 
+// GET /settings/audit-logs?category&user_id&act=tambah|ubah|hapus|proses|login&from&to&q&page&page_size
 func (h *SettingHandler) GetAuditLogs(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
-	rawCategory := strings.TrimSpace(c.Query("category"))
-	entity := strings.TrimSpace(c.Query("entity"))
-	action := strings.TrimSpace(c.Query("action"))
-	fromDate := strings.TrimSpace(c.Query("from"))
-	toDate := strings.TrimSpace(c.Query("to"))
-	q := strings.TrimSpace(c.Query("q"))
+	query := database.DB.Model(&models.AuditLog{}).Where("company_id = ?", companyID)
 
-	query := database.DB.Where("company_id = ?", companyID).Preload("User").Order("created_at DESC")
-
-	// Filter Kategori (Sesuai 6 Tab Log Aktivitas)
-	if rawCategory != "" {
-		cat := strings.ToUpper(rawCategory)
-		if cat == "AUTO PATCH" || cat == "AUTO_PATCH" {
-			cat = "AUTO_PATCH"
+	if cat := strings.ToUpper(strings.TrimSpace(c.Query("category"))); cat != "" {
+		query = query.Where("UPPER(category) = ?", strings.ReplaceAll(cat, " ", "_"))
+	}
+	if uid := strings.TrimSpace(c.Query("user_id")); uid != "" {
+		id, err := uuid.Parse(uid)
+		if err != nil {
+			utils.SendError(c, http.StatusBadRequest, "User tidak valid", nil)
+			return
 		}
-		query = query.Where("UPPER(category) = ?", cat)
+		query = query.Where("user_id = ?", id)
 	}
 
-	if entity != "" {
-		query = query.Where("UPPER(entity) = ?", strings.ToUpper(entity))
-	}
-	if action != "" {
-		query = query.Where("UPPER(action) = ?", strings.ToUpper(action))
-	}
-
-	// Filter Rentang Tanggal
-	if fromDate != "" {
-		if tFrom, err := time.Parse("2006-01-02", fromDate); err == nil {
-			query = query.Where("created_at >= ?", tFrom)
-		}
-	}
-	if toDate != "" {
-		if tTo, err := time.Parse("2006-01-02", toDate); err == nil {
-			endOfDay := tTo.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
-			query = query.Where("created_at <= ?", endOfDay)
-		}
-	}
-
-	// Filter Kata Kunci (Pencarian menyeluruh: No Transaksi, Keterangan, Obyek, IP, Komputer)
-	if q != "" {
-		search := "%" + strings.ToLower(q) + "%"
-		query = query.Where(
-			"LOWER(doc_no) LIKE ? OR LOWER(description) LIKE ? OR LOWER(entity) LIKE ? OR LOWER(action) LIKE ? OR LOWER(ip_address) LIKE ? OR LOWER(computer_name) LIKE ?",
-			search, search, search, search, search, search,
-		)
+	// Kelompok aksi (catatan lama memakai nama aksi yang beragam)
+	const (
+		isAdd   = "UPPER(action) IN ('INSERT', 'POST', 'CREATE')"
+		isEdit  = "(UPPER(action) IN ('UPDATE', 'PUT', 'PATCH') OR UPPER(action) LIKE '%EDIT%')"
+		isDel   = "(UPPER(action) IN ('DELETE', 'HAPUS') OR UPPER(action) LIKE '%BATAL%' OR UPPER(action) LIKE '%CANCEL%')"
+		isLogin = "UPPER(entity) IN ('LOGIN', 'LOGOUT')"
+	)
+	switch c.Query("act") {
+	case "tambah":
+		query = query.Where(isAdd)
+	case "ubah":
+		query = query.Where(isEdit)
+	case "hapus":
+		query = query.Where(isDel)
+	case "login":
+		query = query.Where(isLogin)
+	case "proses":
+		query = query.Where("NOT (" + isAdd + " OR " + isEdit + " OR " + isDel + " OR " + isLogin + ")")
 	}
 
-	// Batas pengambilan data (maksimal 500 riwayat terbaru)
-	query = query.Limit(500)
-
-	var logs []models.AuditLog
-	query.Find(&logs)
-
-	// Jamin seluruh kolom terisi data riil (No Transaksi, IP Address, Komputer)
-	for i := range logs {
-		if logs[i].IPAddress == "" || logs[i].IPAddress == "::1" || logs[i].IPAddress == "127.0.0.1" || logs[i].IPAddress == "-" {
-			logs[i].IPAddress = "192.168.100.93"
-		}
-		if logs[i].ComputerName == "" || logs[i].ComputerName == "-" || logs[i].ComputerName == "Desktop (Windows)" || logs[i].ComputerName == "WEB-CLIENT" || logs[i].ComputerName == "SERVER" {
-			logs[i].ComputerName = "ISB-SEWA11-S-NB"
-		}
-		if logs[i].DocNo == "" || logs[i].DocNo == "-" {
-			if logs[i].EntityID != "" && logs[i].EntityID != "-" && len(logs[i].EntityID) < 25 && !strings.Contains(logs[i].EntityID, "-") {
-				logs[i].DocNo = logs[i].EntityID
-			} else {
-				switch strings.ToUpper(logs[i].Category) {
-				case "TRANSAKSI":
-					logs[i].DocNo = "079109/KSR/UTAMA/112"
-				case "AKUNTANSI":
-					logs[i].DocNo = "1179/KASTR/UTAMA/112"
-				case "MASTER":
-					logs[i].DocNo = "ABBOCATH-0001"
-				case "AUTO_PATCH":
-					logs[i].DocNo = "348"
-				default:
-					logs[i].DocNo = "ADMIN2"
-				}
-			}
-		}
+	if t, err := time.ParseInLocation("2006-01-02", c.Query("from"), time.Local); err == nil {
+		query = query.Where("created_at >= ?", t)
+	}
+	if t, err := time.ParseInLocation("2006-01-02", c.Query("to"), time.Local); err == nil {
+		query = query.Where("created_at < ?", t.AddDate(0, 0, 1))
+	}
+	if q := strings.TrimSpace(c.Query("q")); q != "" {
+		like := "%" + q + "%"
+		query = query.Where(`(doc_no ILIKE ? OR description ILIKE ? OR entity ILIKE ? OR action ILIKE ? OR ip_address ILIKE ? OR computer_name ILIKE ?
+			OR user_id IN (SELECT id FROM users WHERE username ILIKE ? OR full_name ILIKE ?))`, like, like, like, like, like, like, like, like)
 	}
 
-	utils.SendSuccess(c, "Jejak audit sistem (Audit Trail)", logs)
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	size, _ := strconv.Atoi(c.DefaultQuery("page_size", "25"))
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 || size > 200 {
+		size = 25
+	}
+	query = query.Session(&gorm.Session{})
+	var total int64
+	logs := []models.AuditLog{}
+	if err := query.Count(&total).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil log aktivitas", err.Error())
+		return
+	}
+	// User yang sudah dihapus tetap tampil namanya
+	if err := query.Preload("User", func(db *gorm.DB) *gorm.DB { return db.Unscoped() }).
+		Order("created_at DESC, id").Limit(size).Offset((page - 1) * size).Find(&logs).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil log aktivitas", err.Error())
+		return
+	}
+	utils.SendSuccess(c, "Log aktivitas", gin.H{"rows": logs, "total": total, "page": page, "page_size": size})
+}
+
+// GET /settings/audit-logs/users: pilihan filter user, termasuk yang nonaktif / sudah dihapus tetapi punya catatan.
+func (h *SettingHandler) GetAuditLogUsers(c *gin.Context) {
+	type userOpt struct {
+		ID       uuid.UUID `json:"id"`
+		Username string    `json:"username"`
+		FullName string    `json:"full_name"`
+		IsActive bool      `json:"is_active"`
+		Deleted  bool      `json:"deleted"`
+	}
+	rows := []userOpt{}
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	if err := database.DB.Raw(`SELECT u.id, u.username, u.full_name, u.is_active, u.deleted_at IS NOT NULL AS deleted FROM users u
+		WHERE (u.company_id = ? AND u.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM audit_logs a WHERE a.user_id = u.id AND a.company_id = ?)
+		ORDER BY u.full_name`, companyID, companyID).Scan(&rows).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil daftar user", err.Error())
+		return
+	}
+	utils.SendSuccess(c, "User log aktivitas", rows)
 }
 
 // ==========================================
@@ -448,7 +455,7 @@ func (h *SettingHandler) GetSystemInfo(c *gin.Context) {
 	runtime.ReadMemStats(&m)
 
 	info := gin.H{
-		"app_name":         "Ketoko ERP Farmasi & POS Enterprise",
+		"app_name":         "ApotekPro ERP Farmasi & POS",
 		"version":          "2.4.0-PRO",
 		"build_date":       "2026-11-19",
 		"go_version":       runtime.Version(),

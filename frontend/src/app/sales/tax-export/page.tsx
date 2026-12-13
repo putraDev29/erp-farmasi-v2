@@ -12,11 +12,12 @@ import {
   ChevronLeft as BackIcon,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { beginBusy } from "@/lib/busy";
 
 export default function SalesTaxExportPage() {
   const router = useRouter();
 
-  // Filters matching Ketoko Spec (Image 3)
+  // Filters matching ApotekPro Spec (Image 3)
   const [xmlFormat, setXmlFormat] = useState("FAKTUR_PAJAK_KELUARAN");
   const [taxOnly, setTaxOnly] = useState(false);
   const [startDate, setStartDate] = useState(() => {
@@ -114,6 +115,7 @@ export default function SalesTaxExportPage() {
       s.notes || "-",
     ]);
 
+    beginBusy("Menyiapkan file ekspor...")();
     const csvContent =
       "data:text/csv;charset=utf-8," +
       [headers.join(","), ...rows.map((e) => e.map((val) => `"${val}"`).join(","))].join("\n");
@@ -153,6 +155,7 @@ export default function SalesTaxExportPage() {
     .join("\n")}
 </resValidateFakturPm>`;
 
+    beginBusy("Menyiapkan file ekspor...")();
     const blob = new Blob([xmlContent], { type: "text/xml" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");

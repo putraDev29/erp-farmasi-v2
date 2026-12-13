@@ -88,7 +88,7 @@ export default function MiniPrinterPage() {
   });
 
   const handleTestPrint = () => {
-    setToastMsg("Mengirim data uji coba cetak ke Ketoko POS Printer Service...");
+    setToastMsg("Mengirim data uji coba cetak ke ApotekPro POS Printer Service...");
     setTimeout(() => {
       setToastMsg("Uji coba cetak selesai dikirim.");
       setTimeout(() => setToastMsg(null), 3000);
@@ -131,18 +131,18 @@ export default function MiniPrinterPage() {
 
       {/* CONTENT AREA */}
       <div className="flex-1 p-4 overflow-y-auto space-y-4">
-        {/* TOP NOTICE (Ketoko POS Printer Service warning) */}
+        {/* TOP NOTICE (ApotekPro POS Printer Service warning) */}
         <div className="p-3 bg-[#fff9e6] border border-[#ffe58f] rounded text-[11px] text-slate-700 space-y-1">
           <div className="flex items-center gap-1.5 font-bold text-amber-800">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             <span>Penting :</span>
             <span className="font-normal text-slate-700">
-              Agar dapat memakai fitur ini, anda harus menginstall aplikasi &apos;Ketoko POS Printer Service&apos;,{" "}
+              Agar dapat memakai fitur ini, anda harus menginstall aplikasi &apos;ApotekPro POS Printer Service&apos;,{" "}
               <span className="text-sky-600 font-semibold underline cursor-pointer">KLIK DISINI</span> untuk mengunduh/download
             </span>
           </div>
           <div className="pl-5 text-slate-600">
-            Status Service : <span className="text-rose-600 font-semibold">Koneksi ke Ketoko POS Printer Service gagal, pastikan sudah terinstall dan aktif.</span>
+            Status Service : <span className="text-rose-600 font-semibold">Koneksi ke ApotekPro POS Printer Service gagal, pastikan sudah terinstall dan aktif.</span>
           </div>
         </div>
 

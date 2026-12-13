@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { useAuthStore } from "@/lib/auth-store";
+import { useAccess } from "@/lib/access";
 import { IdleLogout } from "./IdleLogout";
 import { ChangePasswordForm } from "./ChangePassword";
 
@@ -73,6 +74,8 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
   const pathname = usePathname();
   const router = useRouter();
   const { isAuthenticated, isLoading, initialize, user } = useAuthStore();
+  const access = useAccess();
+  const pageAllowed = access.canOpenPath(pathname || "/");
 
   useEffect(() => {
     initialize();
@@ -136,7 +139,23 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
       <div className={`flex-1 ${sidebarOpen ? "md:pl-52" : "pl-0"} flex flex-col h-full min-w-0 transition-[padding] duration-200 ease-in-out overflow-hidden`}>
         <Header onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
         <main className="p-1 sm:p-2 flex-1 w-full flex flex-col min-h-0 mx-auto overflow-hidden">
-          {children}
+          {pageAllowed ? (
+            children
+          ) : !access.ready ? (
+            <div className="flex-1 flex items-center justify-center text-xs text-slate-400">Memeriksa hak akses...</div>
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-6">
+              <div className="max-w-sm text-center bg-white border border-slate-200 rounded-xl p-6 shadow-xs">
+                <div className="text-sm font-bold text-slate-800 mb-1">Akses ditolak</div>
+                <p className="text-xs text-slate-500 mb-4">
+                  Kelompok akses Anda tidak diizinkan membuka halaman <b>{access.moduleForPath(pathname || "")}</b>. Hubungi Administrator bila Anda memerlukannya.
+                </p>
+                <button onClick={() => router.push("/dashboard")} className="px-3 py-1.5 rounded-lg bg-[#00c875] text-white text-xs font-bold">
+                  Kembali ke Home
+                </button>
+              </div>
+            </div>
+          )}
         </main>
         {/* Modernized Clean Footer */}
         <footer className="py-1 px-3 text-[10px] text-slate-400 border-t border-slate-200/80 bg-white/80 backdrop-blur-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 shrink-0">

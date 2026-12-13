@@ -55,7 +55,7 @@ export default function ExpiryLabelPrintModal({ source, id, onClose }: { source:
     const css = size === "THERMAL"
       ? `@page{size:50mm 30mm;margin:0} body{margin:0} .lbl{width:50mm;height:30mm;padding:1.5mm 2mm;page-break-after:always}`
       : `@page{size:A4;margin:8mm} body{margin:0} .wrap{display:grid;grid-template-columns:repeat(3,1fr);gap:2mm} .lbl{height:30mm;padding:1.5mm 2mm;border:1px dashed #bbb;page-break-inside:avoid}`;
-    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Label ED ${docNo}</title><style>
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Label ED ${String(docNo ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as Record<string, string>)[ch])}</title><style>
       *{box-sizing:border-box} body{font-family:Arial,Helvetica,sans-serif;color:#000}
       .lbl{overflow:hidden;display:flex;flex-direction:column;justify-content:space-between}
       .nm{font-size:8pt;font-weight:bold;line-height:1.1;max-height:2.2em;overflow:hidden}

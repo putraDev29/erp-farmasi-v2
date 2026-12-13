@@ -650,7 +650,7 @@ export default function StockCardPage() {
                   const el = document.getElementById("ed-barcode-label");
                   const w = window.open("", "_blank", "width=420,height=300");
                   if (!el || !w) return;
-                  w.document.write(`<html><head><title>${barcodePreview.expiry_barcode}</title><style>body{font-family:sans-serif;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:4px;margin:12px}</style></head><body>${el.innerHTML}</body></html>`);
+                  w.document.write(`<html><head><title>${String(barcodePreview.expiry_barcode ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as Record<string, string>)[ch])}</title><style>body{font-family:sans-serif;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:4px;margin:12px}</style></head><body>${el.innerHTML}</body></html>`);
                   w.document.close();
                   w.focus();
                   w.print();

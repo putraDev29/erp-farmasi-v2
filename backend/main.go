@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
 
 	"farmasi/backend/config"
 	"farmasi/backend/database"
@@ -21,10 +22,24 @@ func main() {
 		log.Fatalf("[Server] Database connection error: %v", err)
 	}
 
+	// Perintah darurat (dijalankan di server, tanpa migrasi): reset authenticator bila HP Superadmin hilang & tidak ada Superadmin lain.
+	//   go run main.go reset-2fa <username>      atau      backend.exe reset-2fa <username>
+	if len(os.Args) >= 3 && os.Args[1] == "reset-2fa" {
+		fmt.Printf("Database: %s\n", cfg.DBName)
+		if err := handlers.EmergencyResetTOTP(os.Args[2]); err != nil {
+			log.Fatalf("[reset-2fa] %v", err)
+		}
+		return
+	}
+
 	// Auto-Migrate Schemas
 	if err := database.MigrateDB(db); err != nil {
 		log.Fatalf("[Server] Database migration error: %v", err)
 	}
+
+	// Rahasia authenticator lama → kunci enkripsi baru
+	handlers.MigrateTOTPSecrets(cfg)
+	handlers.ApplyAccessPresets()
 
 	// Seed Initial Master & Accounting Data
 	if err := database.SeedInitialData(db); err != nil {
@@ -36,9 +51,7 @@ func main() {
 	database.EnsureSalesRole(db)
 	database.EnsureDriverRole(db)
 	handlers.StartFulfillmentWatcher()
-
-	// Pastikan seluruh data audit log ternormalisasi dengan komputer & IP riil
-	database.CleanAndNormalizeAuditLogs(db)
+	handlers.StartCustomerReleaseWatcher()
 
 	// Initialize Gin Router
 	r := routes.SetupRouter(cfg)

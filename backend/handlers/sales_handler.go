@@ -59,8 +59,8 @@ func isUserGudang(c *gin.Context) bool {
 func (h *SalesHandler) GetSalesOrders(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	query := database.DB.Scopes(branchScope(c, "sales_orders.branch_id")).Where("sales_orders.company_id = ?", companyID)
-	if isUserSales(c) {
-		query = query.Where("sales_orders.created_by = ?", c.MustGet("user_id").(uuid.UUID))
+	if s := queryScope(c); s != nil {
+		query = query.Where(s.order("sales_orders"))
 	}
 
 	if search := c.Query("search"); search != "" {
@@ -111,7 +111,7 @@ func (h *SalesHandler) GetSalesOrders(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	switch strings.ToLower(sortBy) {
 	case "no_transaksi", "order_no", "code", "kode":
 		query = query.Order("sales_orders.order_no " + sortDir)
@@ -157,8 +157,8 @@ func (h *SalesHandler) GetSalesOrder(c *gin.Context) {
 		return
 	}
 
-	var so models.SalesOrder
-	if err := database.DB.Scopes(salesOwnOrders(c)).Where("id = ? AND company_id = ?", id, companyID).
+	var so models.SalesOrder // batas data akun sales: SalesDataGuard
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).
 		Preload("Warehouse").
 		Preload("Customer").
 		Preload("SalesRep").
@@ -241,6 +241,9 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 
 	if isUserSales(c) {
 		req.PaidAmount = 0 // DP hanya dicatat Admin / kasir
+	}
+	if req.CustomerID != nil && denyCustomerScope(c, *req.CustomerID) {
+		return
 	}
 
 	tx := database.DB.Begin()
@@ -627,6 +630,9 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 		req.Status, req.ProcessStatus = "", ""
 		req.PaidAmount, req.SalesRepID = so.PaidAmount, so.SalesRepID
 	}
+	if req.CustomerID != so.CustomerID && denyCustomerScope(c, req.CustomerID) {
+		return
+	}
 
 	reopen := isCancelledStatus(so.Status)
 	oldCustomerID := so.CustomerID
@@ -647,12 +653,14 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 	if req.WarehouseID != nil {
 		so.WarehouseID = req.WarehouseID
 	}
-	if req.CustomerID != uuid.Nil {
+	custChanged := req.CustomerID != uuid.Nil && req.CustomerID != so.CustomerID
+	if custChanged {
 		so.CustomerID = req.CustomerID
 	}
 	if req.SalesRepID != nil {
 		so.SalesRepID = req.SalesRepID
 	}
+	so.SalesRepID = models.SalesForDoc(database.DB, so.CustomerID, so.SalesRepID, custChanged)
 	if req.ExpectedDate != nil {
 		so.ExpectedDate = req.ExpectedDate
 	}
@@ -1537,7 +1545,7 @@ func (h *SalesHandler) ReceiveSalesOrder(c *gin.Context) {
 
 	recDate := time.Now()
 	if req.ReceivedDate != nil {
-		recDate = *req.ReceivedDate
+		recDate = receivedAt(*req.ReceivedDate, recDate)
 	}
 	recBy := req.ReceivedBy
 	if recBy == "" {
@@ -1633,7 +1641,7 @@ func (h *SalesHandler) ReceiveSale(c *gin.Context) {
 
 	recDate := time.Now()
 	if req.ReceivedDate != nil {
-		recDate = *req.ReceivedDate
+		recDate = receivedAt(*req.ReceivedDate, recDate)
 	}
 	recBy := req.ReceivedBy
 	if recBy == "" {
@@ -2611,6 +2619,9 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 	saleType := c.Query("type")
 
 	query := database.DB.Scopes(branchScope(c, "sales.branch_id")).Where("sales.company_id = ?", companyID)
+	if s := queryScope(c); s != nil {
+		query = query.Where(s.sale("sales"))
+	}
 
 	// Filter sumber jika diminta (semua, direct, so)
 	// SO otomatis (sumber FAKTUR) tetap dihitung faktur langsung
@@ -2667,7 +2678,7 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	switch strings.ToLower(sortBy) {
 	case "no_transaksi", "invoice_no", "code", "kode":
 		query = query.Order("sales.invoice_no " + sortDir)
@@ -2702,31 +2713,10 @@ func (h *SalesHandler) GetSales(c *gin.Context) {
 	}
 
 	revised := ffRevisedSales(companyID)
-	ids := make([]uuid.UUID, 0, len(sales))
 	for i := range sales {
 		sales[i].IsRevised = sales[i].FulfillmentStatus != "" && revised[sales[i].ID]
-		if sales[i].DeliveryOrderNo != "" {
-			ids = append(ids, sales[i].ID)
-		}
 	}
-	if len(ids) > 0 {
-		var times []struct {
-			ID              uuid.UUID
-			DeliveryStartAt *time.Time
-			DeliveryEndAt   *time.Time
-		}
-		database.DB.Raw("SELECT s.id, "+deliveryTimeSQL+` FROM sales s LEFT JOIN sales_deliveries sd ON sd.company_id = s.company_id
-			AND sd.delivery_no = s.delivery_order_no AND sd.deleted_at IS NULL WHERE s.id IN ?`, ids).Scan(&times)
-		byID := map[uuid.UUID]int{}
-		for i := range sales {
-			byID[sales[i].ID] = i
-		}
-		for _, t := range times {
-			if i, ok := byID[t.ID]; ok {
-				sales[i].DeliveryStartAt, sales[i].DeliveryEndAt = t.DeliveryStartAt, t.DeliveryEndAt
-			}
-		}
-	}
+	fillSaleTimes(sales)
 
 	utils.SendSuccess(c, "Daftar faktur penjualan & transaksi kasir", sales)
 }
@@ -3343,12 +3333,14 @@ func (h *SalesHandler) UpdateSale(c *gin.Context) {
 		}
 		sale.WarehouseID = *req.WarehouseID
 	}
-	if req.CustomerID != nil && *req.CustomerID != uuid.Nil {
+	custChanged := req.CustomerID != nil && *req.CustomerID != uuid.Nil && *req.CustomerID != sale.CustomerID
+	if custChanged {
 		sale.CustomerID = *req.CustomerID
 	}
 	if req.SalesRepID != nil {
 		sale.SalesRepID = req.SalesRepID
 	}
+	sale.SalesRepID = models.SalesForDoc(database.DB, sale.CustomerID, sale.SalesRepID, custChanged)
 	sale.Notes = req.Notes
 	sale.TaxPercent = req.TaxPercent
 	sale.TaxInclude = req.TaxInclude
@@ -3577,6 +3569,9 @@ func (h *SalesHandler) DeleteSale(c *gin.Context) {
 func (h *SalesHandler) GetSalesReturns(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	query := database.DB.Scopes(branchScope(c, "sales_returns.branch_id")).Where("sales_returns.company_id = ?", companyID)
+	if s := queryScope(c); s != nil {
+		query = query.Where(s.ret("sales_returns"))
+	}
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN customers ON customers.id = sales_returns.customer_id").
@@ -3612,7 +3607,7 @@ func (h *SalesHandler) GetSalesReturns(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	switch strings.ToLower(sortBy) {
 	case "no_transaksi", "return_no":
 		query = query.Order("sales_returns.return_no " + sortDir)
@@ -5018,6 +5013,9 @@ func (h *SalesHandler) GetReturnableSalesItems(c *gin.Context) {
 	search := strings.TrimSpace(c.Query("search"))
 
 	query := database.DB.Scopes(branchScope(c, "sales.branch_id")).Where("sales.company_id = ? AND sales.status != 'CANCELLED'", companyID)
+	if s := salesScopeOf(c); s != nil {
+		query = query.Where(s.sale("sales"))
+	}
 	if saleID != "" {
 		query = query.Where("sales.id = ?", saleID)
 	}
@@ -5257,6 +5255,9 @@ func (h *SalesHandler) GetSalesPriceHistory(c *gin.Context) {
 		Joins("LEFT JOIN units ON units.id = sale_items.unit_id").
 		Where("sales.company_id = ?", companyID).
 		Where("sales.deleted_at IS NULL AND sale_items.deleted_at IS NULL AND sales.status <> 'CANCELLED'")
+	if s := queryScope(c); s != nil {
+		query = query.Where(s.sale("sales"))
+	}
 
 	if search := c.Query("search"); search != "" {
 		query = query.Where("products.name ILIKE ? OR products.sku ILIKE ? OR customers.name ILIKE ? OR sales.invoice_no ILIKE ?",
@@ -5309,6 +5310,9 @@ func (h *SalesHandler) GetSalesPriceHistory(c *gin.Context) {
 func (h *SalesHandler) GetCustomerPayments(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	query := database.DB.Scopes(branchScope(c, "customer_payments.branch_id")).Where("customer_payments.company_id = ?", companyID)
+	if s := queryScope(c); s != nil {
+		query = query.Where(s.payment("customer_payments")).Preload("Details", s.payDetail("customer_payment_details"))
+	}
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN customers ON customers.id = customer_payments.customer_id").
@@ -5324,7 +5328,7 @@ func (h *SalesHandler) GetCustomerPayments(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	switch strings.ToLower(sortBy) {
 	case "no_transaksi", "payment_no":
 		query = query.Order("customer_payments.payment_no " + sortDir)
@@ -5357,7 +5361,11 @@ func (h *SalesHandler) GetCustomerPaymentByID(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
 	var payment models.CustomerPayment
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).
+	payQ := database.DB.Where("id = ? AND company_id = ?", id, companyID)
+	if s := salesScopeOf(c); s != nil {
+		payQ = payQ.Preload("Details", s.payDetail("customer_payment_details"))
+	}
+	if err := payQ.
 		Preload("Customer").
 		Preload("Bank").
 		Preload("User").
@@ -5899,6 +5907,9 @@ func (h *SalesHandler) GetCustomerBGChecks(c *gin.Context) {
 	if customerID != "" && customerID != "all" {
 		query = query.Where("customer_id = ?", customerID)
 	}
+	if s := salesScopeOf(c); s != nil {
+		query = query.Where(s.payment("customer_payments"))
+	}
 	if bgNo != "" {
 		query = query.Where("bg_check_no ILIKE ? OR payment_no ILIKE ?", "%"+bgNo+"%", "%"+bgNo+"%")
 	}
@@ -5992,6 +6003,9 @@ func (h *SalesHandler) UpdateCustomerBGCheckStatus(c *gin.Context) {
 func (h *SalesHandler) GetSalesCommissions(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	query := database.DB.Scopes(branchScope(c, "sales_commission_payments.branch_id")).Where("sales_commission_payments.company_id = ?", companyID)
+	if s := salesScopeOf(c); s != nil {
+		query = query.Where("sales_commission_payments.sales_rep_id IN ?", s.reps)
+	}
 
 	if search := c.Query("search"); search != "" {
 		query = query.Joins("LEFT JOIN sales_representatives ON sales_representatives.id = sales_commission_payments.sales_rep_id").
@@ -6010,102 +6024,11 @@ func (h *SalesHandler) GetSalesCommissions(c *gin.Context) {
 	if err := query.Preload("SalesRep").
 		Preload("User").
 		Order("sales_commission_payments.date DESC").Find(&commissions).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil daftar komisi sales", err.Error())
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil daftar insentif sales", err.Error())
 		return
 	}
 
-	utils.SendSuccess(c, "Daftar pembayaran komisi sales", commissions)
-}
-
-func (h *SalesHandler) CreateSalesCommission(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	branchID := c.MustGet("branch_id").(uuid.UUID)
-	userID := c.MustGet("user_id").(uuid.UUID)
-
-	var req struct {
-		SalesRepID    uuid.UUID  `json:"sales_rep_id" binding:"required"`
-		PaymentMethod string     `json:"payment_method"`
-		TotalAmount   float64    `json:"total_amount" binding:"required"`
-		Notes         string     `json:"notes"`
-		AccountID     *uuid.UUID `json:"account_id"` // akun kas/bank sumber pembayaran (opsional)
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data komisi tidak lengkap", err.Error())
-		return
-	}
-
-	tx := database.DB.Begin()
-	payNo, err := services.GenerateDocNumber(tx, companyID, "KOM")
-	if err != nil {
-		tx.Rollback()
-		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat nomor komisi", err.Error())
-		return
-	}
-
-	comm := models.SalesCommissionPayment{
-		CompanyID:     companyID,
-		BranchID:      branchID,
-		SalesRepID:    req.SalesRepID,
-		PaymentNo:     payNo,
-		Date:          time.Now(),
-		PaymentMethod: req.PaymentMethod,
-		TotalAmount:   req.TotalAmount,
-		Notes:         req.Notes,
-		CreatedBy:     userID,
-	}
-	if comm.PaymentMethod == "" {
-		comm.PaymentMethod = "KAS"
-	}
-
-	if req.TotalAmount <= 0 {
-		tx.Rollback()
-		utils.SendError(c, http.StatusBadRequest, "Total komisi harus lebih dari 0", nil)
-		return
-	}
-
-	if err := tx.Create(&comm).Error; err != nil {
-		tx.Rollback()
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan komisi sales", err.Error())
-		return
-	}
-
-	// Jurnal: Debit Biaya Komisi, Kredit Kas/Bank
-	creditCode := "1-1121" // Kas Besar
-	if strings.Contains(strings.ToUpper(comm.PaymentMethod), "BANK") || strings.Contains(strings.ToUpper(comm.PaymentMethod), "TRANSFER") {
-		creditCode = "1-1120"
-	}
-	if req.AccountID != nil && *req.AccountID != uuid.Nil {
-		var acc models.Account
-		if errA := tx.Where("id = ? AND company_id = ?", *req.AccountID, companyID).First(&acc).Error; errA == nil && acc.Code != "" {
-			creditCode = acc.Code
-		}
-	}
-	expenseCode := services.ResolveSettingAccountCode(tx, companyID, "sales_commission_expense", "6-3020", "BIAYA KOMISI", "EXPENSE", "OPERATING_EXPENSE", "DEBIT")
-	var repName string
-	var rep models.SalesRepresentative
-	if errR := tx.Select("name").First(&rep, comm.SalesRepID).Error; errR == nil {
-		repName = rep.Name
-	}
-	if _, errJ := services.PostDoubleEntryJournal(tx, services.JournalPostParams{
-		CompanyID:   companyID,
-		BranchID:    branchID,
-		Date:        comm.Date,
-		RefType:     "SALES_COMMISSION",
-		RefNo:       comm.PaymentNo,
-		Description: fmt.Sprintf("Pembayaran Komisi Sales %s (%s)", repName, comm.PaymentNo),
-		CreatedBy:   userID,
-		Entries: []services.JournalEntryParam{
-			{AccountCode: expenseCode, Debit: comm.TotalAmount, Description: "Biaya Komisi Sales " + repName},
-			{AccountCode: creditCode, Credit: comm.TotalAmount, Description: "Pembayaran Komisi " + comm.PaymentNo},
-		},
-	}); errJ != nil {
-		tx.Rollback()
-		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal komisi: "+errJ.Error(), nil)
-		return
-	}
-
-	tx.Commit()
-	utils.SendCreated(c, "Pembayaran komisi sales berhasil disimpan", comm)
+	utils.SendSuccess(c, "Daftar pembayaran insentif sales", commissions)
 }
 
 func (h *SalesHandler) DeleteSalesCommission(c *gin.Context) {
@@ -6118,7 +6041,7 @@ func (h *SalesHandler) DeleteSalesCommission(c *gin.Context) {
 
 	var comm models.SalesCommissionPayment
 	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&comm).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Komisi sales tidak ditemukan", nil)
+		utils.SendError(c, http.StatusNotFound, "Pembayaran insentif tidak ditemukan", nil)
 		return
 	}
 	tx := database.DB.Begin()
@@ -6132,13 +6055,13 @@ func (h *SalesHandler) DeleteSalesCommission(c *gin.Context) {
 	}
 	if err := tx.Delete(&comm).Error; err != nil {
 		tx.Rollback()
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus komisi sales", err.Error())
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus insentif sales", err.Error())
 		return
 	}
 	_ = services.SyncAllAccountBalances(tx, companyID)
 	tx.Commit()
 
-	utils.SendSuccess(c, "Komisi sales berhasil dihapus", nil)
+	utils.SendSuccess(c, "Pembayaran insentif berhasil dihapus", nil)
 }
 
 func (h *SalesHandler) GetSalesCommissionBGChecks(c *gin.Context) {
@@ -6154,6 +6077,9 @@ func (h *SalesHandler) GetSalesCommissionBGChecks(c *gin.Context) {
 	if salesRepID != "" && salesRepID != "all" {
 		query = query.Where("sales_rep_id = ?", salesRepID)
 	}
+	if s := salesScopeOf(c); s != nil {
+		query = query.Where("sales_rep_id IN ?", s.reps)
+	}
 	if bgNo != "" {
 		query = query.Where("bg_check_no ILIKE ? OR payment_no ILIKE ?", "%"+bgNo+"%", "%"+bgNo+"%")
 	}
@@ -6161,11 +6087,11 @@ func (h *SalesHandler) GetSalesCommissionBGChecks(c *gin.Context) {
 	var commissions []models.SalesCommissionPayment
 	if err := query.Preload("SalesRep").
 		Order("date DESC").Find(&commissions).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil data status lunas BG/Cek komisi sales", err.Error())
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengambil data status lunas BG/Cek insentif sales", err.Error())
 		return
 	}
 
-	utils.SendSuccess(c, "Daftar status lunas BG/Cek komisi sales", commissions)
+	utils.SendSuccess(c, "Daftar status lunas BG/Cek insentif sales", commissions)
 }
 
 func (h *SalesHandler) UpdateSalesCommissionBGCheckStatus(c *gin.Context) {
@@ -6187,7 +6113,7 @@ func (h *SalesHandler) UpdateSalesCommissionBGCheckStatus(c *gin.Context) {
 
 	var comm models.SalesCommissionPayment
 	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&comm).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Komisi sales tidak ditemukan", nil)
+		utils.SendError(c, http.StatusNotFound, "Pembayaran insentif tidak ditemukan", nil)
 		return
 	}
 
@@ -6202,11 +6128,11 @@ func (h *SalesHandler) UpdateSalesCommissionBGCheckStatus(c *gin.Context) {
 	}
 
 	if err := database.DB.Save(&comm).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui status lunas komisi", err.Error())
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui status lunas insentif", err.Error())
 		return
 	}
 
-	utils.SendSuccess(c, "Status lunas BG/Cek komisi sales berhasil diperbarui", comm)
+	utils.SendSuccess(c, "Status lunas BG/Cek insentif sales berhasil diperbarui", comm)
 }
 
 // ==========================================
@@ -6216,6 +6142,9 @@ func (h *SalesHandler) UpdateSalesCommissionBGCheckStatus(c *gin.Context) {
 func (h *SalesHandler) GetDeliveries(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
+	if s := salesScopeOf(c); s != nil {
+		query = query.Where("delivery_no IN (SELECT x.delivery_order_no FROM sales x WHERE x.company_id = ? AND x.delivery_order_no <> '' AND ?)", companyID, s.sale("x"))
+	}
 
 	if search := c.Query("search"); search != "" {
 		query = query.Where("delivery_no ILIKE ? OR recipient ILIKE ? OR tracking_no ILIKE ? OR courier ILIKE ?",
@@ -6372,6 +6301,9 @@ func (h *SalesHandler) GetCustomerPoints(c *gin.Context) {
 	var openingBalance, totalEarned, totalRedeemed, balance float64
 
 	custID, err := uuid.Parse(customerIDStr)
+	if err == nil && denyCustomerScope(c, custID) {
+		return
+	}
 	if err == nil && custID != uuid.Nil {
 		var start, end *time.Time
 		if t, err := time.ParseInLocation("2006-01-02", c.Query("start_date"), time.Local); err == nil {
@@ -7229,8 +7161,8 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 	if req.WarehouseID != uuid.Nil {
 		sale.WarehouseID = req.WarehouseID
 	}
+	sale.SalesRepID = models.SalesForDoc(tx, newCustID, req.SalesRepID, sale.CustomerID != newCustID)
 	sale.CustomerID = newCustID
-	sale.SalesRepID = req.SalesRepID
 	if req.InvoiceDate != nil {
 		sale.Date = *req.InvoiceDate
 	}

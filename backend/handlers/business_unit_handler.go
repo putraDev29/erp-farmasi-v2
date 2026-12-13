@@ -131,7 +131,11 @@ func (h *AuthHandler) SwitchUnit(c *gin.Context) {
 	for _, r := range user.Roles {
 		roleNames = append(roleNames, r.Name)
 	}
-	token, err := utils.GenerateToken(user.ID, company.ID, branch.ID, user.Username, user.Email, roleNames, h.cfg.JWTSecret, h.cfg.JWTExpirationHours)
+	// Sesi login tetap sama (bisa dicabut Superadmin); hanya unit aktif yang berganti
+	sid, _ := c.Get("session_id")
+	sidVal, _ := sid.(uuid.UUID)
+	database.DB.Model(&models.UserSession{}).Where("id = ?", sidVal).Update("company_id", company.ID)
+	token, err := utils.GenerateToken(user.ID, company.ID, branch.ID, user.Username, user.Email, roleNames, h.cfg.JWTSecret, h.cfg.JWTExpirationHours, sidVal.String(), c.GetString("client"))
 	if err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat sesi", err.Error())
 		return
@@ -260,7 +264,7 @@ func defaultWarehouse(branch models.Branch, businessType string) *models.Warehou
 var transactionTables = []struct{ Table, Label string }{
 	{"sales", "penjualan"}, {"sales_orders", "pesanan penjualan"}, {"sales_returns", "retur penjualan"},
 	{"sales_deliveries", "pengiriman"}, {"customer_payments", "pembayaran piutang"},
-	{"sales_commission_payments", "komisi sales"}, {"purchases", "pembelian"},
+	{"sales_commission_payments", "pembayaran insentif sales"}, {"purchases", "pembelian"},
 	{"purchase_orders", "pesanan pembelian"}, {"purchase_returns", "retur pembelian"},
 	{"supplier_payments", "pembayaran hutang"}, {"journals", "jurnal"}, {"cash_transactions", "kas & bank"},
 	{"deposit_records", "deposit"}, {"stock_movements", "mutasi stok"}, {"stock_opnames", "stok opname"},

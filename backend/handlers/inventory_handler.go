@@ -370,7 +370,7 @@ func (h *InventoryHandler) GetItemEntries(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	orderClause := "date DESC"
 	if sortBy == "No Transaksi" || sortBy == "doc_no" {
 		orderClause = "doc_no " + sortDir
@@ -774,7 +774,7 @@ func (h *InventoryHandler) GetItemExits(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	orderClause := "date DESC"
 	if sortBy == "No Transaksi" || sortBy == "doc_no" {
 		orderClause = "doc_no " + sortDir
@@ -1087,7 +1087,7 @@ func (h *InventoryHandler) GetTransferOrders(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	orderClause := "date DESC"
 	if sortBy == "No Transaksi" || sortBy == "order_no" {
 		orderClause = "order_no " + sortDir
@@ -1337,7 +1337,7 @@ func (h *InventoryHandler) GetTransfers(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	orderClause := "created_at " + sortDir
 	if sortBy == "No Transaksi" || sortBy == "transfer_no" || sortBy == "code" {
 		orderClause = "transfer_no " + sortDir

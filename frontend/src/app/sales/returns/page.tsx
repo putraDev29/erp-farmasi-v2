@@ -19,6 +19,7 @@ import {
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { sortTableData } from "@/components/common/TableSortSelect";
 import { useAuthStore } from "@/lib/auth-store";
+import { useAccess } from "@/lib/access";
 import { AlurVerifikasiReturPenjualanModal } from "@/components/sales/AlurVerifikasiReturPenjualanModal";
 
 export default function SalesReturnsPage() {
@@ -33,8 +34,13 @@ export default function SalesReturnsPage() {
     }) || user?.username?.toLowerCase() === "gudang"
   );
   const isAdmin = !isGudang;
+  // Sales hanya melihat; retur dibuat & diproses Keuangan, Admin, atau Owner (server juga menolak).
+  const { can } = useAccess();
+  const canCreate = can("Retur Jual", "create");
+  const canEdit = can("Retur Jual", "edit");
+  const canDelete = can("Retur Jual", "delete");
 
-  // Filters matching Ketoko Spec (Image 4)
+  // Filters matching ApotekPro Spec (Image 4)
   const [keyword, setKeyword] = usePersistedState("sales/returns:keyword", "");
   const [selectedWarehouse, setSelectedWarehouse] = usePersistedState("sales/returns:selectedWarehouse", "all");
   const [startDate, setStartDate] = usePersistedState("sales/returns:startDate", () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
@@ -138,26 +144,26 @@ export default function SalesReturnsPage() {
       </button>
 
       {/* + Tambah Retur button (Green) */}
-      <Link
+      {canCreate && <Link
         href="/sales/returns/new"
         className="h-6 px-2.5 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95"
       >
         <Plus className="w-3.5 h-3.5 stroke-[3]" />
         <span>Tambah</span>
-      </Link>
+      </Link>}
 
       {/* ✏️ Ubah button (Blue) */}
-      <button
+      {canEdit && <button
         type="button"
         disabled={!selectedId}
         className="h-6 px-2.5 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
       >
         <Pencil className="w-3 h-3 stroke-[2.5]" />
         <span>Ubah</span>
-      </button>
+      </button>}
 
       {/* 📋 Alur Verifikasi Retur */}
-      <button
+      {(canEdit || isGudang) && <button
         type="button"
         disabled={!selectedId}
         onClick={() => {
@@ -173,10 +179,10 @@ export default function SalesReturnsPage() {
       >
         <FileCheck2 className="w-3.5 h-3.5" />
         <span>Alur Verifikasi</span>
-      </button>
+      </button>}
 
       {/* 🗑️ Hapus button (Red) */}
-      <button
+      {canDelete && <button
         type="button"
         onClick={() => setDeleteConfirmOpen(true)}
         disabled={!selectedId}
@@ -184,7 +190,7 @@ export default function SalesReturnsPage() {
       >
         <Trash2 className="w-3 h-3 stroke-[2.5]" />
         <span>Hapus</span>
-      </button>
+      </button>}
     </div>
   );
 

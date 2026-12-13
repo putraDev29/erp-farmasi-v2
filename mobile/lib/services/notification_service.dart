@@ -163,7 +163,7 @@ class NotificationService {
     }
     _fcmSubs.clear();
     try {
-      await ApiClient.post('${ApiConfig.baseUrl}/devices/unregister', body: {'token': _fcmToken ?? ''});
+      await ApiClient.post('${ApiConfig.baseUrl}/devices/unregister', body: {'token': _fcmToken ?? ''}, silent: true);
     } catch (_) {}
     _fcmToken = null;
   }
@@ -173,7 +173,7 @@ class NotificationService {
       await ApiClient.post('${ApiConfig.baseUrl}/devices/register', body: {
         'token': token,
         'platform': defaultTargetPlatform.name,
-      });
+      }, silent: true);
     } catch (e) {
       debugPrint('[Notif] daftar token gagal: $e');
     }

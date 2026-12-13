@@ -82,7 +82,7 @@ export function DokumenSPSalesViewer({ sale, company }: DokumenSPSalesViewerProp
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Surat Pesanan (SP) - ${spNumber}</title>
+          <title>Surat Pesanan (SP) - ${String(spNumber ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as Record<string, string>)[ch])}</title>
           <style>
             @page { size: A4 portrait; margin: 10mm 15mm; }
             * { box-sizing: border-box; }

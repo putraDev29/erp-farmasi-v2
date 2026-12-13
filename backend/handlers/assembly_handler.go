@@ -132,7 +132,7 @@ func (h *AssemblyHandler) GetAssemblyOrders(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	orderClause := "date DESC"
 	if sortBy == "No Transaksi" || sortBy == "order_no" {
 		orderClause = "order_no " + sortDir
@@ -394,7 +394,7 @@ func (h *AssemblyHandler) GetAssemblyProcesses(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	orderClause := "date DESC"
 	if sortBy == "No Transaksi" || sortBy == "process_no" {
 		orderClause = "process_no " + sortDir
@@ -634,7 +634,7 @@ func (h *AssemblyHandler) GetAssemblyFinished(c *gin.Context) {
 	}
 
 	sortBy := c.DefaultQuery("sort_by", "date")
-	sortDir := c.DefaultQuery("sort_dir", "desc")
+	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
 	orderClause := "date DESC"
 	if sortBy == "No Transaksi" || sortBy == "finished_no" {
 		orderClause = "finished_no " + sortDir

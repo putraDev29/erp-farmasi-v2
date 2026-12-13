@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { clearPersistedFilters } from "./navigation";
+import { API_BASE_URL } from "./api";
 
 export interface UserSession {
   id: string;
@@ -40,6 +41,15 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   logout: () => {
     if (typeof window !== "undefined") {
+      // Akhiri sesi di server (tidak menunggu jawaban)
+      const tok = localStorage.getItem("token");
+      if (tok) {
+        try {
+          fetch(`${API_BASE_URL}/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${tok}` }, keepalive: true }).catch(() => {});
+        } catch {
+          /* abaikan */
+        }
+      }
       localStorage.removeItem("token");
       localStorage.removeItem("user");
       localStorage.removeItem("branch_view");

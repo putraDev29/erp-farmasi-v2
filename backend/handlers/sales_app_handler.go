@@ -31,7 +31,7 @@ func salesRepOfUser(companyID, userID uuid.UUID) *uuid.UUID {
 	return &rep.ID
 }
 
-// salesOwnOrders: akun Sales hanya boleh membuka / mengubah pesanan buatannya sendiri.
+// salesOwnOrders: akun Sales hanya boleh mengubah / menghapus pesanan buatannya sendiri (melihat: lihat sales_scope.go).
 func salesOwnOrders(c *gin.Context) func(*gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB {
 		if isUserSales(c) {
@@ -73,12 +73,12 @@ func pushSalesOrderWeb(orderID uuid.UUID) {
 
 // GET /sales-app/form — nama sales yang terhubung ke akun (pilihan lain memakai /warehouses & /sp-types).
 func (h *SalesHandler) SalesAppForm(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	var rep models.SalesRepresentative
-	if id := salesRepOfUser(companyID, c.MustGet("user_id").(uuid.UUID)); id != nil {
-		database.DB.First(&rep, "id = ?", *id)
+	s := newSalesScope(c.MustGet("company_id").(uuid.UUID), c.MustGet("user_id").(uuid.UUID), true)
+	out := gin.H{"sales_code": "", "sales_name": "", "level": "", "has_team": s.hasTeam}
+	if s.rep != nil {
+		out["sales_code"], out["sales_name"], out["level"] = s.rep.Code, s.rep.Name, normSalesLevel(s.rep.Level)
 	}
-	utils.SendSuccess(c, "Data form pesanan", gin.H{"sales_code": rep.Code, "sales_name": rep.Name})
+	utils.SendSuccess(c, "Data form pesanan", out)
 }
 
 // GET /sales-app/customers?search=
@@ -107,6 +107,10 @@ func (h *SalesHandler) SalesAppCustomers(c *gin.Context) {
 				AND s.status NOT IN ('DIKIRIM', 'SELESAI', 'DITERIMA', 'CANCELLED')) AS unshipped_nota
 		FROM customers c WHERE c.company_id = ? AND c.deleted_at IS NULL AND c.is_active = true`
 	args := []interface{}{companyID}
+	if s := queryScope(c); s != nil {
+		q += " AND ?"
+		args = append(args, s.customer("c"))
+	}
 	if search != "" {
 		q += " AND (c.name ILIKE ? OR c.code ILIKE ? OR c.city ILIKE ?)"
 		args = append(args, "%"+search+"%", "%"+search+"%", "%"+search+"%")
@@ -207,7 +211,12 @@ type salesAppOrder struct {
 	StageLabel        string     `json:"stage_label"` // teks untuk ditampilkan
 	Source            string     `json:"source"`      // SALES_APP = dari HP, SALES_WEB = dari web ERP
 	SalesName         string     `json:"sales_name"`
+	CanEdit           bool       `json:"can_edit"` // pesanan sendiri yang belum diproses Admin
 }
+
+// canEditSQL: pesanan buatan akun ini, belum jadi faktur & belum diproses (aturan sama dengan salesOrderLockMsg).
+const canEditSQL = `(so.created_by = ? AND UPPER(so.status) NOT IN ('APPROVED', 'DIKIRIM', 'DITERIMA', 'SELESAI', 'COMPLETED')
+			AND NOT EXISTS (SELECT 1 FROM sales sl WHERE sl.sales_order_id = so.id AND sl.deleted_at IS NULL AND sl.status NOT IN ('CANCELLED', 'BATAL'))) AS can_edit`
 
 func salesAppStage(o *salesAppOrder) {
 	switch {
@@ -230,21 +239,25 @@ func salesAppStage(o *salesAppOrder) {
 	}
 }
 
-// GET /sales-app/orders?status= — pesanan yang dibuat sales ini.
+// GET /sales-app/orders?scope=me — pesanan sales ini (SPV / Manager: termasuk timnya).
 func (h *SalesHandler) SalesAppOrders(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	userID := c.MustGet("user_id").(uuid.UUID)
+	scope := queryScope(c)
+	if scope == nil { // akun non-sales: hanya pesanan buatannya
+		scope = newSalesScope(companyID, userID, false)
+	}
 	var rows []salesAppOrder
 	database.DB.Raw(`SELECT so.id, so.order_no, so.date, COALESCE(cu.name, '') AS customer_name, so.total_amount, so.status, COALESCE(so.notes, '') AS notes,
 			(SELECT COUNT(*) FROM sales_order_items i WHERE i.sales_order_id = so.id AND i.deleted_at IS NULL) AS item_count,
 			COALESCE(s.invoice_no, '') AS invoice_no, COALESCE(s.fulfillment_status, '') AS fulfillment_status, COALESCE(s.status, '') AS sale_status,
 			COALESCE(s.picker_name, '') AS picker_name, COALESCE(s.checker_name, '') AS checker_name, s.warehouse_shipped_at AS shipped_at,
 			s.received_date, COALESCE(s.delivery_courier, '') AS courier, COALESCE(so.source, '') AS source,
-			COALESCE((SELECT r.name FROM sales_representatives r WHERE r.id = so.sales_rep_id), (SELECT u.full_name FROM users u WHERE u.id = so.created_by), '') AS sales_name
+			COALESCE((SELECT r.name FROM sales_representatives r WHERE r.id = so.sales_rep_id), (SELECT u.full_name FROM users u WHERE u.id = so.created_by), '') AS sales_name, `+canEditSQL+`
 		FROM sales_orders so LEFT JOIN customers cu ON cu.id = so.customer_id
 		LEFT JOIN sales s ON s.id = so.sale_invoice_id AND s.deleted_at IS NULL
-		WHERE so.company_id = ? AND so.created_by = ? AND so.deleted_at IS NULL AND so.date > NOW() - INTERVAL '90 days'
-		ORDER BY so.created_at DESC LIMIT 200`, companyID, userID).Scan(&rows)
+		WHERE so.company_id = ? AND ? AND so.deleted_at IS NULL AND so.date > NOW() - INTERVAL '90 days'
+		ORDER BY so.created_at DESC LIMIT 200`, userID, companyID, scope.order("so")).Scan(&rows)
 	for i := range rows {
 		salesAppStage(&rows[i])
 	}
@@ -263,19 +276,23 @@ func (h *SalesHandler) SalesAppOrderDetail(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "ID tidak valid", nil)
 		return
 	}
+	scope := salesScopeOf(c)
+	if scope == nil {
+		scope = newSalesScope(companyID, userID, false)
+	}
 	var so models.SalesOrder
 	if err := database.DB.Preload("Customer").Preload("Items.Product").Preload("Items.Unit").
-		Where("id = ? AND company_id = ? AND created_by = ?", id, companyID, userID).First(&so).Error; err != nil {
+		Where("id = ? AND company_id = ?", id, companyID).Where(scope.order("sales_orders")).First(&so).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Pesanan tidak ditemukan", nil)
 		return
 	}
 	var o salesAppOrder
-	database.DB.Raw(`SELECT so.id, so.order_no, so.date, so.total_amount, so.status, COALESCE(s.invoice_no, '') AS invoice_no,
+	database.DB.Raw(`SELECT so.id, so.order_no, so.date, COALESCE((SELECT cu.name FROM customers cu WHERE cu.id = so.customer_id), '') AS customer_name, so.total_amount, so.status, COALESCE(s.invoice_no, '') AS invoice_no,
 			COALESCE(s.fulfillment_status, '') AS fulfillment_status, COALESCE(s.status, '') AS sale_status,
 			COALESCE(s.picker_name, '') AS picker_name, COALESCE(s.checker_name, '') AS checker_name, s.warehouse_shipped_at AS shipped_at,
 			s.received_date, COALESCE(s.delivery_courier, '') AS courier, COALESCE(so.source, '') AS source,
-			COALESCE((SELECT r.name FROM sales_representatives r WHERE r.id = so.sales_rep_id), (SELECT u.full_name FROM users u WHERE u.id = so.created_by), '') AS sales_name
-		FROM sales_orders so LEFT JOIN sales s ON s.id = so.sale_invoice_id AND s.deleted_at IS NULL WHERE so.id = ?`, id).Scan(&o)
+			COALESCE((SELECT r.name FROM sales_representatives r WHERE r.id = so.sales_rep_id), (SELECT u.full_name FROM users u WHERE u.id = so.created_by), '') AS sales_name, `+canEditSQL+`
+		FROM sales_orders so LEFT JOIN sales s ON s.id = so.sale_invoice_id AND s.deleted_at IS NULL WHERE so.id = ?`, userID, id).Scan(&o)
 	salesAppStage(&o)
 	var cancels []models.SaleItemCancel
 	if so.SaleInvoiceID != nil {

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Printer, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { withBusy } from "@/lib/busy";
 import { btn, Card, dt, errMsg, esc, Field, inputCls, Modal, Notice, num, Page, printHTML, ProductLite, ProductPicker, rp, Table, today, useWarehouses } from "@/components/pharma-ui";
 
 const REASONS: Record<string, string> = { KEDALUWARSA: "Kedaluwarsa", RUSAK: "Rusak", RECALL: "Penarikan (recall)", LAINNYA: "Lainnya" };
@@ -21,14 +22,14 @@ export default function DestructionsPage() {
     queryFn: async () => (await api.get("/inventory/destructions")).data?.data || [],
   });
 
-  const print = async (id: string) => {
+  const print = async (id: string) => withBusy("Menyiapkan cetakan...", async () => {
     try {
       const d = (await api.get(`/inventory/destructions/${id}`)).data.data;
       printBA(d.destruction, d.company, d.branch);
     } catch (e) {
       setNotice({ kind: "err", text: errMsg(e) });
     }
-  };
+  });
 
   return (
     <Page

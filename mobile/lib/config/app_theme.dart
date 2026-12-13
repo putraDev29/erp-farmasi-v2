@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  // Brand Colors matching Web Ketoko ERP Farmasi
+  // Brand Colors matching Web ApotekPro ERP Farmasi
   static const Color primary = Color(0xFF00C875);
   static const Color primaryDark = Color(0xFF009B62);
   static const Color primaryLight = Color(0xFFE8F9F1);

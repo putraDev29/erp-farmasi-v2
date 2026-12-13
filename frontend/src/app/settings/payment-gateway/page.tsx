@@ -65,10 +65,10 @@ export default function PaymentGatewayPage() {
             </div>
           </button>
 
-          {/* Ketoko QRIS MidTrans Card */}
+          {/* ApotekPro QRIS MidTrans Card */}
           <div className="w-64 border border-slate-300 rounded bg-white p-3 shadow-2xs flex flex-col items-center justify-between space-y-3">
             <div className="text-[11px] font-semibold text-slate-700 text-center">
-              Ketoko QRIS (Power By MidTrans)
+              ApotekPro QRIS (Power By MidTrans)
             </div>
 
             {/* QRIS Logo badge */}
@@ -169,7 +169,7 @@ export default function PaymentGatewayPage() {
               <ol className="list-decimal list-inside space-y-1 text-slate-700 pl-1">
                 <li>Untuk mendapatkan Client Key dan Server Key, silahkan mendaftar ke Penyedia Payment Gateway pilihan anda.</li>
                 <li>Payment Gateway tidak dapat memproses transaksi dengan decimal, pastikan sebelum anda mengaktifkan fitur ini.</li>
-                <li>[Khusus QRIS] Untuk integrasi silakan request ke tim support kami Email: support@ketoko.co.id, WA atau telegram</li>
+                <li>[Khusus QRIS] Untuk integrasi silakan request ke tim support kami (WA atau telegram)</li>
                 <li>[MIDTRANS &amp; QRIS] Format Nomor Transaksi Penjualan dan Kasir yang di perbolehkan : Huruf, Angka dan beberapa simbol berikut: Dash(-), Underscore(_), Dot(.)</li>
               </ol>
             </div>

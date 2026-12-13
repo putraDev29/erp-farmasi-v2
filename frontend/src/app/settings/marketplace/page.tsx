@@ -100,11 +100,11 @@ export default function MarketplacePage() {
           </div>
         </div>
 
-        {/* INSTRUCTIONS BOX (matching Ketoko blue instructions card) */}
+        {/* INSTRUCTIONS BOX (matching ApotekPro blue instructions card) */}
         <div className="p-4 bg-[#f0f5ff] border border-[#d6e4ff] rounded text-[11px] text-slate-700 space-y-3 leading-relaxed shadow-2xs">
           <div className="flex items-center gap-1.5 font-bold text-slate-900">
             <Lightbulb className="w-4 h-4 text-amber-500 shrink-0" />
-            <span>Integrasi V2 = Tambah Item Produk Lewat Ketoko, Sync Order dan Proses Penjualan, Sync Stok Dan Harga</span>
+            <span>Integrasi V2 = Tambah Item Produk Lewat ApotekPro, Sync Order dan Proses Penjualan, Sync Stok Dan Harga</span>
           </div>
 
           <div className="space-y-1">
@@ -131,8 +131,8 @@ export default function MarketplacePage() {
           <div className="space-y-1 pt-1">
             <div className="font-bold text-slate-900">INSTRUKSI SYNC DATA :</div>
             <ol className="list-decimal list-inside pl-4 space-y-0.5">
-              <li>Sebagai acuan proses sync data, SKU Produk pada masing - masing Marketplace HARUS SAMA dengan SKU Produk pada aplikasi Ketoko.co.id.</li>
-              <li>Proses sync data hanya akan Mensinkronisasikan Stok dan Harga di aplikasi Ketoko.co.id dengan Marketplace anda.</li>
+              <li>Sebagai acuan proses sync data, SKU Produk pada masing - masing Marketplace HARUS SAMA dengan SKU Produk pada aplikasi ApotekPro.</li>
+              <li>Proses sync data hanya akan Mensinkronisasikan Stok dan Harga di aplikasi ApotekPro dengan Marketplace anda.</li>
               <li>Proses sync all dapat dilakukan saat pertama kali. Jika ingin sync per item dapat melalui menu master data -&gt; daftar item -&gt; edit item yang ingin di sync -&gt; pilih Tab Marketplace.</li>
             </ol>
           </div>

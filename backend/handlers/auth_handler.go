@@ -37,16 +37,19 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	var user models.User
 	if err := database.DB.Preload("Roles").Preload("Company").Preload("Branch").
 		Where("username = ? OR email = ?", req.Username, req.Username).First(&user).Error; err != nil {
+		logLogin(c, nil, req.Username, "LOGIN_GAGAL", "Username tidak dikenal", "Gagal")
 		utils.SendError(c, http.StatusUnauthorized, "Username atau password salah", nil)
 		return
 	}
 
 	if !user.IsActive {
+		logLogin(c, &user, req.Username, "LOGIN_DITOLAK", "Akun nonaktif mencoba login", "Gagal")
 		utils.SendError(c, http.StatusForbidden, "Akun Anda dinonaktifkan. Hubungi administrator.", nil)
 		return
 	}
 	if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
 		mins := int(time.Until(*user.LockedUntil).Minutes()) + 1
+		logLogin(c, &user, req.Username, "LOGIN_DITOLAK", "Mencoba login saat akun terkunci", "Gagal")
 		utils.SendError(c, http.StatusTooManyRequests, fmt.Sprintf("Akun terkunci karena %d kali salah password. Coba lagi dalam %d menit, atau minta Admin reset password.", maxFailedLogins, mins), nil)
 		return
 	}
@@ -58,71 +61,37 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	// Password lolos: bila tidak memenuhi aturan (mis. password lama yang lemah), wajib diganti
 	mustChange := user.MustChangePassword || utils.ValidatePassword(req.Password, user.Username) != nil
-	database.DB.Model(&user).Updates(map[string]interface{}{"failed_logins": 0, "locked_until": nil, "must_change_password": mustChange})
+	database.DB.Model(&user).Update("must_change_password", mustChange)
 	user.MustChangePassword = mustChange
 
-	var roleNames []string
-	for _, r := range user.Roles {
-		roleNames = append(roleNames, r.Name)
+	client := clientOf(c)
+	needTOTP, blocked := totpRequirement(&user, client)
+	if blocked != "" {
+		logLogin(c, &user, "", "LOGIN_DITOLAK", "Login dari aplikasi HP ditolak: akun wajib authenticator", "Gagal")
+		utils.SendError(c, http.StatusForbidden, blocked, nil)
+		return
+	}
+	if needTOTP {
+		// Langkah kedua: kode authenticator (atau pasang authenticator bila belum)
+		mfaToken, err := utils.GenerateMFAToken(user.ID, client, h.cfg.JWTSecret)
+		if err != nil {
+			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat sesi verifikasi", err.Error())
+			return
+		}
+		if user.TOTPEnabled {
+			utils.SendSuccess(c, "Masukkan kode dari aplikasi authenticator", gin.H{"mfa_required": true, "mfa_token": mfaToken, "full_name": user.FullName})
+		} else {
+			utils.SendSuccess(c, "Pasang aplikasi authenticator untuk melanjutkan", gin.H{"mfa_setup_required": true, "mfa_token": mfaToken, "full_name": user.FullName})
+		}
+		return
 	}
 
-	token, err := utils.GenerateToken(
-		user.ID,
-		user.CompanyID,
-		user.BranchID,
-		user.Username,
-		user.Email,
-		roleNames,
-		h.cfg.JWTSecret,
-		h.cfg.JWTExpirationHours,
-	)
+	token, err := h.startSession(c, &user, client, methodPassword)
 	if err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat sesi login", err.Error())
 		return
 	}
-
-	now := time.Now()
-	user.LastLoginAt = &now
-	database.DB.Model(&user).Update("last_login_at", now)
-
-	// Log audit
-	database.DB.Create(&models.AuditLog{
-		CompanyID:    user.CompanyID,
-		UserID:       user.ID,
-		Category:     "SISTEM",
-		Action:       "LOGIN",
-		Entity:       "LOGIN",
-		EntityID:     user.ID.String(),
-		DocNo:        user.Username,
-		Description:  "Login Standar",
-		Status:       "Info",
-		IPAddress:    utils.GetClientIP(c),
-		UserAgent:    c.Request.UserAgent(),
-		ComputerName: utils.GetComputerName(c),
-		CreatedAt:    now,
-	})
-
-	// Check if this user is a customer / has linked customer record
-	customer := customerOfUser(&user)
-
-	utils.SendSuccess(c, "Login berhasil", gin.H{
-		"token": token,
-		"user": gin.H{
-			"id":                   user.ID,
-			"username":             user.Username,
-			"full_name":            user.FullName,
-			"email":                user.Email,
-			"phone":                user.Phone,
-			"roles":                roleNames,
-			"company_id":           user.CompanyID,
-			"branch_id":            user.BranchID,
-			"company":              user.Company,
-			"branch":               user.Branch,
-			"customer":             customer,
-			"is_owner":             user.IsOwner,
-			"must_change_password": user.MustChangePassword,
-		},
-	})
+	utils.SendSuccess(c, "Login berhasil", gin.H{"token": token, "user": loginUserPayload(&user)})
 }
 
 const (
@@ -143,11 +112,14 @@ func loginFailed(c *gin.Context, user *models.User, username string) {
 		msg = "Username atau password salah"
 	}
 	database.DB.Model(user).Updates(upd)
-	database.DB.Create(&models.AuditLog{
-		CompanyID: user.CompanyID, UserID: user.ID, Category: "SISTEM", Action: "LOGIN_GAGAL", Entity: "LOGIN",
-		EntityID: user.ID.String(), DocNo: username, Description: fmt.Sprintf("Salah password ke-%d", n), Status: "Gagal",
-		IPAddress: utils.GetClientIP(c), UserAgent: c.Request.UserAgent(), ComputerName: utils.GetComputerName(c), CreatedAt: time.Now(),
-	})
+	logLogin(c, user, username, "LOGIN_GAGAL", fmt.Sprintf("Salah password ke-%d", n), "Gagal")
+	body := fmt.Sprintf("%s • %s • IP %s", whoLabel(user), deviceLabel(c.Request.UserAgent(), clientOf(c)), realIP(c))
+	if n >= maxFailedLogins {
+		logLogin(c, user, username, "LOGIN_TERKUNCI", "Akun terkunci karena salah password berulang", "Gagal")
+		notifyLogin(user.ID, "locked", true, "Akun terkunci (salah password)", body)
+	} else if n >= 3 {
+		notifyLogin(user.ID, "failed", true, fmt.Sprintf("Salah password %d kali", n), body)
+	}
 	utils.SendError(c, http.StatusUnauthorized, msg, nil)
 }
 
@@ -371,18 +343,10 @@ func (h *AuthHandler) RegisterCustomer(c *gin.Context) {
 
 	pushCustomerWeb(&customer, "customer_new", "warning", "Pelanggan baru mendaftar", customer.Name+" mendaftar dari aplikasi. Menunggu verifikasi Admin.")
 
-	// 8. Generate JWT Token
+	// 8. Sesi login + token
 	roleNames := []string{"PELANGGAN"}
-	token, err := utils.GenerateToken(
-		user.ID,
-		user.CompanyID,
-		user.BranchID,
-		user.Username,
-		user.Email,
-		roleNames,
-		h.cfg.JWTSecret,
-		h.cfg.JWTExpirationHours,
-	)
+	user.Roles = []models.Role{{Name: "PELANGGAN"}}
+	token, err := h.startSession(c, &user, clientOf(c), "daftar")
 	if err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat token login", err.Error())
 		return

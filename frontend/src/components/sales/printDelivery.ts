@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { withBusy } from "@/lib/busy";
 import { ffErrMsg } from "./FulfillmentShared";
 import { deliveryTypeLabel } from "./DeliveryProof";
 import { code128Svg } from "./Code128";
@@ -22,17 +23,19 @@ const CSS = `
   @media print{body{margin:0}}`;
 
 async function openPrint(ids: string[], title: string, build: (company: any, sales: any[]) => string) {
+  return withBusy("Menyiapkan cetakan...", async () => {
   const w = window.open("", "_blank", "width=900,height=700");
   if (!w) return alert("Popup diblokir browser. Izinkan popup untuk mencetak.");
   w.document.write("<p style='font-family:sans-serif'>Menyiapkan dokumen...</p>");
   try {
     const d = (await api.get(`/fulfillment/shipping/label?sale_ids=${ids.join(",")}`)).data?.data || {};
     w.document.open();
-    w.document.write(`<!DOCTYPE html><html><head><title>${title}</title><style>${CSS}</style></head><body>${build(d.company || {}, d.sales || [])}<script>window.onload=function(){window.print()}</script></body></html>`);
+    w.document.write(`<!DOCTYPE html><html><head><title>${esc(title)}</title><style>${CSS}</style></head><body>${build(d.company || {}, d.sales || [])}<script>window.onload=function(){window.print()}</script></body></html>`);
     w.document.close();
   } catch (e) {
     w.document.body.innerHTML = "<p style='font-family:sans-serif;color:#b91c1c'>" + esc(ffErrMsg(e)) + "</p>";
   }
+});
 }
 
 /** Satu pelanggan = satu surat jalan. */

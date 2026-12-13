@@ -1,4 +1,13 @@
-import axios from "axios";
+import axios, { type AxiosRequestConfig } from "axios";
+import { beginBusy, resetBusy } from "./busy";
+import { compressFormDataImages } from "./imageCompress";
+
+declare module "axios" {
+  export interface AxiosRequestConfig {
+    /** true = proses latar belakang, layar tidak dikunci */
+    silent?: boolean;
+  }
+}
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1";
 
@@ -9,7 +18,11 @@ export const api = axios.create({
   },
 });
 
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config) => {
+  // Foto di form unggahan dikecilkan dulu agar cepat terkirim & hemat ruang
+  if (typeof window !== "undefined" && config.data instanceof FormData) {
+    config.data = await compressFormDataImages(config.data);
+  }
   if (typeof window !== "undefined") {
     const token = localStorage.getItem("token");
     if (token) {
@@ -20,8 +33,6 @@ api.interceptors.request.use((config) => {
       config.headers["X-Branch-View"] = "all";
     }
   }
-  config.headers["X-Computer-Name"] = "ISB-SEWA11-S-NB";
-  config.headers["X-Real-IP"] = "192.168.100.93";
   return config;
 });
 
@@ -30,14 +41,63 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401 && typeof window !== "undefined") {
       if (!window.location.pathname.includes("/login")) {
+        // Sesi diakhiri Superadmin / sesi lama: tampilkan alasannya di halaman login
+        const m = String(error.response?.data?.message || "");
+        if (/sesi/i.test(m)) sessionStorage.setItem("logout_reason", m);
         localStorage.removeItem("token");
         localStorage.removeItem("user");
+        resetBusy();
         window.location.href = "/login";
       }
     }
     return Promise.reject(error);
   }
 );
+
+// ===== Kunci layar & cegah kirim ganda untuk semua halaman (lihat lib/busy) =====
+const bodyKey = (data: unknown): string => {
+  if (data instanceof FormData) return JSON.stringify(Array.from(data.entries()).map(([k, v]) => [k, v instanceof File ? [v.name, v.size, v.lastModified] : v]));
+  try {
+    return JSON.stringify(data) ?? "";
+  } catch {
+    return String(Math.random());
+  }
+};
+const busyLabel = (method: string, url: string, data: unknown) => {
+  if (/import/i.test(url)) return "Mengimpor data...";
+  if (/^\/auth\//.test(url)) return "Memproses...";
+  if (method === "delete") return "Menghapus data...";
+  if (data instanceof FormData) return "Mengunggah file...";
+  return "Memproses data...";
+};
+const inFlight = new Map<string, Promise<any>>();
+/** Permintaan yang persis sama dan belum selesai tidak dikirim dua kali; pemanggil kedua menerima hasil yang pertama. */
+function guarded(method: string, url: string, data: unknown, config: AxiosRequestConfig | undefined, send: () => Promise<any>): Promise<any> {
+  if (typeof window === "undefined" || config?.silent) return send();
+  const key = [method, url, JSON.stringify(config?.params) || "", bodyKey(data)].join(" ");
+  const same = inFlight.get(key);
+  if (same) return same;
+  const end = beginBusy(busyLabel(method, url, data));
+  const p = send().then(
+    (r) => { end(true); return r; },
+    (e) => { end(false); throw e; }
+  ).finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
+  return p;
+}
+for (const m of ["post", "put", "patch"] as const) {
+  const raw = api[m].bind(api) as (url: string, data?: unknown, config?: AxiosRequestConfig) => Promise<any>;
+  (api as any)[m] = (url: string, data?: unknown, config?: AxiosRequestConfig) => guarded(m, url, data, config, () => raw(url, data, config));
+}
+const rawDelete = api.delete.bind(api) as (url: string, config?: AxiosRequestConfig) => Promise<any>;
+(api as any).delete = (url: string, config?: AxiosRequestConfig) => guarded("delete", url, config?.data, config, () => rawDelete(url, config));
+// Unduhan file dari server ikut mengunci layar; GET biasa (memuat tampilan) tidak
+const rawGet = api.get.bind(api) as (url: string, config?: AxiosRequestConfig) => Promise<any>;
+(api as any).get = (url: string, config?: AxiosRequestConfig) => {
+  if (typeof window === "undefined" || config?.responseType !== "blob" || config.silent) return rawGet(url, config);
+  const end = beginBusy("Menyiapkan file...");
+  return rawGet(url, config).then((r) => { end(true); return r; }, (e) => { end(false); throw e; });
+};
 
 export const formatCurrency = (amount: number): string => {
   return new Intl.NumberFormat("id-ID", {
