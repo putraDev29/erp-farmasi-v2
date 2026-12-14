@@ -185,6 +185,10 @@ func MigrateDB(db *gorm.DB) error {
 		&models.IncentiveDeduction{},
 		&models.CustomerVisit{},
 		&models.CustomerSalesLog{},
+		// Persetujuan owner & WhatsApp
+		&models.WaSetting{},
+		&models.ApprovalRequest{},
+		&models.WaMessage{},
 		&models.SalesDelivery{},
 
 		// Assembly
@@ -220,6 +224,9 @@ func MigrateDB(db *gorm.DB) error {
 	}
 
 	migrateCompanyScopedUniques(db)
+	if err := models.FillMissingWeights(db); err != nil {
+		log.Printf("[Database] gagal melengkapi berat transaksi: %v", err)
+	}
 
 	// Owner awal: bila belum ada Owner sama sekali, akun admin dijadikan Owner.
 	db.Exec("UPDATE users SET is_owner = true WHERE username = 'admin' AND NOT EXISTS (SELECT 1 FROM users WHERE is_owner = true)")

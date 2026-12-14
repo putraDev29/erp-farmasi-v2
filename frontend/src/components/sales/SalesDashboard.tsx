@@ -15,6 +15,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { api } from "@/lib/api";
 import { LinesTable, payoutParts, printIncentiveSlip } from "./IncentiveParts";
 import { levelOf, periodLabel, rupiah, thisPeriod } from "./incentiveShared";
+import { VisitHistoryModal } from "./VisitHistoryModal";
 
 const num = (v: any) => Number(v) || 0;
 const pctText = (v: number) => `${num(v).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%`;
@@ -330,6 +331,7 @@ function TeamTab({ d }: { d: any }) {
 // ───────── Pelanggan, Tagihan, Slip, Antar Barang ─────────
 function CustomersTab({ team }: { team: boolean }) {
   const [q, setQ] = useState("");
+  const [visits, setVisits] = useState<{ id: string; name: string } | null>(null);
   const r = useQuery({ queryKey: ["my-customers", team], queryFn: async () => (await api.get(`/sales-incentive/me/customers${team ? "?scope=team" : ""}`)).data?.data || [] });
   if (r.error) return <Failed error={r.error} retry={() => r.refetch()} />;
   const list = ((r.data as any[]) || []).filter((c) => `${c.name} ${c.city} ${c.code}`.toLowerCase().includes(q.toLowerCase()));
@@ -342,12 +344,13 @@ function CustomersTab({ team }: { team: boolean }) {
             <div key={c.id} className="py-2 flex items-center gap-3">
               <div className="flex-1 min-w-0"><div className="font-bold">{c.name}</div><div className="text-slate-500 truncate">{[c.address, c.city].filter(Boolean).join(", ")}</div>{team && c.sales_name && <div className="text-sky-700">Sales: {c.sales_name}</div>}</div>
               {num(c.outstanding) > 0 && <div className={`text-right font-semibold ${num(c.overdue) > 0 ? "text-rose-600" : ""}`}>Piutang {rupiah(c.outstanding)}{num(c.overdue) > 0 && <div className="text-[11px]">macet {rupiah(c.overdue)}</div>}</div>}
-              <div className="text-right text-[11px] text-slate-500">{c.last_visit_at ? `Dikunjungi ${tgl(c.last_visit_at)}` : "Belum dikunjungi"}{c.release_in_days != null && c.release_in_days <= 7 && <div className="text-rose-600 font-semibold">Dilepas {c.release_in_days} hari lagi bila tidak dikunjungi</div>}</div>
+              <div className="text-right text-[11px] text-slate-500 max-w-[260px]">{c.last_visit_at ? <><button onClick={() => setVisits({ id: c.id, name: c.name })} title="Lihat riwayat kunjungan" className="text-sky-700 hover:underline">Dikunjungi {tgl(c.last_visit_at)}</button><div className="truncate" title={c.last_visit_place}>{c.last_visit_place || "Tanpa lokasi"}</div></> : "Belum dikunjungi"}{c.release_in_days != null && c.release_in_days <= 7 && <div className="text-rose-600 font-semibold">Dilepas {c.release_in_days} hari lagi bila tidak dikunjungi</div>}</div>
               {c.phone && <a href={`tel:${c.phone}`} title={c.phone} className="p-2 text-emerald-700 hover:bg-emerald-50 rounded-lg"><Phone className="w-4 h-4" /></a>}
             </div>
           ))}
         </div>
       )}
+      {visits && <VisitHistoryModal customer={visits} onClose={() => setVisits(null)} />}
     </Card>
   );
 }

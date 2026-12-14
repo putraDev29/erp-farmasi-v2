@@ -2,10 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Plus, Printer, Repeat, Search, Tag, Trash2 } from "lucide-react";
+import { FileText, Paperclip, Plus, Printer, Repeat, Search, Tag, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { withBusy } from "@/lib/busy";
 import { useAuthStore } from "@/lib/auth-store";
+import { isGolonganKetat, isObatKeras, newUUID, ResepFiles, ResepPanel, useResep } from "@/components/sales/ResepUpload";
 import {
   btn, Card, dt, errMsg, esc, Field, inputCls, Modal, monthStart, Notice, Page, printHTML, ProductLite, ProductPicker, rp, Table, today, useWarehouses,
 } from "@/components/pharma-ui";
@@ -68,6 +69,7 @@ export default function PrescriptionsPage() {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [iterFrom, setIterFrom] = useState<Prescription | null>(null);
+  const [viewRx, setViewRx] = useState<Prescription | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const { data: rows = [], isLoading } = useQuery<Prescription[]>({
@@ -139,6 +141,7 @@ export default function PrescriptionsPage() {
               <td className="px-3 py-2 text-xs">{r.sale?.invoice_no || "-"}</td>
               <td className="px-3 py-2">
                 <div className="flex gap-1 justify-end">
+                  <button title="Lihat berkas resep" className="p-1.5 rounded hover:bg-slate-100" onClick={() => setViewRx(r)}><Paperclip className="w-4 h-4 text-slate-600" /></button>
                   <button title="Etiket" className="p-1.5 rounded hover:bg-slate-100" onClick={() => openPrint(r.id, "etiket")}><Tag className="w-4 h-4 text-slate-600" /></button>
                   <button title="Copy resep" className="p-1.5 rounded hover:bg-slate-100" onClick={() => openPrint(r.id, "copy")}><FileText className="w-4 h-4 text-slate-600" /></button>
                   <button title="Struk / kuitansi" className="p-1.5 rounded hover:bg-slate-100" onClick={() => openPrint(r.id, "struk")}><Printer className="w-4 h-4 text-slate-600" /></button>
@@ -151,6 +154,11 @@ export default function PrescriptionsPage() {
           ))}
         </Table>
       </Card>
+      {viewRx && (
+        <Modal title={`Berkas resep ${viewRx.prescription_no}`} onClose={() => setViewRx(null)}>
+          <div className="text-sm"><ResepFiles type="prescription" id={viewRx.original_id || viewRx.id} /></div>
+        </Modal>
+      )}
       {showForm && (
         <PrescriptionForm
           iterFrom={iterFrom}
@@ -181,6 +189,10 @@ function PrescriptionForm({ iterFrom, onClose, onSaved }: { iterFrom: Prescripti
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const [customers, setCustomers] = useState<{ id: string; code: string; name: string }[]>([]);
+  const [rxId] = useState(newUUID);
+  // Tebus iter memakai berkas resep asalnya
+  const rxNames = iterFrom ? [] : items.filter((i) => isObatKeras(i.product?.drug_classification) || isGolonganKetat(i.product?.drug_classification)).map((i) => i.product.name);
+  const resep = useResep("prescription", rxId, rxNames.length > 0);
 
   useEffect(() => {
     if (!warehouseId && warehouses.length) setWarehouseId(warehouses[0].id);
@@ -252,12 +264,13 @@ function PrescriptionForm({ iterFrom, onClose, onSaved }: { iterFrom: Prescripti
     setErr("");
     if (!h.doctor_name.trim() || !h.patient_name.trim()) return setErr("Nama dokter dan pasien wajib diisi");
     if (!valid.length) return setErr("Tambahkan minimal 1 obat");
+    if (rxNames.length && !resep.ready) return setErr("Unggah foto atau PDF resep dokter dulu");
     if (!isClaim && paid < total) return setErr("Pembayaran kurang dari total");
     if (isClaim && !h.customer_id) return setErr("Pilih penjamin (pelanggan BPJS / asuransi)");
     setSaving(true);
     try {
       const payload = {
-        warehouse_id: warehouseId, original_id: iterFrom?.id || null,
+        id: rxId, warehouse_id: warehouseId, original_id: iterFrom?.id || null,
         prescribed_date: h.prescribed_date ? new Date(h.prescribed_date).toISOString() : null,
         doctor_name: h.doctor_name, doctor_sip: h.doctor_sip, doctor_address: h.doctor_address,
         patient_name: h.patient_name, patient_age: h.patient_age, patient_gender: h.patient_gender,
@@ -270,6 +283,7 @@ function PrescriptionForm({ iterFrom, onClose, onSaved }: { iterFrom: Prescripti
           product_id: i.product.id, unit_id: i.product.base_unit_id, qty: Number(i.qty), unit_price: Number(i.unit_price), signa: i.signa, label_type: i.label_type,
         })),
       };
+      if (rxNames.length) await resep.upload();
       const res = await api.post("/prescriptions", payload);
       onSaved(res.data.data);
     } catch (e) {
@@ -368,6 +382,7 @@ function PrescriptionForm({ iterFrom, onClose, onSaved }: { iterFrom: Prescripti
               </div>
             );
           })}
+          {rxNames.length > 0 && <ResepPanel resep={resep} names={rxNames} />}
           <datalist id="signa-list">{SIGNA.map((s) => <option key={s} value={s} />)}</datalist>
         </Card>
 

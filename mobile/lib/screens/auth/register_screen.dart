@@ -28,6 +28,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _provinceController = TextEditingController(text: 'Kalimantan Barat');
 
   String _pharmacyType = 'APOTEK';
+  bool _public = true; // pelanggan umum (belanja di apotek) atau PBF / sarana farmasi
   bool _obscurePassword = true;
 
   @override
@@ -54,7 +55,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       fullName: _fullNameController.text.trim(),
       email: _emailController.text.trim(),
       phone: _phoneController.text.trim(),
-      businessName: _businessNameController.text.trim(),
+      customerType: _public ? 'UMUM' : 'PBF',
+      businessName: _public ? '' : _businessNameController.text.trim(),
       pharmacyType: _pharmacyType,
       address: _addressController.text.trim(),
       city: _cityController.text.trim(),
@@ -65,8 +67,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     if (success) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Registrasi berhasil! Silakan lengkapi dokumen usaha di menu Registrasi Usaha.'),
+        SnackBar(
+          content: Text(_public ? 'Registrasi berhasil! Pilih cabang apotek untuk mulai belanja.' : 'Registrasi berhasil! Silakan lengkapi dokumen usaha di menu Registrasi Usaha.'),
           backgroundColor: AppTheme.success,
         ),
       );
@@ -82,6 +84,35 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
       );
     }
+  }
+
+  Widget _typeCard(bool public, IconData icon, String title, String desc) {
+    final on = _public == public;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _public = public),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: on ? AppTheme.primaryLight : Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: on ? AppTheme.primary : AppTheme.border, width: on ? 1.5 : 1),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, size: 22, color: on ? AppTheme.primaryDark : AppTheme.textSecondary),
+              const Spacer(),
+              Icon(on ? Icons.radio_button_checked : Icons.radio_button_off, size: 18, color: on ? AppTheme.primaryDark : AppTheme.textMuted),
+            ]),
+            const SizedBox(height: 6),
+            Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 2),
+            Text(desc, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary, height: 1.3)),
+          ]),
+        ),
+      ),
+    );
   }
 
   @override
@@ -101,26 +132,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Info Banner
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryLight,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppTheme.primary.withOpacity(0.3)),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.verified_user_outlined, color: AppTheme.primaryDark, size: 20),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Pendaftaran Akun Fasilitas Farmasi (Apotek / Klinik / RS) untuk pemesanan obat resmi ke PBF.',
-                          style: TextStyle(fontSize: 11, color: AppTheme.primaryDark, height: 1.3),
-                        ),
-                      ),
-                    ],
-                  ),
+                const Text('Daftar sebagai', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
+                const SizedBox(height: 8),
+                IntrinsicHeight(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _typeCard(true, Icons.person_outline, 'Pelanggan Umum', 'Belanja obat untuk pribadi di cabang apotek kami'),
+                    const SizedBox(width: 10),
+                    _typeCard(false, Icons.local_hospital_outlined, 'PBF', 'Apotek, klinik, RS atau sarana farmasi yang memesan ke PBF'),
+                  ]),
                 ),
                 const SizedBox(height: 16),
 
@@ -129,8 +148,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(height: 8),
 
                 CustomTextField(
-                  label: 'Nama Lengkap Pemohon / APJ *',
-                  hint: 'Contoh: apt. Sarah Amalia, S.Farm.',
+                  label: _public ? 'Nama Lengkap *' : 'Nama Lengkap Pemohon / APJ *',
+                  hint: _public ? 'Contoh: Sarah Amalia' : 'Contoh: apt. Sarah Amalia, S.Farm.',
                   controller: _fullNameController,
                   validator: (v) => (v == null || v.isEmpty) ? 'Wajib diisi' : null,
                 ),
@@ -147,7 +166,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                 CustomTextField(
                   label: 'Username Login *',
-                  hint: 'apotek_sehat',
+                  hint: _public ? 'sarah_amalia' : 'apotek_sehat',
                   controller: _usernameController,
                   validator: (v) => (v == null || v.isEmpty) ? 'Wajib diisi' : null,
                 ),
@@ -155,29 +174,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                 CustomTextField(
                   label: 'Kata Sandi *',
-                  hint: 'Minimal 6 karakter...',
+                  hint: 'Minimal 8 karakter, huruf dan angka',
                   controller: _passwordController,
                   obscureText: _obscurePassword,
                   suffixIcon: IconButton(
                     icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, size: 18),
                     onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                   ),
-                  validator: (v) => (v == null || v.length < 6) ? 'Minimal 6 karakter' : null,
+                  validator: (v) => (v == null || v.length < 8) ? 'Minimal 8 karakter, huruf dan angka' : null,
                 ),
                 const SizedBox(height: 10),
 
                 CustomTextField(
                   label: 'Email (Opsional)',
-                  hint: 'sarah@apoteksehat.com',
+                  hint: 'nama@email.com',
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                 ),
                 const SizedBox(height: 18),
 
                 // Data Sarana Farmasi
-                const Text('2. Data Fasilitas / Sarana Usaha', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
+                Text(_public ? '2. Alamat Pengiriman' : '2. Data Fasilitas / Sarana Usaha', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
                 const SizedBox(height: 8),
 
+                if (!_public) ...[
                 CustomTextField(
                   label: 'Nama Sarana / Usaha Farmasi *',
                   hint: 'Contoh: APOTEK SEHAT FARMA',
@@ -202,9 +222,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                ],
 
                 CustomTextField(
-                  label: 'Alamat Lengkap Sarana *',
+                  label: _public ? 'Alamat Lengkap *' : 'Alamat Lengkap Sarana *',
                   hint: 'Jl. Raya Gajah Mada No. 120...',
                   controller: _addressController,
                   maxLines: 2,

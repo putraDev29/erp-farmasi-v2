@@ -135,49 +135,29 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 		UnitName      string     `json:"unit_name"`
 	}
 
-	var rawExpiringProds []models.Product
-	database.DB.Model(&models.Product{}).
-		Where("company_id = ? AND expired_date IS NOT NULL AND expired_date <= ?", companyID, oneWeekFromNow).
-		Preload("BaseUnit").
-		Preload("StockBalances", "warehouse_id IN (?)", viewWarehouseIDs(c)).
-		Order("expired_date ASC").
-		Find(&rawExpiringProds)
-
+	expiringRows, _ := expiryRows(c, " AND x.expired_date <= ?", oneWeekFromNow)
 	var expiringCriticalItems []ExpiringCriticalDrug
-	for _, p := range rawExpiringProds {
-		var stockQty float64
-		for _, sb := range p.StockBalances {
-			stockQty += sb.AvailableQty
+	for _, r := range expiringRows {
+		if r.NoBatch || r.CurrentStock <= 0 {
+			continue
 		}
-
-		days := int(time.Date(p.ExpiredDate.Year(), p.ExpiredDate.Month(), p.ExpiredDate.Day(), 0, 0, 0, 0, p.ExpiredDate.Location()).Sub(todayMidnight).Hours() / 24)
-		st := "CRITICAL_1_WEEK"
-		stLabel := "Kritis (Hari ini)"
-		if days < 0 {
-			st = "EXPIRED"
-			stLabel = fmt.Sprintf("Expired (%d hari lalu)", -days)
-		} else if days == 0 {
+		st, stLabel := "CRITICAL_1_WEEK", fmt.Sprintf("Expired dlm %d hari", r.DaysRemaining)
+		if r.DaysRemaining < 0 {
+			st, stLabel = "EXPIRED", fmt.Sprintf("Expired (%d hari lalu)", -r.DaysRemaining)
+		} else if r.DaysRemaining == 0 {
 			stLabel = "Expired Hari Ini"
-		} else {
-			stLabel = fmt.Sprintf("Expired dlm %d hari", days)
 		}
-
-		uName := "PCS"
-		if p.BaseUnit != nil {
-			uName = p.BaseUnit.Name
-		}
-
 		expiringCriticalItems = append(expiringCriticalItems, ExpiringCriticalDrug{
-			ID:            p.ID,
-			Code:          p.Code,
-			Name:          p.Name,
-			BatchNumber:   p.BatchNumber,
-			ExpiredDate:   p.ExpiredDate,
-			DaysRemaining: days,
+			ID:            r.ID,
+			Code:          r.Code,
+			Name:          r.Name,
+			BatchNumber:   r.BatchNumber,
+			ExpiredDate:   r.ExpiredDate,
+			DaysRemaining: r.DaysRemaining,
 			Status:        st,
 			StatusLabel:   stLabel,
-			CurrentStock:  stockQty,
-			UnitName:      uName,
+			CurrentStock:  r.CurrentStock,
+			UnitName:      r.UnitName,
 		})
 	}
 

@@ -133,11 +133,15 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 
 	// Filter Khusus Penjualan Kasir Retail OTC:
 	// Hanya menampilkan Obat Bebas, Obat Bebas Terbatas, Alkes, dan Lainnya (Vitamin/Herbal).
-	// Obat Keras, Narkotika, Psikotropika, Prekursor, OOT, dan Khusus RS TIDAK DITAMPILKAN.
+	// Obat Keras hanya tampil di unit Apotek (wajib unggah resep). Narkotika, Psikotropika, Prekursor, OOT, dan Khusus RS TIDAK DITAMPILKAN.
 	retailOnly := c.Query("retail_only")
 	if retailOnly == "true" {
 		query = query.Where("is_sold_in_pharmacy = true AND distribution_channel != 'PBF_ONLY' AND sales_status = 'MASIH_DIJUAL'")
-		query = query.Where("drug_classification IN ('OBAT_BEBAS', 'OBAT_BEBAS_TERBATAS', 'ALKES', 'LAINNYA', 'BEBAS', 'BEBAS_TERBATAS')")
+		classes := []string{"OBAT_BEBAS", "OBAT_BEBAS_TERBATAS", "ALKES", "LAINNYA", "BEBAS", "BEBAS_TERBATAS"}
+		if isApotekCompany(database.DB, c.MustGet("company_id").(uuid.UUID)) {
+			classes = append(classes, "OBAT_KERAS", "KERAS") // dijual kasir apotek dengan unggah resep
+		}
+		query = query.Where("drug_classification IN ?", classes)
 	}
 
 	// Order by clause
@@ -182,6 +186,19 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	for _, r := range heldRows {
 		held[[2]uuid.UUID{r.WarehouseID, r.ProductID}] = r.Qty
 	}
+	expired := map[[2]uuid.UUID]float64{}
+	expIDs := make([]uuid.UUID, 0, len(products))
+	for i := range products {
+		expIDs = append(expIDs, products[i].ID)
+	}
+	expRows, err := services.ExpiredStock(database.DB, expIDs)
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok kedaluwarsa", err.Error())
+		return
+	}
+	for _, r := range expRows {
+		expired[[2]uuid.UUID{r.WarehouseID, r.ProductID}] = r.Qty
+	}
 
 	// Calculate and assign TotalStock and AvgCost per product
 	for i := range products {
@@ -192,6 +209,7 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 			if warehouseID == "" || warehouseID == "all" || warehouseID == "Semua" || sb.WarehouseID.String() == warehouseID {
 				totalQty += sb.Qty
 				products[i].HeldStock += held[[2]uuid.UUID{sb.WarehouseID, sb.ProductID}]
+				products[i].ExpiredStock += expired[[2]uuid.UUID{sb.WarehouseID, sb.ProductID}]
 				if sb.AvgCost > 0 {
 					totalCost += sb.AvgCost
 					countBalance++
@@ -199,7 +217,7 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 			}
 		}
 		products[i].TotalStock = totalQty
-		products[i].AvailableStock = max(totalQty-products[i].HeldStock, 0)
+		products[i].AvailableStock = max(totalQty-products[i].HeldStock-products[i].ExpiredStock, 0)
 		products[i].Stock = totalQty
 		if countBalance > 0 {
 			products[i].AvgCost = totalCost / countBalance
@@ -278,7 +296,19 @@ func (h *MasterHandler) GetProductByID(c *gin.Context) {
 			}
 		}
 	}
-	product.AvailableStock = max(totalQty-product.HeldStock, 0)
+	expRows, err := services.ExpiredStock(database.DB, []uuid.UUID{product.ID})
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok kedaluwarsa", err.Error())
+		return
+	}
+	for _, r := range expRows {
+		for _, sb := range product.StockBalances {
+			if sb.WarehouseID == r.WarehouseID {
+				product.ExpiredStock += r.Qty
+			}
+		}
+	}
+	product.AvailableStock = max(totalQty-product.HeldStock-product.ExpiredStock, 0)
 	product.Stock = totalQty
 
 	utils.SendSuccess(c, "Detail produk", product)
@@ -292,6 +322,10 @@ func (h *MasterHandler) CreateProduct(c *gin.Context) {
 		return
 	}
 
+	if product.Weight < 0 || product.Weight > maxItemWeight || (product.Weight == 0 && productNeedsWeight(&product)) {
+		utils.SendError(c, http.StatusBadRequest, "Isi berat per satuan terkecil (gram) di tab Dimensi Barang", nil)
+		return
+	}
 	product.CompanyID = companyID
 
 	// Auto generate code if empty or "Auto"
@@ -343,6 +377,10 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 		return
 	}
 
+	if payload.Weight < 0 || payload.Weight > maxItemWeight || (payload.Weight == 0 && existing.Weight > 0 && productNeedsWeight(&payload)) {
+		utils.SendError(c, http.StatusBadRequest, "Berat per satuan terkecil (gram) tidak boleh dikosongkan", nil)
+		return
+	}
 	payload.ID = id
 	payload.CompanyID = existing.CompanyID
 	payload.CreatedAt = existing.CreatedAt
@@ -395,6 +433,13 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 		tx.Rollback()
 		utils.SendError(c, http.StatusBadRequest, "Gagal memperbarui produk", err.Error())
 		return
+	}
+	if payload.Weight > 0 {
+		if err := models.FillMissingWeights(tx, id); err != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal melengkapi berat transaksi", err.Error())
+			return
+		}
 	}
 
 	tx.Commit()

@@ -234,12 +234,19 @@ class _CancelAlertScreenState extends State<CancelAlertScreen> {
     }
   }
 
+  /// Label ED: YYMMDDBATCH, atau label lama yang diakhiri /YYMMDD. Angka sepanjang barcode pabrik (EAN/UPC) bukan label.
+  bool _isEdLabel(String code) {
+    if (RegExp(r'/\d{6}$').hasMatch(code)) return true;
+    if (RegExp(r'^(\d{8}|\d{12,14})$').hasMatch(code)) return false;
+    return RegExp(r'^\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Za-z0-9.-]+$').hasMatch(code);
+  }
+
   Future<void> _onCode(String raw) async {
     final code = raw.trim();
     _input.clear();
     if (code.isEmpty || _busy || _selected == null) return;
     if (_productBarcode == null) {
-      if ('/'.allMatches(code).length >= 2) {
+      if (_isEdLabel(code)) {
         _feedback(false, 'Itu label ED. Scan barcode OBAT dulu.');
         return;
       }

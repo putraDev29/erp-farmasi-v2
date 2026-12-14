@@ -5,8 +5,9 @@ import '../../config/app_theme.dart';
 import '../../models/purchase_model.dart';
 import '../../services/warehouse_service.dart';
 import '../../widgets/status_badge.dart';
+import '../../widgets/weight.dart';
 
-/// Verifikasi Gudang (pembelian): gudang TIDAK menginput apa pun.
+/// Verifikasi Gudang (pembelian): gudang tidak mengubah data faktur; isian satu-satunya berat hasil timbang (boleh kosong).
 /// Data dokumen, qty, batch & ED diinput Admin; gudang hanya mencocokkan fisik barang
 /// dengan data tersebut, mencentang tiap item, lalu menekan Verifikasi.
 class PurchaseReceiveDetailScreen extends StatefulWidget {
@@ -21,6 +22,13 @@ class PurchaseReceiveDetailScreen extends StatefulWidget {
 class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScreen> {
   late final List<bool> _ok = List.filled(widget.purchase.items.length, false);
   bool _busy = false;
+  final _weighed = TextEditingController();
+
+  @override
+  void dispose() {
+    _weighed.dispose();
+    super.dispose();
+  }
 
   PurchaseModel get p => widget.purchase;
   bool get _editable => p.isWaitingReceipt;
@@ -107,7 +115,7 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
     setState(() => _busy = true);
     try {
       // items kosong = hanya verifikasi; data faktur (input Admin) tidak diubah
-      await WarehouseService.receivePurchaseGoods(purchaseId: p.id, notes: notes, items: const []);
+      await WarehouseService.receivePurchaseGoods(purchaseId: p.id, notes: notes, items: const [], actualWeightKg: parseKg(_weighed.text));
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       await showDialog(
@@ -190,7 +198,7 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
               Icon(Icons.info_outline, color: Color(0xFF2563EB), size: 20),
               SizedBox(width: 8),
               Expanded(
-                child: Text('Cocokkan fisik barang dengan data di bawah, lalu centang item yang sesuai. Data diinput Admin — tidak perlu mengetik apa pun.',
+                child: Text('Cocokkan fisik barang dengan data di bawah, lalu centang item yang sesuai. Data diinput Admin, yang bisa diisi di sini hanya berat hasil timbang.',
                     style: TextStyle(fontSize: 12.5, color: Color(0xFF1E3A8A))),
               ),
             ]),
@@ -203,6 +211,13 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
         ]),
         const SizedBox(height: 8),
         for (var i = 0; i < p.items.length; i++) _itemCard(i),
+        if (_editable)
+          WeighField(controller: _weighed, expected: p.totalWeight, missing: p.weightMissing)
+        else
+          Text(
+            'Berat hitungan: ${totalWeightText(p.totalWeight, p.weightMissing)}${p.actualWeight > 0 ? '\nHasil timbang: ${fmtWeight(p.actualWeight)}' : ''}',
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
       ]),
       bottomNavigationBar: !_editable
           ? null
@@ -276,6 +291,8 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
                   cell('Batch', it.batchNumber.isEmpty ? '-' : it.batchNumber),
                   cell('ED', _ed(it.expiredDate)),
                 ]),
+                const SizedBox(height: 4),
+                Text('Berat: ${lineWeightText(it.qty, it.unitWeight)}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
               ]),
             ),
           ]),

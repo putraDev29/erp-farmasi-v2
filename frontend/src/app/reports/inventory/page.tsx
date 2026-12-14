@@ -3,7 +3,7 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Package } from "lucide-react";
-import { api, formatCurrency } from "@/lib/api";
+import { api, formatCurrency, openApiFile } from "@/lib/api";
 
 export default function InventoryReportPage() {
   const { data: balances, isLoading } = useQuery({
@@ -26,15 +26,13 @@ export default function InventoryReportPage() {
         </div>
 
         {/* Excel Export Button */}
-        <a
-          href="http://localhost:8080/api/v1/reports/inventory/excel"
-          target="_blank"
-          rel="noreferrer"
+        <button type="button"
+          onClick={() => openApiFile("/reports/inventory/excel").catch(() => alert("File gagal dibuka"))}
           className="flex items-center gap-1.5 px-3 h-6 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold transition shadow-2xs w-fit"
         >
           <Download className="w-3.5 h-3.5" />
           <span>Ekspor ke Excel (.xlsx)</span>
-        </a>
+        </button>
       </div>
 
       {/* Summary Cards */}

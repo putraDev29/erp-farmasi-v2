@@ -5,6 +5,8 @@ import (
 	"farmasi/backend/database"
 	"farmasi/backend/handlers"
 	"farmasi/backend/middleware"
+	"farmasi/backend/utils"
+	"log"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,8 +18,10 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	}
 
 	r := gin.New()
-	// Hanya proxy di server yang sama yang boleh menentukan IP asli client
-	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
+	// Hanya proxy yang terdaftar yang boleh menentukan IP asli client
+	if err := r.SetTrustedProxies(utils.TrustedProxies()); err != nil {
+		log.Fatalf("[Config] TRUSTED_PROXIES tidak valid: %v", err)
+	}
 	r.Use(gin.Recovery())
 	r.Use(middleware.StructuredLogger())
 	r.Use(middleware.CORSMiddleware())
@@ -82,6 +86,8 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 		protected.Use(handlers.ModuleAccess())
 		// Sales / SPV / Manager hanya melihat pelanggan & penjualan sendiri dan bawahannya
 		protected.Use(handlers.SalesDataGuard())
+		// Ubah / hapus / batal transaksi memerlukan kode dari owner (menu Persetujuan & WhatsApp)
+		protected.Use(handlers.RequireApproval())
 		{
 			// Auth Profile
 			protected.GET("/auth/me", authHandler.Me)
@@ -105,6 +111,26 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 				sec.POST("/users/:id/revoke-sessions", securityHandler.RevokeUserSessions)
 				sec.GET("/settings", securityHandler.GetSettings)
 				sec.PUT("/settings", securityHandler.UpdateSettings)
+			}
+
+			// Persetujuan owner & WhatsApp (khusus Owner / SuperAdmin)
+			own := protected.Group("", handlers.RequireOwner())
+			{
+				own.GET("/approvals", handlers.ListApprovals)
+				own.POST("/approvals/:id/reject", handlers.RejectApproval)
+				own.GET("/whatsapp/status", handlers.WaStatusHandler)
+				own.POST("/whatsapp/pair", handlers.WaPair)
+				own.POST("/whatsapp/unlink", handlers.WaUnlink)
+				own.GET("/whatsapp/settings", handlers.GetWaSettings)
+				own.PUT("/whatsapp/settings", handlers.UpdateWaSettings)
+				own.POST("/whatsapp/test", handlers.WaTest)
+				own.GET("/whatsapp/messages", handlers.WaMessages)
+			}
+			// Kirim dokumen lewat WhatsApp (hak mengikuti modul Penjualan / Pembelian / Pesanan Pembelian)
+			for path, kind := range map[string]string{"/sales/:id": "FAKTUR_JUAL", "/purchases/:id": "FAKTUR_BELI", "/purchases/orders/:id": "SP"} {
+				protected.GET(path+"/whatsapp", handlers.WaDocInfo(kind))
+				protected.GET(path+"/whatsapp/pdf", handlers.WaDocPDF(kind))
+				protected.POST(path+"/whatsapp", handlers.WaDocSend(kind))
 			}
 
 			// Dashboard
@@ -143,6 +169,9 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Master Data
 			protected.GET("/products", masterHandler.GetProducts)
+			protected.GET("/products/weights", masterHandler.GetProductWeights)
+			protected.GET("/products/unit-weights", masterHandler.GetUnitWeights)
+			protected.PUT("/products/weights", masterHandler.SaveProductWeights)
 			protected.GET("/products/barcode-sheet", masterHandler.GetProductBarcodeSheet)
 			protected.POST("/products/barcode-import", masterHandler.ImportProductBarcodes)
 			protected.GET("/products/:id", masterHandler.GetProductByID)
@@ -262,6 +291,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			// Inventory
 			protected.GET("/inventory/balances", inventoryHandler.GetStockBalances)
 			protected.GET("/inventory/stock-card", inventoryHandler.GetStockCard)
+			protected.GET("/inventory/stock-card/by-label", inventoryHandler.GetProductsByLabel)
 			protected.GET("/inventory/opname", inventoryHandler.GetStockOpnames)
 			protected.POST("/inventory/opname", inventoryHandler.CreateStockOpname)
 			protected.GET("/inventory/expired-drugs", inventoryHandler.GetExpiredDrugs)
@@ -302,7 +332,6 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.POST("/inventory/initial-stock", inventoryHandler.CreateInitialStock)
 			protected.PUT("/inventory/initial-stock/:id", inventoryHandler.UpdateInitialStock)
 			protected.DELETE("/inventory/initial-stock/:id", inventoryHandler.DeleteInitialStock)
-			protected.DELETE("/inventory/initial-stock/reset/all", inventoryHandler.DeleteAllInitialStock)
 
 			// Perbaikan Saldo
 			protected.POST("/inventory/fix-balances", inventoryHandler.FixStockBalances)
@@ -394,6 +423,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/fulfillment/settings", salesHandler.GetFulfillmentSetting)
 			protected.PUT("/fulfillment/settings", salesHandler.UpdateFulfillmentSetting)
 			// Aplikasi HP Sales lapangan
+			protected.GET("/customer-app/branches", salesHandler.CustomerAppBranches)
 			protected.GET("/customer-app/products", salesHandler.CustomerAppProducts)
 			protected.GET("/customer-app/orders", salesHandler.CustomerAppOrders)
 			protected.POST("/customer-app/orders", salesHandler.CustomerAppCreateOrder)
@@ -491,6 +521,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/sales-incentive/scheme", salesHandler.GetIncentiveScheme)
 			protected.PUT("/sales-incentive/scheme", salesHandler.UpdateIncentiveScheme)
 			protected.GET("/sales-incentive/customers", salesHandler.IncentiveCustomers)
+			protected.GET("/sales-incentive/visits", salesHandler.IncentiveCustomerVisits)
 			protected.POST("/sales-incentive/customers/assign", salesHandler.AssignIncentiveCustomers)
 			protected.GET("/sales-incentive/structure", salesHandler.IncentiveStructure)
 			protected.GET("/sales-incentive/achievement", salesHandler.IncentiveAchievement)

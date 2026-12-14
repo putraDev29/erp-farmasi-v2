@@ -11,6 +11,7 @@ import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/document_service.dart';
 import '../../services/sales_app_service.dart';
+import '../../widgets/weight.dart';
 
 final _rp = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 String _q(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
@@ -52,6 +53,8 @@ class _NewOrderTabState extends State<NewOrderTab> {
   final _pot = TextEditingController(), _potNota = TextEditingController(), _nominal = TextEditingController(), _fee = TextEditingController();
 
   // ── Hitungan sama dengan form web ──
+  String get _weight => totalWeightText(
+      _cart.fold(0, (s, l) => s + l.qty * l.product.weight), _cart.where((l) => l.product.weight <= 0).length);
   double get _subtotal => _cart.fold(0, (s, l) => s + l.total);
   bool get _usePercent => _num(_pot.text) > 0 || _num(_potNota.text) > 0;
   double get _discount {
@@ -436,7 +439,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
           child: _step == 1
               ? const SizedBox()
               : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(last ? 'Total akhir' : '${_cart.length} obat', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                  Text(last ? 'Total akhir' : '${_cart.length} obat${_cart.isEmpty ? '' : ' • $_weight'}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                   Text(_rp.format(last ? _total : _subtotal), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                 ]),
         ),
@@ -670,6 +673,10 @@ class _NewOrderTabState extends State<NewOrderTab> {
         if (_num(_fee.text) > 0) _sumRow('Biaya', _num(_fee.text)),
         const Divider(),
         _sumRow('Total akhir', _total, bold: true),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Text('Total berat: $_weight', style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+        ),
       ]),
     ]);
   }
@@ -695,6 +702,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
                           : 'Batch ${l.batchNumber}${l.batchExpired != null ? ' • ED ${_tgl(l.batchExpired!)}' : ''}',
                       style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                   Text(_rp.format(l.total), style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.primaryDark)),
+                  Text('Berat: ${lineWeightText(l.qty, l.product.weight)}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                   if (l.belowMin) const Text('Harga di bawah batas minimum', style: TextStyle(fontSize: 11, color: AppTheme.error)),
                   if (l.qty > l.product.stock)
                     Text('Melebihi stok (${_q(l.product.stock)})', style: const TextStyle(fontSize: 11, color: AppTheme.warning)),

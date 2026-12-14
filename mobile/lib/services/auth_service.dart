@@ -25,6 +25,7 @@ class AuthService {
     required String fullName,
     String? email,
     required String phone,
+    String customerType = 'PBF', // UMUM atau PBF
     required String businessName,
     String pharmacyType = 'APOTEK',
     String? address,
@@ -39,6 +40,7 @@ class AuthService {
         'full_name': fullName,
         'email': email,
         'phone': phone,
+        'customer_type': customerType,
         'business_name': businessName,
         'pharmacy_type': pharmacyType,
         'address': address,

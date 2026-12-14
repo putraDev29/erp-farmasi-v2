@@ -6,7 +6,8 @@ frontend/node_modules/
 # Next.js build
 .next/
 frontend/.next/
-out/
+/out/
+frontend/out/
 build/
 dist/
 
@@ -54,3 +55,6 @@ uploads/
 # Firebase (jangan di-commit)
 backend/secrets/
 mobile/android/app/google-services.json
+
+# Dump database berisi data perusahaan (jangan di-commit)
+backups/

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, CheckCircle2, UserRound, Image as ImageIcon, Layers, Package, Printer, RefreshCw, Store, Tag, Truck, Undo2, X } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
+import { DocWeight, WeighInput, weighKg, WeightText } from "@/components/common/Weight";
 import { useAuthStore } from "@/lib/auth-store";
 import { FfModal, ffErrMsg, FakturScanBox } from "@/components/sales/FulfillmentShared";
 import { deliveryTypeLabel, ProofModal } from "@/components/sales/DeliveryProof";
@@ -17,7 +18,7 @@ import { deliveryClock, deliveryTime, DELIVERY_TIME_HINT } from "@/components/sa
 
 interface ShipRow {
   id: string; invoice_no: string; date: string; customer_id: string; customer_name: string; customer_address: string; customer_phone: string;
-  status: string; total_amount: number; item_count: number; is_printed: boolean; ship_group_id: string | null; group_no: string; group_waiting: number; sales_user_id: string | null; picked_up_at: string | null;
+  status: string; total_amount: number; item_count: number; total_weight: number; weight_missing: number; actual_weight: number; is_printed: boolean; ship_group_id: string | null; group_no: string; group_waiting: number; sales_user_id: string | null; picked_up_at: string | null;
   delivery_type: string; delivery_method: string; delivery_courier: string; delivery_order_no: string; manifest_no: string; tracking_no: string;
   proof_urls: string; warehouse_shipped_at: string | null; delivery_start_at: string | null; delivery_end_at: string | null; shipped_by_name: string; received_date: string | null; received_by: string;
 }
@@ -29,6 +30,12 @@ const idsOf = (rows: ShipRow[]) => rows.map((r) => r.id);
 const uniq = (list: string[]) => Array.from(new Set(list.filter(Boolean)));
 // Siap Kirim: nota gabungan = satu baris. Sesudah dikirim: satu kartu per kiriman ekspedisi / surat jalan.
 const bundleKey = (r: ShipRow, t: Tab) => (t === "ready" ? r.ship_group_id || r.id : r.manifest_no || r.delivery_order_no || r.id);
+const sumOf = (rows: ShipRow[], k: "total_weight" | "weight_missing") => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+/** Berat satu kiriman; hasil timbang tersimpan per surat jalan, jadi dijumlah sekali per surat jalan. */
+const weightOf = (rows: ShipRow[]) => ({
+  total_weight: sumOf(rows, "total_weight"), weight_missing: sumOf(rows, "weight_missing"),
+  actual_weight: Array.from(new Map(rows.map((r) => [r.delivery_order_no || r.id, Number(r.actual_weight) || 0])).values()).reduce((s, n) => s + n, 0),
+});
 const customersOf = (rows: ShipRow[]) => Array.from(new Map(rows.map((r) => [r.customer_id, r])).values());
 
 const btn = "h-9 px-3 rounded-md border border-slate-300 bg-white inline-flex items-center gap-1.5 font-semibold text-slate-700 hover:bg-slate-50";
@@ -163,6 +170,7 @@ export default function ShippingPage() {
                 <div className="text-right shrink-0">
                   <div className="font-semibold text-slate-800">{formatCurrency(b.rows.reduce((s, x) => s + Number(x.total_amount), 0))}</div>
                   <div className="text-slate-500">{b.rows.reduce((s, x) => s + Number(x.item_count), 0)} item</div>
+                  <div className="text-slate-600"><WeightText total={sumOf(b.rows, "total_weight")} missing={sumOf(b.rows, "weight_missing")} /></div>
                 </div>
               </label>
             );
@@ -172,7 +180,7 @@ export default function ShippingPage() {
 
       {tab === "ready" && chosen.length > 0 && (
         <div className="sticky bottom-3 bg-slate-800 text-white rounded-lg px-4 py-3 flex items-center justify-between gap-3 shadow-lg">
-          <span className="text-sm"><b>{customersOf(chosenRows).length} pelanggan</b> · {chosenRows.length} faktur dipilih</span>
+          <span className="text-sm"><b>{customersOf(chosenRows).length} pelanggan</b> · {chosenRows.length} faktur dipilih · <WeightText total={sumOf(chosenRows, "total_weight")} missing={sumOf(chosenRows, "weight_missing")} className="[&_span]:text-amber-300" /></span>
           <button onClick={() => setShip(chosenRows)} className="h-11 px-6 rounded-md bg-emerald-500 hover:bg-emerald-400 font-bold text-sm inline-flex items-center gap-2"><Truck className="w-5 h-5" />Kirim</button>
         </div>
       )}
@@ -199,6 +207,7 @@ export default function ShippingPage() {
                     ? custs.map((c) => <div key={c.customer_id}><b>{c.customer_name}</b> · {b.rows.filter((x) => x.customer_id === c.customer_id).map((x) => x.invoice_no).join(", ")}</div>)
                     : b.rows.map((x) => x.invoice_no).join(", ")}
                 </div>
+                <div className="text-slate-600">Berat: <DocWeight doc={weightOf(b.rows)} /></div>
                 {tab === "shipping" && b.rows.some((x) => x.status === "SELESAI") && <div className="text-emerald-700">Pelanggan sudah menekan Diterima di aplikasinya.</div>}
                 {tab === "done" && <div className="text-slate-600">{cargo && r.tracking_no ? <>Resi <b>{r.tracking_no}</b></> : <>Diterima <b>{r.received_by || "-"}</b></>} · {fmtDT(r.received_date)}</div>}
                 <div className="flex flex-wrap items-center gap-2">
@@ -301,6 +310,7 @@ function ShipModal({ rows, onClose, onDone }: { rows: ShipRow[]; onClose: () => 
   const [driver, setDriver] = useState("");
   const [name, setName] = useState(""); // pengambil / nama sopir atau sales tanpa akun / ekspedisi
   const [files, setFiles] = useState<File[]>([]);
+  const [weights, setWeights] = useState<Record<string, string>>({}); // berat timbang (kg) per pelanggan
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const carried = type === "SOPIR" || type === "SALES";
@@ -345,6 +355,7 @@ function ShipModal({ rows, onClose, onDone }: { rows: ShipRow[]; onClose: () => 
         driver_id: carried && !typedDriver ? driver : null,
         courier: type === "DIAMBIL" ? "" : name.trim(),
         received_by: type === "DIAMBIL" ? name.trim() : "",
+        weights: custs.flatMap((c) => { const kg = weighKg(weights[c.customer_id] || ""); return kg ? [{ customer_id: c.customer_id, kg }] : []; }),
       };
       const res = type === "DIAMBIL" && files.length ? await postForm("/fulfillment/ship", data, files) : await api.post("/fulfillment/ship", data);
       onDone(res.data?.message || "Barang dikirim", type);
@@ -410,6 +421,11 @@ function ShipModal({ rows, onClose, onDone }: { rows: ShipRow[]; onClose: () => 
           <datalist id="cargo-names">{cargoNames.map((n) => <option key={n} value={n} />)}</datalist>
         </label>
       )}
+      {type && custs.map((c) => {
+        const own = rows.filter((r) => r.customer_id === c.customer_id);
+        return <WeighInput key={c.customer_id} label={single ? "Berat hasil timbang (kg)" : `Berat timbang ${c.customer_name} (kg)`} value={weights[c.customer_id] || ""}
+          onChange={(v) => setWeights((w) => ({ ...w, [c.customer_id]: v }))} expected={sumOf(own, "total_weight")} missing={sumOf(own, "weight_missing")} />;
+      })}
       <ErrBox text={err} />
     </FfModal>
   );

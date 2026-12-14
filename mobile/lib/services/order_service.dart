@@ -37,6 +37,31 @@ class OrderService {
     return (orderNo: '${d['order_no'] ?? ''}', spNumber: '${d['customer_sp_number'] ?? ''}');
   }
 
+  /// Pesanan pelanggan umum ke cabang apotek. filePaths = resep dokter (wajib bila ada obat keras).
+  static Future<String> createRetailOrder({
+    required String id,
+    required String branchId,
+    required String address,
+    required String notes,
+    required List<CartItemModel> items,
+    required List<String> filePaths,
+  }) async {
+    final res = await ApiClient.postFiles(
+      _orders,
+      fields: {
+        'data': jsonEncode({
+          'id': id,
+          'branch_id': branchId,
+          'address': address,
+          'notes': notes,
+          'items': items.map((i) => {'product_id': i.product.id, 'qty': i.quantity}).toList(),
+        }),
+      },
+      filePaths: filePaths,
+    );
+    return '${(res['data'] as Map? ?? {})['order_no'] ?? ''}';
+  }
+
   static Future<List<SalesOrderModel>> getCustomerOrders() async {
     final res = await ApiClient.get(_orders);
     return ((res['data'] as List?) ?? []).map((e) => SalesOrderModel.fromJson(Map<String, dynamic>.from(e))).toList();

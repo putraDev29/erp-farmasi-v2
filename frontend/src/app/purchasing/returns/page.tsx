@@ -25,6 +25,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
+import { DocWeight } from "@/components/common/Weight";
 import { sortTableData } from "@/components/common/TableSortSelect";
 import { AlurVerifikasiReturModal } from "@/components/purchasing/AlurVerifikasiReturModal";
 
@@ -696,6 +697,10 @@ export default function PurchaseReturnsPage() {
                     <td className="border border-slate-300 p-1.5 text-right font-bold font-mono text-rose-700">
                       {formatCurrency(selectedReturn.total_amount)}
                     </td>
+                  </tr>
+                  <tr>
+                    <td colSpan={6} className="border border-slate-300 p-1.5 text-right font-bold">Total Berat :</td>
+                    <td className="border border-slate-300 p-1.5 text-right"><DocWeight doc={selectedReturn} /></td>
                   </tr>
                 </tfoot>
               </table>

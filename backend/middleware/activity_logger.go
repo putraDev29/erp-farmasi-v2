@@ -114,6 +114,8 @@ var auditResources = []auditRes{
 	{"/roles", "SISTEM", "HAK AKSES", "Kelompok Akses User", "roles", "name"},
 	{"/companies", "SISTEM", "UNIT USAHA", "Unit Usaha", "companies", "name"},
 	{"/branches", "SISTEM", "CABANG", "Cabang", "branches", "name"},
+	{"/approvals", "SISTEM", "PERSETUJUAN", "Permohonan Persetujuan", "approval_requests", "doc_no"},
+	{"/whatsapp", "SISTEM", "WHATSAPP", "Pengaturan Persetujuan & WhatsApp", "", ""},
 	{"/settings", "SISTEM", "PENGATURAN", "Pengaturan", "", ""},
 }
 
@@ -132,7 +134,7 @@ var auditVerbs = map[string][2]string{
 }
 
 // Kolom yang tidak ikut dicatat pada rincian perubahan (rahasia atau berubah otomatis).
-var auditSkipCol = regexp.MustCompile(`(?i)password_hash|secret|totp|token|^(updated_at|updated_by|deleted_at|created_at)$`)
+var auditSkipCol = regexp.MustCompile(`(?i)password_hash|code_enc|body_hash|secret|totp|token|^(updated_at|updated_by|deleted_at|created_at)$`)
 
 // auditSnapshot: isi satu baris data (tanpa kolom rahasia) dan nomor dokumennya.
 func auditSnapshot(r *auditRes, id string) (map[string]interface{}, string) {

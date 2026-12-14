@@ -1,5 +1,6 @@
 import '../config/api_config.dart';
 import 'api_client.dart';
+import 'checkin_place.dart';
 
 // Insentif sales multi level untuk aplikasi HP Sales (/sales-incentive/me...).
 
@@ -33,8 +34,8 @@ class IncentiveService {
       id == null ? await ApiClient.post(ApiConfig.customers, body: body) : await ApiClient.put('${ApiConfig.customers}/$id', body: body);
 
   /// Check-in di pelanggan (jam server); mengembalikan pesan untuk ditampilkan.
-  static Future<String> checkIn(String customerId, String note) async =>
-      '${incMap(await ApiClient.post('$_base/visits', body: {'customer_id': customerId, 'note': note}))['message'] ?? 'Kunjungan tercatat'}';
+  static Future<String> checkIn(String customerId, String note, [CheckInPlace? place]) async =>
+      '${incMap(await ApiClient.post('$_base/visits', body: {'customer_id': customerId, 'note': note, ...?place?.toJson()}))['message'] ?? 'Kunjungan tercatat'}';
 
   static Future<List<Map<String, dynamic>>> visits(String customerId) async =>
       incList((await ApiClient.get('$_base/visits?customer_id=$customerId'))['data']);

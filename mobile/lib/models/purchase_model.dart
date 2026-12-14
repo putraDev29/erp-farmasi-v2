@@ -4,6 +4,7 @@ class PurchaseItemModel {
   final String productCode;
   final String productName;
   final String unitName;
+  final double unitWeight; // gram per satuan, 0 = belum diisi
   final double qty; // Qty Pesanan / Qty Faktur
   double receivedQty; // Qty Fisik Diterima Gudang
   String batchNumber;
@@ -17,6 +18,7 @@ class PurchaseItemModel {
     required this.productCode,
     required this.productName,
     required this.unitName,
+    this.unitWeight = 0,
     required this.qty,
     required this.receivedQty,
     this.batchNumber = '',
@@ -47,6 +49,7 @@ class PurchaseItemModel {
       productCode: pCode,
       productName: pName,
       unitName: uName,
+      unitWeight: (json['unit_weight'] as num?)?.toDouble() ?? 0,
       qty: q,
       receivedQty: rq,
       batchNumber: json['batch_number'] ?? '',
@@ -72,6 +75,9 @@ class PurchaseModel {
   final double totalAmount;
   final double paidAmount;
   final double remainingAmount;
+  final double totalWeight; // gram
+  final int weightMissing;
+  final double actualWeight; // hasil timbang (gram), 0 = tidak ditimbang
   final String status;
   final String verificationStatus; // MENUNGGU_PENERIMAAN, VERIFIKASI_GUDANG, APPROVED, REJECTED
   final bool isVerified;
@@ -96,6 +102,9 @@ class PurchaseModel {
     required this.totalAmount,
     this.paidAmount = 0.0,
     required this.remainingAmount,
+    this.totalWeight = 0,
+    this.weightMissing = 0,
+    this.actualWeight = 0,
     required this.status,
     required this.verificationStatus,
     required this.isVerified,
@@ -162,6 +171,9 @@ class PurchaseModel {
       totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0.0,
       paidAmount: (json['paid_amount'] as num?)?.toDouble() ?? 0.0,
       remainingAmount: (json['remaining_amount'] as num?)?.toDouble() ?? 0.0,
+      totalWeight: (json['total_weight'] as num?)?.toDouble() ?? 0,
+      weightMissing: (json['weight_missing'] as num?)?.toInt() ?? 0,
+      actualWeight: (json['actual_weight'] as num?)?.toDouble() ?? 0,
       status: json['status'] ?? 'DRAFT',
       verificationStatus: json['verification_status'] ?? 'MENUNGGU_PENERIMAAN',
       isVerified: json['is_verified'] ?? false,

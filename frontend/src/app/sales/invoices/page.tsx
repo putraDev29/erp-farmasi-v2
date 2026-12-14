@@ -24,6 +24,7 @@ import {
   Lock,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { SendWhatsAppButton } from "@/components/common/SendWhatsAppModal";
 import { KasLaciButton } from "@/components/sales/KasLaciModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { FakturPenjualanDotMatrixModal } from "@/components/sales/FakturPenjualanDotMatrixModal";
@@ -71,6 +72,8 @@ export default function SalesInvoicesPage() {
     }) || user?.username?.toLowerCase() === "gudang"
   );
   const isAdmin = !isGudang;
+  // Apotek tidak punya petugas gudang tersendiri: petugas apotek yang mengirim pesanan
+  const canShip = isGudang || user?.company?.business_type === "APOTEK";
 
   // Filters matching ApotekPro Spec (Image 5)
   const [keyword, setKeyword] = usePersistedState("sales/invoices:keyword", "");
@@ -333,8 +336,10 @@ export default function SalesInvoicesPage() {
         <span>Alur Transaksi</span>
       </button>
 
-        {/* 🚚 Kirim Barang & Buat Surat Jalan -> HANYA GUDANG */}
-        {isGudang && (
+      <SendWhatsAppButton path={selectedId ? `/sales/${selectedId}` : null} disabled={selectedCancelled} title="Kirim faktur ini ke WhatsApp pelanggan" />
+
+        {/* 🚚 Kirim Barang & Buat Surat Jalan -> GUDANG (PBF) atau petugas apotek */}
+        {canShip && (
           <button
             type="button"
             onClick={() => {
@@ -706,9 +711,9 @@ export default function SalesInvoicesPage() {
                       {s.status === "MENUNGGU_PENGIRIMAN" || s.status === "APPROVED" || s.status === "DIPROSES" ? (
                         <div className="flex items-center justify-center gap-1">
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                            {isGudang ? "📦 Siap Kirim" : "📦 Menunggu Gudang"}
+                            {canShip ? "📦 Siap Kirim" : "📦 Menunggu Gudang"}
                           </span>
-                          {isGudang && !s.fulfillment_status && (
+                          {canShip && !s.fulfillment_status && (
                             <button
                               type="button"
                               onClick={(e) => {

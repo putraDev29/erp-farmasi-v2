@@ -1,4 +1,5 @@
 import axios, { type AxiosRequestConfig } from "axios";
+import { needsApproval, requestApproval } from "./approval";
 import { beginBusy, resetBusy } from "./busy";
 import { compressFormDataImages } from "./imageCompress";
 
@@ -72,25 +73,31 @@ const busyLabel = (method: string, url: string, data: unknown) => {
 };
 const inFlight = new Map<string, Promise<any>>();
 /** Permintaan yang persis sama dan belum selesai tidak dikirim dua kali; pemanggil kedua menerima hasil yang pertama. */
-function guarded(method: string, url: string, data: unknown, config: AxiosRequestConfig | undefined, send: () => Promise<any>): Promise<any> {
-  if (typeof window === "undefined" || config?.silent) return send();
+function guarded(method: string, url: string, data: unknown, config: AxiosRequestConfig | undefined, raw: (config?: AxiosRequestConfig) => Promise<any>): Promise<any> {
+  if (typeof window === "undefined") return raw(config);
+  const label = busyLabel(method, url, data);
+  const attempt = (headers?: Record<string, string>) => {
+    const cfg = headers ? { ...config, headers: { ...config?.headers, ...headers } } : config;
+    if (config?.silent) return raw(cfg);
+    const end = beginBusy(label);
+    return raw(cfg).then((r) => { end(true); return r; }, (e) => { end(false); throw e; });
+  };
+  // Ubah / hapus transaksi yang perlu kode owner: minta alasan & kode, lalu kirim ulang permintaan yang sama
+  const send = () => attempt().catch((e) => { if (!needsApproval(e)) throw e; return requestApproval(e, attempt, data); });
+  if (config?.silent) return send();
   const key = [method, url, JSON.stringify(config?.params) || "", bodyKey(data)].join(" ");
   const same = inFlight.get(key);
   if (same) return same;
-  const end = beginBusy(busyLabel(method, url, data));
-  const p = send().then(
-    (r) => { end(true); return r; },
-    (e) => { end(false); throw e; }
-  ).finally(() => inFlight.delete(key));
+  const p = send().finally(() => inFlight.delete(key));
   inFlight.set(key, p);
   return p;
 }
 for (const m of ["post", "put", "patch"] as const) {
   const raw = api[m].bind(api) as (url: string, data?: unknown, config?: AxiosRequestConfig) => Promise<any>;
-  (api as any)[m] = (url: string, data?: unknown, config?: AxiosRequestConfig) => guarded(m, url, data, config, () => raw(url, data, config));
+  (api as any)[m] = (url: string, data?: unknown, config?: AxiosRequestConfig) => guarded(m, url, data, config, (cfg) => raw(url, data, cfg));
 }
 const rawDelete = api.delete.bind(api) as (url: string, config?: AxiosRequestConfig) => Promise<any>;
-(api as any).delete = (url: string, config?: AxiosRequestConfig) => guarded("delete", url, config?.data, config, () => rawDelete(url, config));
+(api as any).delete = (url: string, config?: AxiosRequestConfig) => guarded("delete", url, config?.data, config, (cfg) => rawDelete(url, cfg));
 // Unduhan file dari server ikut mengunci layar; GET biasa (memuat tampilan) tidak
 const rawGet = api.get.bind(api) as (url: string, config?: AxiosRequestConfig) => Promise<any>;
 (api as any).get = (url: string, config?: AxiosRequestConfig) => {
@@ -98,6 +105,29 @@ const rawGet = api.get.bind(api) as (url: string, config?: AxiosRequestConfig) =
   const end = beginBusy("Menyiapkan file...");
   return rawGet(url, config).then((r) => { end(true); return r; }, (e) => { end(false); throw e; });
 };
+
+/** Buka / unduh file dari server dengan sesi login (tautan biasa tidak membawa token). */
+export async function openApiFile(path: string, params?: Record<string, string>): Promise<void> {
+  // Tab dibuka saat klik supaya tidak diblokir browser
+  const tab = window.open("", "_blank");
+  try {
+    const r = await api.get(path, { params, responseType: "blob" });
+    const blob = r.data as Blob;
+    const href = URL.createObjectURL(blob);
+    if (tab && blob.type.includes("pdf")) tab.location.href = href;
+    else {
+      tab?.close();
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = /filename="?([^";]+)/.exec(String(r.headers["content-disposition"] || ""))?.[1] || "dokumen";
+      a.click();
+    }
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+  } catch (e) {
+    tab?.close();
+    throw e;
+  }
+}
 
 export const formatCurrency = (amount: number): string => {
   return new Intl.NumberFormat("id-ID", {

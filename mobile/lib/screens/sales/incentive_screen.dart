@@ -7,8 +7,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_theme.dart';
 import '../../models/document_model.dart';
+import '../../services/checkin_place.dart';
 import '../../services/document_service.dart';
 import '../../services/incentive_service.dart';
+import '../../widgets/weight.dart';
 
 part 'sales_overview.dart';
 part 'sales_lists.dart';
@@ -1013,6 +1015,9 @@ class _CustomersViewState extends State<_CustomersView> with AutomaticKeepAliveC
                                 '${incD(c['release_in_days']) <= 7 ? ', lepas ${incD(c['release_in_days']).round()} hari lagi' : ''}',
                                 style: TextStyle(fontSize: 11.5, color: incD(c['release_in_days']) <= 7 ? AppTheme.error : AppTheme.textSecondary),
                               ),
+                            if ('${c['last_visit_place'] ?? ''}'.isNotEmpty)
+                              Text('Check-in di ${c['last_visit_place']}',
+                                  maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
                           ]),
                         ),
                         if ('${c['phone'] ?? ''}'.isNotEmpty)

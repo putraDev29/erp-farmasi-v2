@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:erp_farmasi_mobile/providers/auth_provider.dart';
 import 'package:erp_farmasi_mobile/screens/sales/incentive_screen.dart';
 import 'package:erp_farmasi_mobile/screens/sales/sales_main_screen.dart';
+import 'package:erp_farmasi_mobile/services/checkin_place.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -131,5 +133,35 @@ void main() {
       await _tap(tester, find.text('Akun'));
       expect(find.textContaining('SPV Sales'), findsWidgets);
     });
+  });
+
+  testWidgets('check-in: alamat kunjungan tampil, dan tanpa GPS tetap bisa disimpan', (tester) async {
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('flutter.baseflow.com/geolocator'), (call) async => false); // GPS mati
+    _data['/sales-incentive/me/customers'] = [
+      {'id': 'c1', 'name': 'Apotek A', 'code': 'P1', 'city': 'Solo', 'address': 'Jl. A', 'last_visit_place': 'Jl. Slamet Riyadi 1, Solo'}
+    ];
+    _data['/customers/c1'] = {'id': 'c1', 'name': 'Apotek A'};
+    _data['/sales-incentive/me/visits'] = [
+      {'visited_at': '2026-12-14T03:00:00Z', 'sales_name': 'YOPITA', 'note': '', 'latitude': -7.56, 'longitude': 110.82, 'address': 'Jl. Slamet Riyadi 1, Solo'},
+      {'visited_at': '2026-12-13T03:00:00Z', 'sales_name': 'YOPITA', 'note': '', 'latitude': null, 'longitude': null, 'address': ''},
+    ];
+    await _run(tester, () async {
+      await _tap(tester, find.descendant(of: find.byType(NavigationBar), matching: find.text('Pelanggan')));
+      expect(find.text('Check-in di Jl. Slamet Riyadi 1, Solo'), findsOneWidget);
+      await _tap(tester, find.text('Apotek A'));
+      expect(find.text('Jl. Slamet Riyadi 1, Solo'), findsOneWidget);
+      expect(find.text('Tanpa lokasi'), findsOneWidget);
+      await _tap(tester, find.text('Check-in kunjungan'));
+      expect(find.textContaining('(GPS) di HP ini mati'), findsOneWidget);
+      expect(find.text('Coba lagi'), findsOneWidget);
+      await _tap(tester, find.text('Check-in tanpa lokasi'));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+  });
+
+  test('alamat check-in: bagian kosong dan berulang dilewati', () {
+    expect(CheckInPlace.joinAddress(['Jl. Slamet Riyadi 1, Solo', '', null, 'Solo', 'Jawa Tengah', '57141']), 'Jl. Slamet Riyadi 1, Solo, Jawa Tengah, 57141');
+    expect(CheckInPlace.joinAddress(['Jl. Maluku No.12, Kec. Banjarsari, Kota Surakarta', 'Kecamatan Banjarsari']), 'Jl. Maluku No.12, Kec. Banjarsari, Kota Surakarta');
   });
 }

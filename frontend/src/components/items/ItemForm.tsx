@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { PlainTextToolbar } from "./PlainTextToolbar";
 import { api } from "@/lib/api";
+import { fmtWeight } from "@/components/common/Weight";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { CurrencyInput } from "@/components/common/CurrencyInput";
 
@@ -633,11 +634,23 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
     },
   });
 
+  // Berat 1 satuan terkecil; satuan lain = berat × isi. Jasa & biaya tidak punya berat.
+  const needsWeight = !["JASA", "BIAYA", "NON_INVENTORY"].includes(itemType.toUpperCase());
+  const unitName = (id: string) => units.find((u: any) => u.id === id)?.name || "";
+  const baseUnitName = unitName(pricingRows[0]?.unit_id || baseUnitID) || "satuan terkecil";
+  const otherUnits = pricingRows.slice(1).filter((r) => r.unit_id);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setErrorMsg("Nama Item wajib diisi");
       setActiveTab("data-umum");
+      return;
+    }
+
+    if (needsWeight && !(Number(weight) > 0) && (!isEdit || Number(initialData?.weight) > 0)) {
+      setErrorMsg("Berat per satuan terkecil (gram) wajib diisi");
+      setActiveTab("dimensi-barang");
       return;
     }
 
@@ -1717,7 +1730,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
             {/* Row 1: Berat & Panjang */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-slate-700 font-medium mb-1">Berat (gram) :</label>
+                <label className="block text-slate-700 font-medium mb-1">Berat 1 {baseUnitName} (gram) :{needsWeight && <span className="text-rose-600"> *</span>}</label>
                 <input
                   type="number"
                   step="0.01"
@@ -1725,6 +1738,13 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                   onChange={(e) => setWeight(parseFloat(e.target.value) || 0)}
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 text-right focus:outline-none focus:border-sky-500 bg-white"
                 />
+                {Number(weight) > 0
+                  ? otherUnits.length > 0 && (
+                    <p className="mt-1 text-slate-600">
+                      {otherUnits.map((r) => `1 ${unitName(r.unit_id) || "satuan lain"} = ${fmtWeight(Number(weight) * (Number(r.conversion) || 1))}`).join(" · ")}
+                    </p>
+                  )
+                  : needsWeight && <p className="mt-1 text-amber-700 font-semibold">Berat belum diisi</p>}
               </div>
 
               <div>

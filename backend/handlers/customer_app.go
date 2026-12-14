@@ -111,9 +111,28 @@ func customerOfUser(user *models.User) *models.Customer {
 	return &cust
 }
 
+// updateOwnPublicCustomer: pelanggan umum hanya mengubah data diri, tanpa verifikasi.
+func updateOwnPublicCustomer(c *gin.Context, cust *models.Customer, req *CustomerInput) {
+	for dst, val := range map[*string]string{&cust.Name: req.Name, &cust.Phone: req.Phone, &cust.Email: req.Email,
+		&cust.Address: req.Address, &cust.City: req.City, &cust.Province: req.Province} {
+		if v := strings.TrimSpace(val); v != "" {
+			*dst = v
+		}
+	}
+	if err := database.DB.Save(cust).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan data", err.Error())
+		return
+	}
+	utils.SendSuccess(c, "Data berhasil disimpan", cust)
+}
+
 // updateOwnCustomer: pelanggan mengubah data usahanya dari aplikasi. Kode, grup, wilayah, limit, tempo,
 // keterangan dan status aktif tetap milik Admin. Perubahan data legalitas wajib diverifikasi ulang.
 func updateOwnCustomer(c *gin.Context, cust *models.Customer, req *CustomerInput) {
+	if !cust.IsPharmacyFacility && isApotekCompany(database.DB, cust.CompanyID) {
+		updateOwnPublicCustomer(c, cust, req)
+		return
+	}
 	if strings.TrimSpace(req.Name) == "" {
 		utils.SendError(c, http.StatusBadRequest, "Nama usaha wajib diisi", nil)
 		return

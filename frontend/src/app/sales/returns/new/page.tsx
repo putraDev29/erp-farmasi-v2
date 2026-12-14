@@ -15,6 +15,7 @@ import {
   Package,
 } from "lucide-react";
 import { api, formatCurrency, formatDateOnly } from "@/lib/api";
+import { FormWeight } from "@/components/common/Weight";
 import { CariPelangganModal } from "@/components/sales/CariPelangganModal";
 import { CariItemSalesModalMode1 } from "@/components/sales/CariItemSalesModalMode1";
 import { CariObatSalesModal } from "@/components/sales/CariObatSalesModal";
@@ -427,6 +428,7 @@ export default function SalesReturnNewPage() {
             <span>Jenis: <strong className="text-slate-800">{items.length}</strong></span>
           </div>
           <div className="text-right">
+            <span className="text-[11px] text-slate-600 block">Total berat: <FormWeight rows={items} className="font-semibold text-slate-800" /></span>
             <span className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold block">Total Nilai Retur</span>
             <span className="text-base sm:text-lg font-black text-rose-600 font-mono leading-none">{formatCurrency(grandTotal)}</span>
           </div>

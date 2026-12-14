@@ -300,6 +300,7 @@ const menuItems: MenuItem[] = [
       },
       { title: "Log Aktivitas", href: "/settings/audit-logs" },
       { title: "Aktivitas Login", href: "/settings/login-activity" },
+      { title: "Persetujuan & WhatsApp", href: "/settings/whatsapp" },
       { title: "Daftar Modul Terbuka", href: "/settings/open-modules" },
       {
         title: "Import Data",

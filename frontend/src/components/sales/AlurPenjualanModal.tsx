@@ -23,6 +23,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
+import { DocWeight, LineWeight } from "@/components/common/Weight";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { DokumenSPSalesViewer } from "./DokumenSPSalesViewer";
 import {
@@ -313,6 +314,7 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
                 Pelanggan: <strong className="text-slate-200">{sale?.customer?.name || "-"}</strong> &nbsp;|&nbsp; Gudang:{" "}
                 <strong className="text-slate-200">{sale?.warehouse?.name || "Utama"}</strong> &nbsp;|&nbsp; Total:{" "}
                 <strong className="text-emerald-400 font-mono">{formatCurrency(sale?.total_amount || 0)}</strong>
+                {" "}&nbsp;|&nbsp; Berat: <strong className="text-slate-200"><DocWeight dark doc={sale} /></strong>
               </p>
             </div>
           </div>
@@ -1017,7 +1019,7 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
                   Daftar Item Obat &amp; Nomor Batch ({sale?.items?.length || 0} item)
                 </h4>
                 <span className="text-[10.5px] text-slate-500 font-mono">
-                  Total Qty: {(sale?.items || []).reduce((acc: number, it: any) => acc + Number(it.qty || 0), 0).toFixed(2)}
+                  Total Qty: {(sale?.items || []).reduce((acc: number, it: any) => acc + Number(it.qty || 0), 0).toFixed(2)} · Berat: <DocWeight doc={sale} />
                 </span>
               </div>
               <div className="overflow-x-auto">
@@ -1042,7 +1044,7 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
                         <td className="py-1.5 px-2.5 font-mono text-slate-700">{it.product?.code || it.product?.sku || "-"}</td>
                         <td className="py-1.5 px-2.5 font-medium text-slate-900">{it.product?.name || "-"}</td>
                         <td className="py-1.5 px-2 text-center text-slate-600">{it.unit?.name || "PCS"}</td>
-                        <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-800">{Number(it.qty).toFixed(2)}</td>
+                        <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-800">{Number(it.qty).toFixed(2)}<div className="text-[10px] font-normal text-slate-500 whitespace-nowrap"><LineWeight item={it} /></div></td>
                         <td className="py-1.5 px-2.5 font-mono text-slate-700">{it.batch_number || "-"}</td>
                         <td className="py-1.5 px-2.5 text-slate-600">{it.expired_date ? formatDateOnly(it.expired_date) : "-"}</td>
                         <td className="py-1.5 px-2.5 text-right font-mono text-slate-700">{formatCurrency(it.unit_price)}</td>

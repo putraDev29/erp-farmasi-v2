@@ -38,6 +38,7 @@ import {
   CheckCheck,
 } from "lucide-react";
 import { api, formatCurrency, formatDate, resolveAssetUrl , formatDateOnly } from "@/lib/api";
+import { DocWeight, LineWeight, WeighInput, weighKg } from "@/components/common/Weight";
 import { useRouter } from "next/navigation";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { DokumenSPViewer } from "@/components/purchasing/DokumenSPModal";
@@ -77,6 +78,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
   // Gudang Receive Form States (Integrated inside Tahap 2)
   const [gudangWarehouseId, setGudangWarehouseId] = useState("");
   const [receivedQtyMap, setReceivedQtyMap] = useState<Record<string, number>>({});
+  const [weighed, setWeighed] = useState("");
 
   // Admin Verification Form States (Integrated inside Tahap 3)
   const [pbfInvoiceNo, setPbfInvoiceNo] = useState("");
@@ -216,6 +218,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
       const payload = {
         warehouse_id: inv.warehouse_id || gudangWarehouseId,
         notes: `Pemeriksaan fisik barang oleh gudang untuk Faktur ${inv.invoice_no}`,
+        actual_weight_kg: weighKg(weighed),
         items: itemsToReceive,
       };
 
@@ -383,6 +386,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
                 Supplier: <strong className="text-slate-200">{inv?.supplier?.name || "-"}</strong> &nbsp;|&nbsp; Gudang:{" "}
                 <strong className="text-slate-200">{inv?.warehouse?.name || "Gudang Utama Farmasi"}</strong> &nbsp;|&nbsp; Total:{" "}
                 <strong className="text-emerald-400 font-mono">{formatCurrency(inv?.total_amount || 0)}</strong>
+                {" "}&nbsp;|&nbsp; Berat: <strong className="text-slate-200"><DocWeight dark doc={inv} /></strong>
               </p>
             </div>
           </div>
@@ -747,6 +751,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
                                   </td>
                                   <td className="py-1.5 px-2 text-center text-slate-600">
                                     {it.unit?.name || it.unit_name || "PCS"}
+                                    <div className="text-[10px] whitespace-nowrap"><LineWeight item={it} qty={Number(currentVal)} /></div>
                                   </td>
                                   <td className="py-1.5 px-2.5 text-right font-mono text-slate-700 bg-slate-50">
                                     {Number(it.qty).toFixed(2)}
@@ -790,7 +795,17 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
 
                     {/* Tombol Eksekusi Konfirmasi Gudang */}
                     {currentStep === 2 && (
-                      <div className="flex justify-end pt-1">
+                      <div className="flex flex-wrap items-end justify-between gap-3 pt-1">
+                        {canEditStep2 ? (
+                          <div className="w-72">
+                            <WeighInput
+                              value={weighed}
+                              onChange={setWeighed}
+                              expected={(inv?.items || []).reduce((s: number, it: any) => s + (Number(receivedQtyMap[it.id]) || 0) * (Number(it.unit_weight) || 0), 0)}
+                              missing={inv?.weight_missing}
+                            />
+                          </div>
+                        ) : <span />}
                         <button
                           type="button"
                           disabled={!canEditStep2 || receiveMutation.isPending}
@@ -1014,6 +1029,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
                                   </td>
                                   <td className="py-1.5 px-2 text-right font-mono font-bold text-emerald-800 bg-emerald-50/40">
                                     {Number(it.received_qty != null ? it.received_qty : it.qty).toFixed(2)}
+                                    <div className="text-[10px] font-normal text-slate-600"><LineWeight item={it} qty={Number(it.received_qty != null ? it.received_qty : it.qty)} /></div>
                                   </td>
                                   <td className="py-1 px-1.5 bg-amber-50/30">
                                     <input
@@ -1218,7 +1234,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
                   </span>
                 </div>
                 <span className="text-[11px] text-slate-500">
-                  Total Item: <strong>{inv?.items?.length || 0} obat</strong>
+                  Total Item: <strong>{inv?.items?.length || 0} obat</strong> · Berat: <DocWeight doc={inv} />
                 </span>
               </div>
 
@@ -1264,7 +1280,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
                             <td className="p-2 text-right font-mono font-semibold text-emerald-700 border-r border-slate-100">
                               {it.received_qty != null ? it.received_qty : it.qty}
                             </td>
-                            <td className="p-2 border-r border-slate-100 text-slate-600">{it.unit?.name || it.unit_name || "Pcs"}</td>
+                            <td className="p-2 border-r border-slate-100 text-slate-600">{it.unit?.name || it.unit_name || "Pcs"}<div className="text-[10px] whitespace-nowrap"><LineWeight item={it} /></div></td>
                             <td className="p-2 text-right font-mono border-r border-slate-100">{formatCurrency(it.unit_price || 0)}</td>
                             <td className="p-2 text-right font-mono border-r border-slate-100 text-slate-500">
                               {it.discount_percent > 0 ? `${it.discount_percent}%` : it.discount_amount > 0 ? formatCurrency(it.discount_amount) : "-"}

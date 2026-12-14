@@ -44,6 +44,7 @@ type prescriptionItemReq struct {
 }
 
 type prescriptionReq struct {
+	ID             *uuid.UUID            `json:"id"` // dibuat di form: berkas resep diunggah memakai id ini sebelum disimpan
 	WarehouseID    uuid.UUID             `json:"warehouse_id" binding:"required"`
 	OriginalID     *uuid.UUID            `json:"original_id"` // diisi saat menebus iter
 	PrescribedDate *time.Time            `json:"prescribed_date"`
@@ -196,6 +197,7 @@ func (h *PharmacyHandler) CreatePrescription(c *gin.Context) {
 	var subtotal float64
 	items := make([]models.PrescriptionItem, 0, len(req.Items))
 	checkout := make([]CheckoutItem, 0, len(req.Items))
+	rxName := ""
 	for i, it := range req.Items {
 		if it.Qty <= 0 {
 			fail(http.StatusBadRequest, fmt.Sprintf("Jumlah obat baris %d harus lebih dari 0", i+1))
@@ -209,6 +211,9 @@ func (h *PharmacyHandler) CreatePrescription(c *gin.Context) {
 		if p.DistributionChannel == "PBF_ONLY" {
 			fail(http.StatusBadRequest, fmt.Sprintf("Obat '%s' hanya untuk distribusi PBF, tidak dapat diserahkan di apotek", p.Name))
 			return
+		}
+		if rxName == "" && (needsRx(p.DrugClassification) || isStrictRx(p.DrugClassification)) {
+			rxName = p.Name
 		}
 		price := it.UnitPrice
 		if price <= 0 {
@@ -230,6 +235,11 @@ func (h *PharmacyHandler) CreatePrescription(c *gin.Context) {
 			TotalAmount: line, Signa: it.Signa, LabelType: label,
 		})
 		checkout = append(checkout, CheckoutItem{ProductID: it.ProductID, UnitID: it.UnitID, Qty: it.Qty, UnitPrice: price})
+	}
+	// Tebus iter memakai berkas resep asalnya
+	if rxName != "" && original == nil && (req.ID == nil || !hasResep(tx, companyID, *req.ID)) {
+		fail(http.StatusBadRequest, fmt.Sprintf("Obat '%s' wajib resep. Unggah foto atau PDF resep dokter dulu.", rxName))
+		return
 	}
 	fees := round2(math.Max(0, req.Tuslah) + math.Max(0, req.Embalase))
 	discount := round2(math.Max(0, req.Discount))
@@ -319,6 +329,9 @@ func (h *PharmacyHandler) CreatePrescription(c *gin.Context) {
 		Subtotal: subtotal, Tuslah: req.Tuslah, Embalase: req.Embalase, Discount: discount, TotalAmount: total,
 		PaymentType: payType, Guarantor: req.Guarantor, Pharmacist: req.Pharmacist, Notes: req.Notes,
 		Status: "SELESAI", CreatedBy: userID, Items: items,
+	}
+	if req.ID != nil && *req.ID != uuid.Nil {
+		rx.ID = *req.ID
 	}
 	if original != nil {
 		rx.OriginalID = &original.ID
@@ -693,10 +706,13 @@ func (h *PharmacyHandler) CreateDestruction(c *gin.Context) {
 			fail(http.StatusBadRequest, fmt.Sprintf("Stok %s di gudang ini tidak mencukupi", p.Name))
 			return
 		}
+		// Batch yang dipilih harus batch itu juga yang berkurang; batch tak terdaftar → stok lama tanpa batch
+		var known int64
+		tx.Model(&models.ProductBatch{}).Where("warehouse_id = ? AND product_id = ? AND batch_number = ? AND current_qty > 0", wh.ID, it.ProductID, it.BatchNumber).Count(&known)
 		_, batches, err := services.MutateStockWithBatches(tx, services.StockMutationParams{
 			CompanyID: companyID, BranchID: wh.BranchID, WarehouseID: wh.ID, ProductID: it.ProductID,
 			DocType: "ITEM_OUT", DocNo: exitNo, MovementType: "OUT", Qty: it.Qty, UnitCost: bal.AvgCost,
-			BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate,
+			BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate, StrictBatch: known > 0,
 			Notes: fmt.Sprintf("Pemusnahan %s (%s)", docNo, reason), CreatedBy: userID,
 		})
 		if err != nil {
@@ -714,12 +730,13 @@ func (h *PharmacyHandler) CreateDestruction(c *gin.Context) {
 			totalCost += cost * b.Qty
 			tx.Create(&models.DrugDestructionItem{DestructionID: d.ID, ProductID: it.ProductID, BatchNumber: b.BatchNumber,
 				ExpiredDate: b.ExpiredDate, Qty: b.Qty, UnitCost: cost})
+			tx.Create(&models.ItemExitItem{ItemExitID: exit.ID, ProductID: p.ID, ProductCode: p.Code, ProductName: p.Name, Qty: b.Qty,
+				BatchNumber: b.BatchNumber, ExpiredDate: b.ExpiredDate, UnitCost: cost})
 		}
 		totalQty += it.Qty
-		tx.Create(&models.ItemExitItem{ItemExitID: exit.ID, ProductID: p.ID, ProductCode: p.Code, ProductName: p.Name, Qty: it.Qty})
 	}
 	totalCost = round2(totalCost)
-	tx.Model(&exit).Update("total_items", totalQty)
+	tx.Model(&exit).Updates(map[string]interface{}{"total_items": totalQty, "total_value": totalCost, "reason": "PEMUSNAHAN"})
 	tx.Model(&d).Update("total_value", totalCost)
 	if totalCost > 0 {
 		inventoryAcc := services.ResolveSettingAccountCode(tx, companyID, "inventory", "1-1300", "Persediaan Barang", "ASSET", "INVENTORY", "DEBIT")

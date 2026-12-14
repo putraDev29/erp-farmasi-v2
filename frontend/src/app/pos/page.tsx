@@ -16,8 +16,9 @@ import {
   X,
   AlertCircle,
 } from "lucide-react";
-import { api, formatCurrency } from "@/lib/api";
+import { api, formatCurrency, openApiFile } from "@/lib/api";
 import { CariObatSalesModal } from "@/components/sales/CariObatSalesModal";
+import { isObatKeras, newUUID, ResepPanel, useResep } from "@/components/sales/ResepUpload";
 
 interface CartItem {
   product_id: string;
@@ -31,6 +32,7 @@ interface CartItem {
   discount: number;
   total_amount: number;
   available_stock: number;
+  drug_classification?: string;
   purchase_price?: number;
 }
 
@@ -47,6 +49,9 @@ export default function PosPage() {
   const [completedSale, setCompletedSale] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isCariModalOpen, setIsCariModalOpen] = useState(false);
+  const [saleId, setSaleId] = useState(newUUID); // id transaksi berikutnya, dipakai berkas resep
+  const rxNames = cart.filter((it) => isObatKeras(it.drug_classification)).map((it) => it.name);
+  const resep = useResep("sale", saleId, rxNames.length > 0);
 
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
@@ -175,6 +180,7 @@ export default function PosPage() {
           discount: 0,
           total_amount: prod.selling_price || 0,
           available_stock: 999,
+          drug_classification: prod.drug_classification,
         };
         return [...prev, newItem];
       }
@@ -206,6 +212,7 @@ export default function PosPage() {
 
   const clearCart = () => {
     setCart([]);
+    resep.reset();
   };
 
   // Diskon Periode aktif (backend menerapkannya otomatis untuk transaksi POS)
@@ -229,6 +236,11 @@ export default function PosPage() {
 
   const openPaymentModal = () => {
     if (cart.length === 0) return;
+    if (rxNames.length > 0 && !resep.ready) {
+      setErrorMsg(`Unggah resep dokter dulu. Obat keras: ${rxNames.join(", ")}`);
+      return;
+    }
+    setErrorMsg(null);
     setCashGiven(grandTotal);
     setPaymentModalOpen(true);
   };
@@ -293,6 +305,7 @@ export default function PosPage() {
     setErrorMsg(null);
 
     const payload = {
+      id: saleId,
       warehouse_id: warehouseID,
       customer_id: customerID || undefined,
       type: "POS",
@@ -318,10 +331,13 @@ export default function PosPage() {
     };
 
     try {
+      if (rxNames.length > 0) await resep.upload();
       const res = await api.post("/sales", payload);
       if (res.data?.success) {
         setCompletedSale(res.data.data);
         setCart([]);
+        resep.reset();
+        setSaleId(newUUID());
         setPaymentModalOpen(false);
       }
     } catch (err: any) {
@@ -501,6 +517,8 @@ export default function PosPage() {
           )}
         </div>
 
+        {rxNames.length > 0 && <ResepPanel resep={resep} names={rxNames} className="mb-2" />}
+
         {/* Pricing Summary */}
         <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
           <div className="flex justify-between">
@@ -664,15 +682,13 @@ export default function PosPage() {
             </div>
 
             <div className="flex gap-2">
-              <a
-                href={`http://localhost:8080/api/v1/reports/invoices/${completedSale.id}/pdf`}
-                target="_blank"
-                rel="noreferrer"
+              <button type="button"
+                onClick={() => openApiFile(`/reports/invoices/${completedSale.id}/pdf`).catch(() => alert("File gagal dibuka"))}
                 className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak Faktur PDF</span>
-              </a>
+              </button>
               <button
                 onClick={() => setCompletedSale(null)}
                 className="px-4 py-2.5 border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold transition"

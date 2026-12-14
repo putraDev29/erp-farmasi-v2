@@ -61,6 +61,8 @@ export default function StockCardPage() {
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isItemPickerOpen, setIsItemPickerOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState("");
+  // Barang yang cocok dengan label ED hasil scan (bila lebih dari satu, user memilih)
+  const [labelMatches, setLabelMatches] = useState<any[] | null>(null);
   const [selectedMovement, setSelectedMovement] = useState<any>(null);
   const [barcodePreview, setBarcodePreview] = useState<any>(null);
 
@@ -166,9 +168,37 @@ export default function StockCardPage() {
   });
 
   // Handle scanned barcode from HP Camera or hardware scanner
-  const handleBarcodeScanned = (scannedCode: string) => {
-    // Barcode expired (KODE/BATCH/YYMMDD): ambil kode item di bagian depan
+  const handleBarcodeScanned = async (scannedCode: string) => {
     const raw = scannedCode.trim();
+    // Label ED (YYMMDDBATCH, atau bentuk lama BATCH/YYMMDD): cari barang pemilik batch & ED itu.
+    // Kode / barcode barang yang persis sama selalu didahulukan.
+    const low = raw.toLowerCase();
+    const exact = products.some((p: any) => [p.barcode, p.code, p.sku].some((v) => v && String(v).toLowerCase() === low));
+    const slashLabel = /^[^/]+\/\d{6}$/.test(raw);
+    if (!exact && (slashLabel || /^\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Za-z0-9.-]+$/.test(raw))) {
+      let found: any[] = [];
+      try {
+        const res = await api.get(`/inventory/stock-card/by-label?label=${encodeURIComponent(raw)}`);
+        found = res.data?.data || [];
+      } catch (e: any) {
+        alert(e?.response?.data?.message || "Gagal mencari label ED.");
+        return;
+      }
+      if (found.length === 1) {
+        setSelectedProduct(found[0]);
+        setProductCodeInput(found[0].code);
+        setSelectedMovement(null);
+      } else if (found.length > 1) {
+        setLabelMatches(found);
+        setPickerSearch("");
+        setIsItemPickerOpen(true);
+      } else {
+        setProductCodeInput(scannedCode);
+        alert(`Batch & ED pada label "${scannedCode}" tidak ditemukan.`);
+      }
+      return;
+    }
+    // Label ED lama (KODE/BATCH/YYMMDD): ambil kode item di bagian depan
     const cleanCode = (raw.split("/").length === 3 ? raw.split("/")[0] : raw).toLowerCase();
     const match = products.find(
       (p: any) =>
@@ -318,7 +348,7 @@ export default function StockCardPage() {
               {/* [🔍] Item Picker button */}
               <button
                 type="button"
-                onClick={() => setIsItemPickerOpen(true)}
+                onClick={() => { setLabelMatches(null); setIsItemPickerOpen(true); }}
                 className="w-6 h-6 flex items-center justify-center border border-slate-300 hover:bg-slate-100 rounded text-slate-600 transition cursor-pointer"
                 title="Pilih Item dari Daftar"
               >
@@ -677,7 +707,7 @@ export default function StockCardPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 select-none">
           <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-lg w-full p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <span className="font-bold text-slate-800 text-sm">Pilih Produk / Obat</span>
+              <span className="font-bold text-slate-800 text-sm">{labelMatches ? "Batch & ED ini dipakai beberapa obat, pilih salah satu" : "Pilih Produk / Obat"}</span>
               <button
                 type="button"
                 onClick={() => setIsItemPickerOpen(false)}
@@ -695,7 +725,7 @@ export default function StockCardPage() {
               autoFocus
             />
             <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded">
-              {products
+              {(labelMatches || products)
                 .filter(
                   (p: any) =>
                     p.name.toLowerCase().includes(pickerSearch.toLowerCase()) ||

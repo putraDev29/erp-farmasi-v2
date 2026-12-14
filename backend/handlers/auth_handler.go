@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"farmasi/backend/config"
@@ -231,7 +232,8 @@ type RegisterCustomerRequest struct {
 	FullName     string `json:"full_name" binding:"required"`
 	Email        string `json:"email"`
 	Phone        string `json:"phone" binding:"required"`
-	BusinessName string `json:"business_name" binding:"required"`
+	CustomerType string `json:"customer_type"` // UMUM (eceran, unit Apotek) atau PBF (sarana farmasi, unit PBF); kosong = PBF
+	BusinessName string `json:"business_name"` // wajib untuk PBF
 	PharmacyType string `json:"pharmacy_type"` // APOTEK, KLINIK, RUMAH_SAKIT, PBF
 	Address      string `json:"address"`
 	City         string `json:"city"`
@@ -245,15 +247,31 @@ func (h *AuthHandler) RegisterCustomer(c *gin.Context) {
 		return
 	}
 
-	// 1. Get default company & branch
+	// 1. Unit usaha & cabang: pelanggan umum (B2C) ke unit Apotek, sarana farmasi (B2B) ke unit PBF
 	var company models.Company
-	// Aplikasi pelanggan = pemesanan ke PBF, jadi akun baru masuk ke unit PBF (bukan unit apotek)
-	if err := database.DB.Where("is_active = ?", true).Order("CASE WHEN business_type = 'PBF' THEN 0 ELSE 1 END, created_at").Limit(1).Take(&company).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Data perusahaan belum siap", err.Error())
+	unit := "PBF"
+	switch strings.ToUpper(strings.TrimSpace(req.CustomerType)) {
+	case "", "PBF":
+		if strings.TrimSpace(req.BusinessName) == "" {
+			utils.SendError(c, http.StatusBadRequest, "Nama sarana / usaha wajib diisi", nil)
+			return
+		}
+	case "UMUM":
+		unit = "APOTEK"
+		if strings.TrimSpace(req.Address) == "" {
+			utils.SendError(c, http.StatusBadRequest, "Alamat wajib diisi", nil)
+			return
+		}
+	default:
+		utils.SendError(c, http.StatusBadRequest, "Pilih jenis pelanggan: Pelanggan Umum atau PBF", nil)
+		return
+	}
+	if err := database.DB.Where("is_active = true AND business_type = ?", unit).Order("created_at").Limit(1).Take(&company).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Unit "+unit+" belum tersedia. Hubungi Admin.", err.Error())
 		return
 	}
 	var branch models.Branch
-	if err := database.DB.Where("company_id = ?", company.ID).First(&branch).Error; err != nil {
+	if err := database.DB.Where("company_id = ? AND is_active = true", company.ID).Order("is_head_office DESC, created_at").First(&branch).Error; err != nil {
 		branch.ID = uuid.Nil
 	}
 
@@ -290,12 +308,18 @@ func (h *AuthHandler) RegisterCustomer(c *gin.Context) {
 		_ = database.DB.Create(&role).Error
 	}
 
+	// Email boleh kosong, tetapi kolom email akun harus unik: akun tanpa email diberi alamat internal
+	userEmail := strings.TrimSpace(req.Email)
+	if userEmail == "" {
+		userEmail = strings.ToLower(req.Username) + "@pelanggan.local"
+	}
+
 	// 5. Create user
 	user := models.User{
 		CompanyID:    company.ID,
 		BranchID:     branch.ID,
 		Username:     req.Username,
-		Email:        req.Email,
+		Email:        userEmail,
 		Phone:        req.Phone,
 		FullName:     req.FullName,
 		PasswordHash: hashedPassword,
@@ -336,12 +360,23 @@ func (h *AuthHandler) RegisterCustomer(c *gin.Context) {
 		IsVerified:         false,
 		IsActive:           true,
 	}
+	if unit == "APOTEK" {
+		// Pelanggan umum tidak punya izin sarana, jadi tidak perlu verifikasi
+		customer.Name = req.FullName
+		customer.PharmacyType = "UMUM"
+		customer.IsPharmacyFacility = false
+		customer.CustomerStatus = "Terdaftar"
+	}
 	if err := database.DB.Create(&customer).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mencatat data sarana pelanggan", err.Error())
 		return
 	}
 
-	pushCustomerWeb(&customer, "customer_new", "warning", "Pelanggan baru mendaftar", customer.Name+" mendaftar dari aplikasi. Menunggu verifikasi Admin.")
+	if unit == "APOTEK" {
+		pushCustomerWeb(&customer, "customer_new", "info", "Pelanggan umum baru mendaftar", customer.Name+" mendaftar dari aplikasi.")
+	} else {
+		pushCustomerWeb(&customer, "customer_new", "warning", "Pelanggan baru mendaftar", customer.Name+" mendaftar dari aplikasi. Menunggu verifikasi Admin.")
+	}
 
 	// 8. Sesi login + token
 	roleNames := []string{"PELANGGAN"}

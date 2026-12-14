@@ -49,6 +49,7 @@ import { NotaDiscountModeToggle, NotaDiscountMode, inferNotaDiscountMode } from 
 import RequiredSupplierInvoiceModal from "@/components/common/RequiredSupplierInvoiceModal";
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
 import { useFormDraft } from "@/lib/formDraft";
+import { FormWeight } from "@/components/common/Weight";
 
 export interface InvoiceItemRow {
   product_id: string;
@@ -1617,6 +1618,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
 
       {/* 5. Bottom Calculation & Notes matching Gambar 1 / Pesanan Pembelian */}
       <div className="bg-slate-50/70 border border-slate-300 rounded p-1 sm:p-1.5 space-y-1 text-xs shadow-2xs shrink-0">
+        <div className="text-[11px] text-slate-600">Total berat: <FormWeight rows={items} saved={existingInvoice?.items} className="font-semibold text-slate-800" /></div>
         {/* ROW 1: Tanggal Kirim | Item | Terima | Sub Total | Pjk % | Nom Pajak */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-1.5 items-end">
           {/* Tanggal Kirim / Jatuh Tempo */}

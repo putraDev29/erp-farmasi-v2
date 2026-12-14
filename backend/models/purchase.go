@@ -8,6 +8,7 @@ import (
 
 type PurchaseOrder struct {
 	BaseModel
+	DocWeight
 	CompanyID           uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID            uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID         *uuid.UUID `gorm:"type:uuid;index" json:"warehouse_id"`
@@ -71,13 +72,17 @@ type PurchaseOrderItem struct {
 	PurchaseID      *uuid.UUID `gorm:"type:uuid;index" json:"purchase_id"`
 	FulfilledAt     *time.Time `json:"fulfilled_at"`
 
-	Supplier *Supplier `gorm:"foreignKey:SupplierID" json:"supplier,omitempty"`
-	Product  *Product  `gorm:"foreignKey:ProductID" json:"product,omitempty"`
-	Unit     *Unit     `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
+	Supplier   *Supplier `gorm:"foreignKey:SupplierID" json:"supplier,omitempty"`
+	UnitWeight float64   `gorm:"type:numeric(15,4);not null;default:0" json:"unit_weight"` // gram per 1 satuan transaksi, 0 = belum diisi
+
+	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
+	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
 }
 
 type Purchase struct {
 	BaseModel
+	DocWeight
+	ActualWeight        float64    `gorm:"type:numeric(15,2);not null;default:0" json:"actual_weight"` // hasil timbang saat gudang menerima (gram), 0 = tidak ditimbang
 	CompanyID           uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID            uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID         uuid.UUID  `gorm:"type:uuid;not null;index" json:"warehouse_id"`
@@ -145,7 +150,8 @@ type PurchaseItem struct {
 	TotalAmount   float64    `gorm:"type:numeric(15,2);not null" json:"total_amount"`
 	BatchNumber   string     `gorm:"size:100" json:"batch_number"`
 	ExpiredDate   *time.Time `json:"expired_date"`
-	ExpiryBarcode string     `gorm:"size:150" json:"expiry_barcode"` // barcode expired, dibuat saat verifikasi Admin
+	ExpiryBarcode string     `gorm:"size:150" json:"expiry_barcode"`                           // barcode expired, dibuat saat verifikasi Admin
+	UnitWeight    float64    `gorm:"type:numeric(15,4);not null;default:0" json:"unit_weight"` // gram per 1 satuan transaksi, 0 = belum diisi
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
@@ -153,6 +159,8 @@ type PurchaseItem struct {
 
 type PurchaseReturn struct {
 	BaseModel
+	DocWeight
+	ActualWeight   float64    `gorm:"type:numeric(15,2);not null;default:0" json:"actual_weight"` // hasil timbang gudang sebelum barang keluar (gram), 0 = tidak ditimbang
 	CompanyID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID       uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID    uuid.UUID  `gorm:"type:uuid;not null;index" json:"warehouse_id"`
@@ -265,6 +273,7 @@ type PurchaseReturnItem struct {
 	// Konfirmasi PBF
 	AcceptedQty float64 `gorm:"type:numeric(15,4);default:0" json:"accepted_qty"`
 	RejectedQty float64 `gorm:"type:numeric(15,4);default:0" json:"rejected_qty"`
+	UnitWeight  float64 `gorm:"type:numeric(15,4);not null;default:0" json:"unit_weight"` // gram per 1 satuan transaksi, 0 = belum diisi
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`

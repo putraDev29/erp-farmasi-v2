@@ -117,6 +117,8 @@ class CartScreen extends StatelessWidget {
                                       color: AppTheme.textPrimary,
                                     ),
                                   ),
+                                  if (p.isPrescriptionRequired)
+                                    const Text('Obat keras, wajib resep dokter', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.error)),
                                   if (p.brandName != null)
                                     Text(
                                       'Merek: ${p.brandName}',

@@ -142,6 +142,7 @@ func (h *SalesHandler) SalesAppProducts(c *gin.Context) {
 		Brand     string    `json:"brand"`
 		Rack      string    `json:"rack"`
 		MinPrice  float64   `json:"min_price"`
+		Weight    float64   `json:"weight"` // gram per satuan terkecil
 	}
 	setting := func(key string) string {
 		var v string
@@ -155,17 +156,17 @@ func (h *SalesHandler) SalesAppProducts(c *gin.Context) {
 	if m, err := strconv.ParseFloat(setting("min_profit_percent"), 64); err == nil && m > 0 {
 		minFactor = 1 + m/100
 	}
-	whStock, whHeld := "", ""
+	whStock, whHeld, whExp := "", "", ""
 	args := []interface{}{minFactor}
 	if wh, err := uuid.Parse(c.Query("warehouse_id")); err == nil {
-		whStock, whHeld = " AND sb.warehouse_id = ?", " AND hs.warehouse_id = ?"
-		args = append(args, wh, wh)
+		whStock, whHeld, whExp = " AND sb.warehouse_id = ?", " AND hs.warehouse_id = ?", " AND xb.warehouse_id = ?"
+		args = append(args, wh, wh, wh)
 	}
 	args = append(args, companyID)
-	q := `SELECT p.id, p.code, p.name, p.base_unit_id AS unit_id, COALESCE(u.name, 'Pcs') AS unit_name, p.selling_price AS price,
+	q := `SELECT p.id, p.code, p.name, p.base_unit_id AS unit_id, COALESCE(u.name, 'Pcs') AS unit_name, p.selling_price AS price, p.weight,
 			COALESCE(b.name, '') AS brand, COALESCE(p.rack, '') AS rack, ROUND(p.purchase_price * ?::numeric, 2) AS min_price,
 			GREATEST(0, COALESCE((SELECT SUM(sb.qty - sb.reserved_qty) FROM stock_balances sb WHERE sb.product_id = p.id` + whStock + `), 0)
-			- ` + services.HeldStockSQL("p.id", whHeld) + `) AS stock,
+			- ` + services.HeldStockSQL("p.id", whHeld) + ` - ` + services.ExpiredStockSQL("p.id", whExp) + `) AS stock,
 			COALESCE(cat.name, '') AS category, COALESCE(p.drug_classification, '') AS drug_class
 		FROM products p LEFT JOIN units u ON u.id = p.base_unit_id LEFT JOIN categories cat ON cat.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id
 		WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.is_active = true AND p.base_unit_id IS NOT NULL

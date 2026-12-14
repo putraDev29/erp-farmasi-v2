@@ -72,7 +72,7 @@ type Product struct {
 	SalesCommission float64    `gorm:"type:numeric(15,2);default:0" json:"sales_commission"`
 
 	// Tab 3: Dimensi Barang
-	Weight float64 `gorm:"type:numeric(10,2);default:0" json:"weight"` // gram
+	Weight float64 `gorm:"type:numeric(10,2);default:0" json:"weight"` // gram per satuan terkecil (dasar)
 	Length float64 `gorm:"type:numeric(10,2);default:0" json:"length"` // cm
 	Width  float64 `gorm:"type:numeric(10,2);default:0" json:"width"`  // cm
 	Height float64 `gorm:"type:numeric(10,2);default:0" json:"height"` // cm
@@ -126,7 +126,8 @@ type Product struct {
 	Stock                   float64          `gorm:"-" json:"stock"`
 	TotalStock              float64          `gorm:"-" json:"total_stock"`
 	HeldStock               float64          `gorm:"-" json:"held_stock"`      // ditahan nota di Picker/Checker
-	AvailableStock          float64          `gorm:"-" json:"available_stock"` // bisa dijual = stok - ditahan
+	ExpiredStock            float64          `gorm:"-" json:"expired_stock"`   // batch yang sudah lewat ED
+	AvailableStock          float64          `gorm:"-" json:"available_stock"` // bisa dijual = stok - ditahan - kedaluwarsa
 	AvgCost                 float64          `gorm:"-" json:"avg_cost"`
 }
 

@@ -24,6 +24,7 @@ type gudangReturnItem struct {
 	Code      string     `json:"code"`
 	Qty       float64    `json:"qty"`
 	Unit      string     `json:"unit"`
+	Weight    float64    `json:"unit_weight"` // gram per satuan
 	Batch     string     `json:"batch"`
 	Expired   *time.Time `json:"expired_date"`
 	Condition string     `json:"condition"`
@@ -71,7 +72,7 @@ func (h *SalesHandler) GetGudangReturns(c *gin.Context) {
 				row.VerifiedBy = r.WarehouseVerifier.FullName
 			}
 			for _, it := range r.Items {
-				gi := gudangReturnItem{Qty: it.Qty, Batch: it.BatchNumber, Expired: it.ExpiredDate, Condition: it.ItemCondition, Reason: it.Reason}
+				gi := gudangReturnItem{Qty: it.Qty, Weight: it.UnitWeight, Batch: it.BatchNumber, Expired: it.ExpiredDate, Condition: it.ItemCondition, Reason: it.Reason}
 				if it.Product != nil {
 					gi.Name, gi.Code = it.Product.Name, it.Product.Code
 				}
@@ -98,7 +99,7 @@ func (h *SalesHandler) GetGudangReturns(c *gin.Context) {
 				row.VerifiedBy = r.WarehouseVerifier.FullName
 			}
 			for _, it := range r.Items {
-				gi := gudangReturnItem{Qty: it.Qty, Batch: it.BatchNumber, Expired: it.ExpiredDate, Condition: it.Condition, Reason: it.Reason}
+				gi := gudangReturnItem{Qty: it.Qty, Weight: it.UnitWeight, Batch: it.BatchNumber, Expired: it.ExpiredDate, Condition: it.Condition, Reason: it.Reason}
 				if it.Product != nil {
 					gi.Name, gi.Code = it.Product.Name, it.Product.Code
 				}

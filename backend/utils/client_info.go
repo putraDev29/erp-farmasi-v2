@@ -10,8 +10,32 @@ import (
 
 var cachedRealIP string
 
+// TrustedProxies: alamat yang boleh menyampaikan IP asli pengguna lewat X-Forwarded-For. Selalu termasuk server ini sendiri;
+// di VPS ditambah jaringan Docker tempat Caddy berjalan (TRUSTED_PROXIES di .env, dipisah koma, boleh CIDR).
+func TrustedProxies() []string {
+	list := []string{"127.0.0.1", "::1"}
+	for _, p := range strings.Split(os.Getenv("TRUSTED_PROXIES"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			list = append(list, p)
+		}
+	}
+	return list
+}
+
+func isTrustedProxy(ip net.IP) bool {
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, p := range TrustedProxies() {
+		if _, n, err := net.ParseCIDR(p); err == nil && n.Contains(ip) || p == ip.String() {
+			return true
+		}
+	}
+	return false
+}
+
 // GetClientIP mengembalikan alamat IP client. Header X-Real-IP / X-Forwarded-For dari browser tidak dipercaya
-// (bisa diisi sembarang); X-Forwarded-For hanya dipakai bila permintaan datang dari proxy di server yang sama.
+// (bisa diisi sembarang); X-Forwarded-For hanya dipakai bila permintaan datang dari proxy tepercaya (TrustedProxies).
 func GetClientIP(c *gin.Context) string {
 	if c != nil && c.Request != nil {
 		host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
@@ -19,7 +43,7 @@ func GetClientIP(c *gin.Context) string {
 			host = c.Request.RemoteAddr
 		}
 		ip := net.ParseIP(host)
-		if ip != nil && ip.IsLoopback() {
+		if ip != nil && isTrustedProxy(ip) {
 			if fwd := strings.TrimSpace(c.GetHeader("X-Forwarded-For")); fwd != "" {
 				parts := strings.Split(fwd, ",")
 				if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {

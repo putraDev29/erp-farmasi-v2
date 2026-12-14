@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../config/api_config.dart';
 import '../../config/app_theme.dart';
 import '../../models/sales_order_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../services/notification_service.dart';
 import '../../services/order_service.dart';
 import '../../widgets/custom_button.dart';
@@ -24,6 +26,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late SalesOrderModel _order;
   bool _isLoading = false;
   StreamSubscription? _sub;
+
+  bool get _public => context.read<AuthProvider>().customer?.isPublic ?? false;
 
   @override
   void initState() {
@@ -48,7 +52,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ok = await launchUrl(url, mode: LaunchMode.externalApplication);
     } catch (_) {}
     if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Berkas SP tidak bisa dibuka di HP ini'), backgroundColor: AppTheme.error));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Berkas tidak bisa dibuka di HP ini'), backgroundColor: AppTheme.error));
     }
   }
 
@@ -96,8 +100,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
                 const SizedBox(height: 12),
                 CustomTextField(
-                  label: 'Nama Penerima di Apotek/Sarana *',
-                  hint: 'apt. Sarah / Petugas Apotek...',
+                  label: _public ? 'Nama Penerima *' : 'Nama Penerima di Apotek/Sarana *',
+                  hint: _public ? 'Nama yang menerima obat' : 'apt. Sarah / Petugas Apotek...',
                   controller: nameController,
                 ),
                 const SizedBox(height: 10),
@@ -203,7 +207,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         Flexible(child: Text(_formatDate(_order.date), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
                       ],
                     ),
-                    if (_order.customerSpNumber != null) ...[
+                    if (_order.branchName.isNotEmpty && _public) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Cabang Apotek:', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                          const SizedBox(width: 8),
+                          Flexible(child: Text(_order.branchName, textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold))),
+                        ],
+                      ),
+                    ],
+                    if (_order.customerSpNumber?.isNotEmpty == true) ...[
                       const SizedBox(height: 4),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -237,7 +252,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         width: double.infinity,
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.description_outlined, size: 16),
-                          label: Text('Lihat SP${_order.spSource == 'AUTO' ? ' otomatis' : ''}: ${f.name}', overflow: TextOverflow.ellipsis),
+                          label: Text('Lihat ${_order.spSource == 'RESEP' ? 'resep' : _order.spSource == 'AUTO' ? 'SP otomatis' : 'SP'}: ${f.name}', overflow: TextOverflow.ellipsis),
                           onPressed: () => _openSp(f.path),
                         ),
                       ),

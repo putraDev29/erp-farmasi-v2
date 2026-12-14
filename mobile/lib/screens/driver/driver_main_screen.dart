@@ -15,6 +15,7 @@ import '../../providers/auth_provider.dart';
 import '../../services/api_client.dart';
 import '../../services/notification_service.dart';
 import '../../services/scan_feedback.dart';
+import '../../widgets/weight.dart';
 import '../auth/login_screen.dart';
 import '../fulfillment/label_camera_screen.dart';
 
@@ -25,21 +26,26 @@ class DeliveryStop {
   final DateTime? pickedUpAt; // sopir scan Ambil Barang
   final bool done; // foto bukti sudah diupload
   final List<String> invoices;
+  final double weighed; // hasil timbang surat jalan (gram), 0 = tidak ditimbang
+  double totalWeight = 0;
+  int weightMissing = 0;
 
-  DeliveryStop._(this.deliveryNo, this.customer, this.address, this.phone, this.receivedAt, this.pickedUpAt, this.done, this.invoices);
+  DeliveryStop._(this.deliveryNo, this.customer, this.address, this.phone, this.receivedAt, this.pickedUpAt, this.done, this.invoices, this.weighed);
+
+  String get weightText => weighed > 0 ? 'Berat timbang ${fmtWeight(weighed)}' : 'Berat ${totalWeightText(totalWeight, weightMissing)}';
 
   static List<DeliveryStop> fromRows(List rows) {
     final m = <String, DeliveryStop>{};
     for (final r in rows) {
       final no = '${r['delivery_order_no'] ?? ''}';
-      m
-          .putIfAbsent(
-              no,
-              () => DeliveryStop._(no, '${r['customer_name'] ?? ''}', '${r['customer_address'] ?? ''}', '${r['customer_phone'] ?? ''}',
-                  DateTime.tryParse('${r['received_date'] ?? ''}')?.toLocal(), DateTime.tryParse('${r['picked_up_at'] ?? ''}')?.toLocal(),
-                  '${r['proof_urls'] ?? ''}'.isNotEmpty, []))
-          .invoices
-          .add('${r['invoice_no'] ?? ''}');
+      final stop = m.putIfAbsent(
+          no,
+          () => DeliveryStop._(no, '${r['customer_name'] ?? ''}', '${r['customer_address'] ?? ''}', '${r['customer_phone'] ?? ''}',
+              DateTime.tryParse('${r['received_date'] ?? ''}')?.toLocal(), DateTime.tryParse('${r['picked_up_at'] ?? ''}')?.toLocal(),
+              '${r['proof_urls'] ?? ''}'.isNotEmpty, [], weightNum(r['actual_weight'])));
+      stop.invoices.add('${r['invoice_no'] ?? ''}');
+      stop.totalWeight += weightNum(r['total_weight']);
+      stop.weightMissing += weightNum(r['weight_missing']).toInt();
     }
     return m.values.toList();
   }
@@ -363,7 +369,7 @@ class _DriverHomeState extends State<_DriverHome> with WidgetsBindingObserver {
           ]),
           Text(s.address.isEmpty ? 'Alamat belum diisi' : s.address, style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary)),
           const SizedBox(height: 4),
-          Text('Invoice: ${s.invoices.join(', ')}\n${s.deliveryNo}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          Text('Invoice: ${s.invoices.join(', ')}\n${s.deliveryNo}\n${s.weightText}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
           const SizedBox(height: 8),
           Row(children: [
             Icon(s.done ? Icons.check_circle_rounded : (s.pickedUpAt != null ? Icons.local_shipping_rounded : Icons.inventory_2_outlined), size: 18, color: color),
@@ -564,7 +570,7 @@ class _DeliveryListViewState extends State<DeliveryListView> with WidgetsBinding
         const SizedBox(height: 2),
         Text(s.address.isEmpty ? 'Alamat belum diisi' : s.address, style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary)),
         const SizedBox(height: 6),
-        Text('${s.deliveryNo}\n${s.invoices.join(', ')}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+        Text('${s.deliveryNo}\n${s.invoices.join(', ')}\n${s.weightText}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
         if (widget.done) ...[
           const SizedBox(height: 8),
           Row(children: [
@@ -749,7 +755,7 @@ class _DeliveryConfirmScreenState extends State<DeliveryConfirmScreen> {
           title: Text(widget.stop.customer, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
         ),
         body: ListView(padding: const EdgeInsets.all(14), children: [
-          Text('${widget.stop.deliveryNo}\n${widget.stop.invoices.join(', ')}', style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+          Text('${widget.stop.deliveryNo}\n${widget.stop.invoices.join(', ')}\n${widget.stop.weightText}', style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
           const SizedBox(height: 14),
           TextField(
             controller: _name,

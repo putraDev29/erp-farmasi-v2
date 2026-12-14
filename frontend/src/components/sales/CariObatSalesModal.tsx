@@ -20,6 +20,8 @@ import {
 import { api, formatCurrency } from "@/lib/api";
 import { PilihBatchEDModal, SelectedBatchOption } from "./PilihBatchEDModal";
 import { useSPTypes, spDrugClass } from "@/lib/spTypes";
+import { useAuthStore } from "@/lib/auth-store";
+import { isGolonganKetat, isObatKeras } from "./ResepUpload";
 
 interface CariObatSalesModalProps {
   isOpen: boolean;
@@ -41,6 +43,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
   spType,
 }) => {
   const { data: spTypeList } = useSPTypes();
+  const isApotek = useAuthStore((s) => s.user)?.company?.business_type === "APOTEK"; // kasir apotek boleh obat keras dengan resep
   const spClass = spDrugClass(spTypeList, spType);
   // Filters matching ApotekPro Spec (Image 2)
   const [keyword, setKeyword] = useState("");
@@ -168,12 +171,8 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
     if (isRetailMode) {
       const cls = String(item.drug_classification || "").toUpperCase();
       if (
-        cls === "OBAT_KERAS" ||
-        cls === "NARKOTIKA" ||
-        cls === "PSIKOTROPIKA" ||
-        cls === "PREKURSOR" ||
-        cls === "OOT" ||
-        cls === "OBAT_KHUSUS_RS" ||
+        (isObatKeras(cls) && !isApotek) ||
+        isGolonganKetat(cls) ||
         item.distribution_channel === "PBF_ONLY" ||
         item.is_sold_in_pharmacy === false
       ) {
@@ -363,7 +362,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                   : "bg-white text-emerald-800"
               }`}
             >
-              Mode: {retailOnly || saleType === "RETAIL_KASIR" ? "Kasir Retail Bebas (OTC & Alkes Saja)" : saleType === "PBF" ? "PBF / B2B Grosir" : "Apotek Retail & Resep"}
+              Mode: {retailOnly || saleType === "RETAIL_KASIR" ? isApotek ? "Kasir Apotek (obat keras wajib resep)" : "Kasir Retail Bebas (OTC & Alkes Saja)" : saleType === "PBF" ? "PBF / B2B Grosir" : "Apotek Retail & Resep"}
             </span>
           </div>
           <button
@@ -420,7 +419,8 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
               >
                 {retailOnly || saleType === "RETAIL_KASIR" ? (
                   <>
-                    <option value="Semua">Semua (Khusus Retail Bebas)</option>
+                    <option value="Semua">{isApotek ? "Semua" : "Semua (Khusus Retail Bebas)"}</option>
+                    {isApotek && <option value="OBAT_KERAS">Obat Keras (wajib unggah resep)</option>}
                     <option value="OBAT_BEBAS">Obat Bebas (Lingkaran Hijau)</option>
                     <option value="OBAT_BEBAS_TERBATAS">Obat Bebas Terbatas (Lingkaran Biru)</option>
                     <option value="ALKES">Alkes &amp; BHP</option>

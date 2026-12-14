@@ -177,7 +177,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Portal Pelanggan PBF & Petugas Gudang',
+                    'Portal Pelanggan & Petugas',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,

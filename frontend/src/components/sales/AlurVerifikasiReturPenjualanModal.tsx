@@ -25,6 +25,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
+import { DocWeight } from "@/components/common/Weight";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
 
@@ -293,6 +294,7 @@ export const AlurVerifikasiReturPenjualanModal: React.FC<AlurVerifikasiReturPenj
                 Pelanggan: <strong className="text-slate-200">{ret?.customer?.name || "-"}</strong> • Gudang:{" "}
                 <strong className="text-slate-200">{ret?.warehouse?.name || "Utama"}</strong> • Total:{" "}
                 <strong className="text-teal-400 font-mono">{formatCurrency(ret?.total_amount || 0)}</strong>
+                {" "}• Berat: <strong className="text-slate-200"><DocWeight dark doc={ret} /></strong>
               </p>
             </div>
           </div>

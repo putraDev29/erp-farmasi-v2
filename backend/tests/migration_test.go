@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"strings"
 	"testing"
 
 	"farmasi/backend/config"
@@ -10,8 +11,17 @@ import (
 	"farmasi/backend/utils"
 )
 
-func TestDatabaseMigrationAndSeeding(t *testing.T) {
+// testConfig: tes ini menulis ke database, jadi hanya boleh jalan di salinan (DB_NAME mengandung "uji").
+func testConfig(t *testing.T) *config.Config {
 	cfg := config.LoadConfig()
+	if !strings.Contains(cfg.DBName, "uji") {
+		t.Skip("dilewati: DB_NAME bukan database uji")
+	}
+	return cfg
+}
+
+func TestDatabaseMigrationAndSeeding(t *testing.T) {
+	cfg := testConfig(t)
 	db, err := database.ConnectDB(cfg)
 	if err != nil {
 		t.Fatalf("Failed to connect database: %v", err)
@@ -60,7 +70,7 @@ func TestDatabaseMigrationAndSeeding(t *testing.T) {
 }
 
 func TestDoubleEntryJournalBalance(t *testing.T) {
-	cfg := config.LoadConfig()
+	cfg := testConfig(t)
 	db, _ := database.ConnectDB(cfg)
 
 	var comp models.Company

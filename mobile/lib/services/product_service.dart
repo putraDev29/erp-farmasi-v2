@@ -3,12 +3,21 @@ import '../config/api_config.dart';
 import '../models/product_model.dart';
 import 'api_client.dart';
 
+class ApotekBranch {
+  final String id, name, address, phone;
+  const ApotekBranch({required this.id, required this.name, this.address = '', this.phone = ''});
+  factory ApotekBranch.fromJson(Map<String, dynamic> j) =>
+      ApotekBranch(id: '${j['id']}', name: '${j['name'] ?? ''}', address: '${j['address'] ?? ''}', phone: '${j['phone'] ?? ''}');
+}
+
 class ProductService {
   static Future<List<ProductModel>> getProducts({
     String? search,
     String? categoryId,
+    String? branchId, // pelanggan umum: cabang apotek
   }) async {
     final queryParams = <String, String>{};
+    if (branchId != null) queryParams['branch_id'] = branchId;
     if (search != null && search.isNotEmpty) {
       queryParams['search'] = search;
     }
@@ -44,6 +53,12 @@ class ProductService {
       }
     }
     return items;
+  }
+
+  /// Cabang apotek yang melayani pelanggan umum.
+  static Future<List<ApotekBranch>> getBranches() async {
+    final res = await ApiClient.get('${ApiConfig.customerApp}/branches');
+    return ((res['data'] as List?) ?? []).map((e) => ApotekBranch.fromJson(Map<String, dynamic>.from(e))).toList();
   }
 
   static Future<List<Map<String, dynamic>>> getCategories() async {

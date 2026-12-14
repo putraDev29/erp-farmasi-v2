@@ -1,0 +1,12 @@
+# Sertifikat HTTPS diurus otomatis oleh Caddy.
+{$DOMAIN} {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	@api path /api/* /uploads/* /health
+	handle @api {
+		reverse_proxy backend:8080
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

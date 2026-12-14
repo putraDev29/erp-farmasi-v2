@@ -77,8 +77,16 @@ func stockShortMsg(tx *gorm.DB, warehouseID, exceptSaleID uuid.UUID, need, befor
 		if err != nil {
 			return "", err
 		}
-		if free := stock[p.ID] - held; free+qtyEps < need[p.ID] {
-			short = append(short, fmt.Sprintf("- %s: diminta %g, bisa dijual %g (stok %g, ditahan nota lain %g)", p.Name, need[p.ID], max(free, 0), stock[p.ID], held))
+		expired, err := services.ExpiredQty(tx, warehouseID, p.ID)
+		if err != nil {
+			return "", err
+		}
+		if free := stock[p.ID] - held - expired; free+qtyEps < need[p.ID] {
+			info := ""
+			if expired > 0 {
+				info = fmt.Sprintf(", kedaluwarsa %g", expired)
+			}
+			short = append(short, fmt.Sprintf("- %s: diminta %g, bisa dijual %g (stok %g, ditahan nota lain %g%s)", p.Name, need[p.ID], max(free, 0), stock[p.ID], held, info))
 		}
 	}
 	if len(short) == 0 {
@@ -95,7 +103,8 @@ func attachStock(p *models.Product, warehouseID, exceptSaleID uuid.UUID) {
 	var qty float64
 	database.DB.Raw("SELECT COALESCE(SUM(qty), 0) FROM stock_balances WHERE warehouse_id = ? AND product_id = ?", warehouseID, p.ID).Scan(&qty)
 	held, _ := services.HeldQty(database.DB, warehouseID, p.ID, exceptSaleID)
-	p.Stock, p.TotalStock, p.HeldStock, p.AvailableStock = qty, qty, held, max(qty-held, 0)
+	p.ExpiredStock, _ = services.ExpiredQty(database.DB, warehouseID, p.ID)
+	p.Stock, p.TotalStock, p.HeldStock, p.AvailableStock = qty, qty, held, max(qty-held-p.ExpiredStock, 0)
 }
 
 // GET /sales/sellable-stock?warehouse_id=&product_ids=a,b&sale_id= — stok, ditahan & bisa dijual (satuan dasar) untuk form
@@ -117,6 +126,7 @@ func (h *SalesHandler) GetSellableStock(c *gin.Context) {
 		ProductID uuid.UUID          `json:"product_id"`
 		Stock     float64            `json:"stock"`
 		Held      float64            `json:"held"`
+		Expired   float64            `json:"expired"`
 		Available float64            `json:"available"`
 		Units     map[string]float64 `json:"units"`
 	}
@@ -143,8 +153,8 @@ func (h *SalesHandler) GetSellableStock(c *gin.Context) {
 		p := &products[i]
 		attachStock(p, warehouseID, saleID)
 		p.TotalStock += own[p.ID]
-		p.AvailableStock = max(p.TotalStock-p.HeldStock, 0)
-		r := row{ProductID: p.ID, Stock: p.TotalStock, Held: p.HeldStock, Available: p.AvailableStock, Units: map[string]float64{}}
+		p.AvailableStock = max(p.TotalStock-p.HeldStock-p.ExpiredStock, 0)
+		r := row{ProductID: p.ID, Stock: p.TotalStock, Held: p.HeldStock, Expired: p.ExpiredStock, Available: p.AvailableStock, Units: map[string]float64{}}
 		var conv []models.UnitConversion
 		database.DB.Where("product_id = ? AND multiplier > 0", p.ID).Find(&conv)
 		for _, u := range conv {

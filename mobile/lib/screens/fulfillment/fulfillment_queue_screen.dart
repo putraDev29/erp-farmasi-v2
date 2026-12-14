@@ -8,6 +8,7 @@ import '../../config/app_theme.dart';
 import '../../models/fulfillment_model.dart';
 import '../../services/fulfillment_service.dart';
 import '../../services/notification_service.dart';
+import '../../widgets/weight.dart';
 import 'cancel_alert_screen.dart';
 import 'fulfillment_scan_screen.dart';
 
@@ -309,7 +310,7 @@ class _FulfillmentQueueViewState extends State<FulfillmentQueueView> {
             const SizedBox(height: 2),
             Text(it.customerName, style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
             const SizedBox(height: 6),
-            Text('${it.itemCount} item${it.firstRack.isNotEmpty ? ' • mulai rak ${it.firstRack}' : ''}',
+            Text('${it.itemCount} item • ${totalWeightText(it.totalWeight, it.weightMissing)}${it.firstRack.isNotEmpty ? ' • mulai rak ${it.firstRack}' : ''}',
                 style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
             if (it.isRework)
               const Padding(
@@ -406,7 +407,7 @@ class _FulfillmentQueueViewState extends State<FulfillmentQueueView> {
           ]),
           Text(it.customerName, style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
           const SizedBox(height: 4),
-          Text('${it.itemCount} item${it.firstRack.isNotEmpty ? ' • mulai rak ${it.firstRack}' : ''}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          Text('${it.itemCount} item • ${totalWeightText(it.totalWeight, it.weightMissing)}${it.firstRack.isNotEmpty ? ' • mulai rak ${it.firstRack}' : ''}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
           const SizedBox(height: 6),
           Text(
             busy ? 'Selesaikan tugas aktif dulu, lalu ambil tugas ini.' : 'Ambil sebelum waktu habis. Lewat dari itu tugas kembali ke antrian umum.',
@@ -450,6 +451,7 @@ class _FulfillmentQueueViewState extends State<FulfillmentQueueView> {
               Text(
                 [
                   '${it.itemCount} item',
+                  totalWeightText(it.totalWeight, it.weightMissing),
                   if (it.firstRack.isNotEmpty) 'rak ${it.firstRack}',
                   if (!_isPick && it.pickerName.isNotEmpty) 'picker ${it.pickerName}',
                   if (wait != null) wait < 1 ? 'baru masuk' : 'antri $wait mnt',

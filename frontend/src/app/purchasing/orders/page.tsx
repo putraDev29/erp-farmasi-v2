@@ -27,6 +27,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { DocWeight } from "@/components/common/Weight";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 import { TerimaBarangPOModal } from "@/components/purchasing/TerimaBarangPOModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
@@ -1405,6 +1406,10 @@ export default function PurchaseOrdersPage() {
                   <tr>
                     <td colSpan={5} className="border border-slate-300 p-1.5 text-right font-bold">Total :</td>
                     <td className="border border-slate-300 p-1.5 text-right font-bold text-emerald-700">{formatCurrency(selectedPO.total_amount)}</td>
+                  </tr>
+                  <tr>
+                    <td colSpan={5} className="border border-slate-300 p-1.5 text-right font-bold">Total Berat :</td>
+                    <td className="border border-slate-300 p-1.5 text-right"><DocWeight doc={selectedPO} /></td>
                   </tr>
                 </tfoot>
               </table>

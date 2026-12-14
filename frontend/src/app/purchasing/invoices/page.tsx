@@ -28,6 +28,8 @@ import {
 } from "lucide-react";
 import ExpiryLabelPrintModal from "@/components/inventory/ExpiryLabelPrintModal";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { DocWeight } from "@/components/common/Weight";
+import { SendWhatsAppButton } from "@/components/common/SendWhatsAppModal";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
 import { AlurPembelianModal } from "@/components/purchasing/AlurPembelianModal";
@@ -264,6 +266,8 @@ export default function PurchaseInvoicesPage() {
         <Barcode className="w-3 h-3 stroke-[2.5]" />
         <span>Label ED</span>
       </button>
+
+      <SendWhatsAppButton path={selectedId ? `/purchases/${selectedId}` : null} title="Kirim faktur pembelian ini ke WhatsApp supplier" />
 
       {/* Tombol Alur Pembelian (Pusat Kendali Tahapan, Verifikasi, Dokumen & Bets) */}
       <button
@@ -705,6 +709,7 @@ export default function PurchaseInvoicesPage() {
                 <span>TOTAL AKHIR:</span>
                 <span className="text-emerald-700">{formatCurrency(selectedInvoice.total_amount)}</span>
               </div>
+              <div className="flex justify-between text-xs"><span>Total berat:</span><span><DocWeight doc={selectedInvoice} /></span></div>
             </div>
 
             <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 flex justify-end gap-1.5">

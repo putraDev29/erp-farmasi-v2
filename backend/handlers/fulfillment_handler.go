@@ -191,6 +191,7 @@ type ffLine struct {
 	CheckedQty  float64           `json:"checked_qty"`
 	CheckStatus string            `json:"check_status"` // DITOLAK (picker wajib perbaiki), REVISI (sudah diperbaiki, cek ulang)
 	CheckNote   string            `json:"check_note"`
+	UnitWeight  float64           `json:"unit_weight"` // gram per satuan nota, 0 = belum diisi
 	Picks       []models.SalePick `gorm:"-" json:"picks"`
 	Checks      []models.SalePick `gorm:"-" json:"checks"`
 	Suggestions []ffBatchHint     `gorm:"-" json:"suggestions,omitempty"`
@@ -216,6 +217,7 @@ type ffDetail struct {
 	CheckStartedAt    *time.Time `json:"check_started_at"`
 	CheckedAt         *time.Time `json:"checked_at"`
 	Lines             []ffLine   `json:"lines"`
+	models.DocWeight
 	// Batas waktu picking (menit) sesuai jumlah item & pengaturan
 	PickLimitMin int `json:"pick_limit_min"`
 	// Grup Kirim (invoice pelanggan sama yang dikirim bareng)
@@ -288,7 +290,7 @@ func loadFulfillmentDetail(tx *gorm.DB, companyID, saleID uuid.UUID, withHints b
 	d.CustomerName, d.CustomerAddress, d.WarehouseName = head.CustomerName, head.CustomerAddress, head.WarehouseName
 
 	if err := tx.Raw(`SELECT si.id AS sale_item_id, si.product_id, p.code AS product_code, p.name AS product_name,
-			COALESCE(p.rack, '') AS rack, COALESCE(u.name, '') AS unit_name, si.qty,
+			COALESCE(p.rack, '') AS rack, COALESCE(u.name, '') AS unit_name, si.qty, si.unit_weight,
 			COALESCE(si.check_status, '') AS check_status, COALESCE(si.check_note, '') AS check_note,
 			CASE WHEN p.base_unit_id IS NULL OR p.base_unit_id = si.unit_id THEN 1
 				ELSE COALESCE((SELECT uc.multiplier FROM unit_conversions uc WHERE uc.product_id = si.product_id
@@ -302,6 +304,10 @@ func loadFulfillmentDetail(tx *gorm.DB, companyID, saleID uuid.UUID, withHints b
 	tx.Where("sale_id = ?", sale.ID).Order("created_at").Find(&picks)
 	for i := range d.Lines {
 		ln := &d.Lines[i]
+		d.TotalWeight += ln.Qty * ln.UnitWeight
+		if ln.UnitWeight <= 0 {
+			d.WeightMissing++
+		}
 		ln.Picks, ln.Checks = []models.SalePick{}, []models.SalePick{}
 		for _, p := range picks {
 			if p.SaleItemID != ln.SaleItemID {
@@ -321,7 +327,7 @@ func loadFulfillmentDetail(tx *gorm.DB, companyID, saleID uuid.UUID, withHints b
 				Order("expired_date ASC, created_at ASC").Limit(3).Find(&bs)
 			for _, b := range bs {
 				ln.Suggestions = append(ln.Suggestions, ffBatchHint{
-					BatchNumber: b.BatchNumber, ExpiredDate: b.ExpiredDate, ExpiryBarcode: ffBatchBarcode(ln.ProductCode, b),
+					BatchNumber: b.BatchNumber, ExpiredDate: b.ExpiredDate, ExpiryBarcode: services.BuildExpiryBarcode(b.BatchNumber, b.ExpiredDate),
 					AvailableQty: math.Round((b.CurrentQty-ffReservedBase(tx, sale.WarehouseID, ln.ProductID, b.BatchNumber))/ln.Multiplier*100) / 100,
 				})
 			}
@@ -329,13 +335,6 @@ func loadFulfillmentDetail(tx *gorm.DB, companyID, saleID uuid.UUID, withHints b
 	}
 	d.PickLimitMin = ffPickLimitMinutes(companyID, len(d.Lines))
 	return d, &sale, nil
-}
-
-func ffBatchBarcode(productCode string, b models.ProductBatch) string {
-	if b.ExpiryBarcode != "" {
-		return b.ExpiryBarcode
-	}
-	return services.BuildExpiryBarcode(productCode, b.BatchNumber, b.ExpiredDate)
 }
 
 // ffReservedBase: qty (satuan dasar) batch yang sudah diambil picker di nota lain/sendiri tapi belum dibukukan.
@@ -351,6 +350,10 @@ func ffReservedBase(tx *gorm.DB, warehouseID, productID uuid.UUID, batch string)
 // ==========================================
 // Endpoint
 // ==========================================
+
+// saleWeightSQL: total berat nota (gram) & jumlah baris yang beratnya belum diisi (alias s = sales).
+const saleWeightSQL = `(SELECT COALESCE(SUM(si.qty * si.unit_weight), 0) FROM sale_items si WHERE si.sale_id = s.id AND si.deleted_at IS NULL) AS total_weight,
+			(SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id AND si.deleted_at IS NULL AND si.unit_weight <= 0) AS weight_missing`
 
 type ffQueueRow struct {
 	ID                 uuid.UUID  `json:"id"`
@@ -384,6 +387,8 @@ type ffQueueRow struct {
 	AssignedAt         *time.Time `json:"assigned_at"`
 	AssignedToMe       bool       `json:"assigned_to_me"`
 	AssignLeftSec      int        `json:"assign_left_sec"` // sisa waktu picker yang ditunjuk untuk mengambil
+	TotalWeight        float64    `json:"total_weight"`    // gram
+	WeightMissing      int        `json:"weight_missing"`
 }
 
 // GET /fulfillment/queue?stage=PICK|CHECK|ALL
@@ -414,6 +419,7 @@ func (h *SalesHandler) GetFulfillmentQueue(c *gin.Context) {
 	err := q.Select(`s.id, s.invoice_no, s.date, COALESCE(cu.name, '') AS customer_name, s.status, s.fulfillment_status,
 			COALESCE(s.fulfillment_note, '') AS fulfillment_note, COALESCE(s.picker_name, '') AS picker_name, COALESCE(s.checker_name, '') AS checker_name,
 			(SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id AND si.deleted_at IS NULL) AS item_count,
+			`+saleWeightSQL+`,
 			s.total_amount, s.created_at, s.picked_at, s.checked_at,
 			(s.picker_id = ? AND s.fulfillment_status IN ('PICKING', 'PERLU_REVISI')) OR (s.checker_id = ? AND s.fulfillment_status IN ('CEK', 'MENUNGGU_CETAK')) AS mine,
 			COALESCE(s.is_printed, false) AS is_printed,
@@ -677,7 +683,7 @@ func ffMatchLabel(tx *gorm.DB, warehouseID uuid.UUID, lines []ffLine, stage stri
 		tx.Where("warehouse_id = ? AND product_id = ?", warehouseID, ln.ProductID).Order("expired_date ASC, created_at ASC").Find(&batches)
 		for j := range batches {
 			b := &batches[j]
-			if !strings.EqualFold(b.ExpiryBarcode, label) && services.BuildExpiryBarcode(ln.ProductCode, b.BatchNumber, b.ExpiredDate) != label {
+			if !services.MatchExpiryBarcode(label, b.ExpiryBarcode, ln.ProductCode, b.BatchNumber, b.ExpiredDate) {
 				continue
 			}
 			if ffBatchOpen(ln, stage, b.BatchNumber) > qtyEps {
@@ -692,13 +698,71 @@ func ffMatchLabel(tx *gorm.DB, warehouseID uuid.UUID, lines []ffLine, stage stri
 	return line, batch, false
 }
 
-// ffLabelError: penjelasan kenapa label tidak cocok dengan barang mana pun di nota.
-func ffLabelError(tx *gorm.DB, companyID uuid.UUID, lines []ffLine, only *uuid.UUID, label string) string {
-	parts := strings.Split(label, "/")
-	if len(parts) < 3 {
-		if len(resolveProductBarcode(tx, companyID, label)) > 0 {
-			return "Itu barcode pabrik. Scan LABEL ED yang ditempel di barang."
+// ffSameLabelProducts: nama obat berbeda di nota yang cocok dengan label yang sama. Label hanya berisi batch & ED,
+// jadi dua obat dengan batch dan ED sama tidak bisa dibedakan dari scan saja.
+func ffSameLabelProducts(tx *gorm.DB, warehouseID uuid.UUID, lines []ffLine, stage, label string) []string {
+	seen := map[uuid.UUID]bool{}
+	var names []string
+	for i := range lines {
+		ln := lines[i]
+		if seen[ln.ProductID] {
+			continue
 		}
+		_, b, _ := ffMatchLabel(tx, warehouseID, lines[i:i+1], stage, nil, label)
+		if b == nil {
+			continue
+		}
+		if stage == "CHECK" { // checker hanya memeriksa batch yang memang diambil picker
+			picked := false
+			for _, p := range ln.Picks {
+				picked = picked || p.BatchNumber == b.BatchNumber
+			}
+			if !picked {
+				continue
+			}
+		}
+		seen[ln.ProductID] = true
+		names = append(names, ln.ProductName)
+	}
+	return names
+}
+
+// ffShortLabelError: label batch + ED (tanpa kode barang) yang tidak cocok dengan nota (atau dengan item yang dipilih).
+func ffShortLabelError(tx *gorm.DB, companyID, warehouseID uuid.UUID, lines []ffLine, stage string, only *uuid.UUID, label, batch, ed string) string {
+	if only != nil {
+		if ln, _, _ := ffMatchLabel(tx, warehouseID, lines, stage, nil, label); ln != nil {
+			return fmt.Sprintf("Label ini milik %s, bukan item yang dipilih. Lepas pilihan item atau scan barang yang benar.", ln.ProductName)
+		}
+	}
+	exp, _ := time.Parse("060102", ed)
+	owners := productsByLabel(tx, companyID, batch, ed)
+	info := fmt.Sprintf("batch %s ED %s", batch, exp.Format("02/01/2006"))
+	if len(owners) == 0 {
+		return "SALAH BATCH: " + info + " tidak terdaftar"
+	}
+	for _, o := range owners {
+		for _, ln := range lines {
+			if ln.ProductID == o.ID && (only == nil || ln.SaleItemID == *only) {
+				return fmt.Sprintf("SALAH BATCH: %s tidak ditemukan untuk %s di gudang ini", info, o.Name)
+			}
+		}
+	}
+	if len(owners) == 1 {
+		return fmt.Sprintf("SALAH BARANG: %s milik %s, tidak ada di nota ini", info, owners[0].Name)
+	}
+	return "SALAH BARANG: " + info + " tidak ada di nota ini"
+}
+
+// ffLabelError: penjelasan kenapa label tidak cocok dengan barang mana pun di nota.
+func ffLabelError(tx *gorm.DB, companyID, warehouseID uuid.UUID, lines []ffLine, stage string, only *uuid.UUID, label string) string {
+	if len(resolveProductBarcode(tx, companyID, label)) > 0 {
+		return "Itu barcode pabrik. Scan LABEL ED yang ditempel di barang."
+	}
+	code, batch, ed, ok := services.ParseExpiryBarcode(label)
+	if ok && code == "" {
+		return ffShortLabelError(tx, companyID, warehouseID, lines, stage, only, label, batch, ed)
+	}
+	if !ok {
 		return "Barcode tidak dikenali. Scan LABEL ED yang ditempel di barang."
 	}
 	var p struct {
@@ -706,9 +770,9 @@ func ffLabelError(tx *gorm.DB, companyID uuid.UUID, lines []ffLine, only *uuid.U
 		Name string
 	}
 	tx.Raw(`SELECT id, name FROM products WHERE company_id = ? AND deleted_at IS NULL
-		AND REGEXP_REPLACE(UPPER(code), '[^A-Z0-9.-]', '', 'g') = ? LIMIT 1`, companyID, parts[0]).Scan(&p)
+		AND REGEXP_REPLACE(UPPER(code), '[^A-Z0-9.-]', '', 'g') = ? LIMIT 1`, companyID, code).Scan(&p)
 	if p.Name == "" {
-		return "SALAH BARANG: kode " + parts[0] + " pada label tidak terdaftar"
+		return "SALAH BARANG: kode " + code + " pada label tidak terdaftar"
 	}
 	inSale := false
 	for _, ln := range lines {
@@ -717,7 +781,7 @@ func ffLabelError(tx *gorm.DB, companyID uuid.UUID, lines []ffLine, only *uuid.U
 		}
 		inSale = true
 		if only == nil || ln.SaleItemID == *only {
-			return fmt.Sprintf("SALAH BATCH: batch %s tidak ditemukan untuk %s di gudang ini", parts[1], p.Name)
+			return fmt.Sprintf("SALAH BATCH: batch %s tidak ditemukan untuk %s di gudang ini", batch, p.Name)
 		}
 	}
 	if inSale {
@@ -782,13 +846,19 @@ func (h *SalesHandler) ScanFulfillment(c *gin.Context) {
 
 	line, batch, open := ffMatchLabel(tx, sale.WarehouseID, d.Lines, req.Stage, req.SaleItemID, req.ExpiryBarcode)
 	if line == nil {
-		msg := ffLabelError(tx, companyID, d.Lines, req.SaleItemID, req.ExpiryBarcode)
+		msg := ffLabelError(tx, companyID, sale.WarehouseID, d.Lines, req.Stage, req.SaleItemID, req.ExpiryBarcode)
 		tx.Rollback()
 		utils.SendError(c, http.StatusBadRequest, msg, nil)
 		return
 	}
-	today := time.Now().Truncate(24 * time.Hour)
-	if batch.ExpiredDate.Before(today) {
+	if req.SaleItemID == nil {
+		if names := ffSameLabelProducts(tx, sale.WarehouseID, d.Lines, req.Stage, req.ExpiryBarcode); len(names) > 1 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Batch & ED ini sama untuk "+strings.Join(names, " dan ")+". Pilih dulu obatnya di daftar, lalu scan lagi.", nil)
+			return
+		}
+	}
+	if services.IsExpired(batch.ExpiredDate) {
 		tx.Rollback()
 		utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Batch %s sudah KEDALUWARSA (%s). Jangan dikirim.", batch.BatchNumber, batch.ExpiredDate.Format("02/01/2006")), nil)
 		return
@@ -843,7 +913,7 @@ func (h *SalesHandler) ScanFulfillment(c *gin.Context) {
 			tx.Where("warehouse_id = ? AND product_id = ? AND expired_date < ?", sale.WarehouseID, line.ProductID, batch.ExpiredDate).
 				Order("expired_date ASC, created_at ASC").Find(&batches)
 			for _, b := range batches {
-				if b.ExpiredDate.Before(today) {
+				if services.IsExpired(b.ExpiredDate) {
 					continue
 				}
 				if b.CurrentQty-ffReservedBase(tx, sale.WarehouseID, line.ProductID, b.BatchNumber) > qtyEps {
@@ -1261,7 +1331,7 @@ func postFulfilledSaleTx(tx *gorm.DB, sale *models.Sale, d *ffDetail, companyID,
 					return http.StatusInternalServerError, "Gagal memperbarui item penjualan"
 				}
 			} else {
-				extra := models.SaleItem{SaleID: sale.ID, ProductID: it.ProductID, UnitID: it.UnitID, Qty: g.qty, UnitPrice: it.UnitPrice,
+				extra := models.SaleItem{UnitWeight: it.UnitWeight, SaleID: sale.ID, ProductID: it.ProductID, UnitID: it.UnitID, Qty: g.qty, UnitPrice: it.UnitPrice,
 					CostPrice: costBase * ln.Multiplier, Discount: disc, TotalAmount: g.qty*it.UnitPrice - disc,
 					BatchNumber: g.batch, ExpiredDate: g.exp, TebusMurahID: it.TebusMurahID}
 				if err := tx.Create(&extra).Error; err != nil {

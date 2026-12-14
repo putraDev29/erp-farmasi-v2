@@ -34,6 +34,49 @@ type StockMutationParams struct {
 	ReverseAtCost bool
 	// RespectHold: barang keluar tidak boleh memakai stok yang ditahan nota di Picker/Checker (lihat stock_hold.go).
 	RespectHold bool
+	// StrictBatch: barang keluar hanya dari BatchNumber yang disebut (kosong = hanya stok tanpa batch),
+	// tidak dialihkan ke batch lain. Dipakai transfer, item keluar & pembatalan.
+	StrictBatch bool
+	// ExactBatch: barang masuk dicatat persis dengan batch & ED yang diberikan. Bila kosong, stok dicatat
+	// tanpa batch (tidak menebak dari batch lain di gudang tujuan).
+	ExactBatch bool
+}
+
+// isSaleOut: barang keluar ke pelanggan. Obat kedaluwarsa tidak boleh ikut keluar lewat jalur ini.
+func (p StockMutationParams) isSaleOut() bool {
+	return p.MovementType == "OUT" && (p.DocType == "SALE_INVOICE" || p.DocType == "SALES_DELIVERY")
+}
+
+var wib = time.FixedZone("WIB", 7*3600)
+
+// IsExpired: ED sebelum hari ini (WIB). Pada tanggal ED-nya obat masih boleh dijual.
+func IsExpired(exp time.Time) bool {
+	y, m, d := time.Now().In(wib).Date()
+	return exp.Before(time.Date(y, m, d, 0, 0, 0, 0, wib))
+}
+
+// ExpiredStock: stok kedaluwarsa per gudang & obat (batch yang ED-nya sudah lewat).
+func ExpiredStock(tx *gorm.DB, productIDs []uuid.UUID) ([]HeldStock, error) {
+	var rows []HeldStock
+	if len(productIDs) == 0 {
+		return rows, nil
+	}
+	err := tx.Raw(`SELECT warehouse_id, product_id, SUM(current_qty) AS qty FROM product_batches
+		WHERE deleted_at IS NULL AND current_qty > 0 AND (expired_date AT TIME ZONE 'Asia/Jakarta')::date < (now() AT TIME ZONE 'Asia/Jakarta')::date
+		AND product_id IN ? GROUP BY warehouse_id, product_id`, productIDs).Scan(&rows).Error
+	return rows, err
+}
+
+// ExpiredQty: stok kedaluwarsa satu obat di satu gudang.
+func ExpiredQty(tx *gorm.DB, warehouseID, productID uuid.UUID) (float64, error) {
+	rows, err := ExpiredStock(tx, []uuid.UUID{productID})
+	q := 0.0
+	for _, r := range rows {
+		if r.WarehouseID == warehouseID {
+			q += r.Qty
+		}
+	}
+	return q, err
 }
 
 type DeductedBatchResult struct {
@@ -41,6 +84,7 @@ type DeductedBatchResult struct {
 	ExpiredDate *time.Time
 	Qty         float64
 	CostPrice   float64
+	Unbatched   bool // stok tanpa data batch (BatchNumber hanya tebakan dari saldo)
 }
 
 // GetAvailableBatchesFEFO retrieves active batches ordered by FEFO (earliest expiry first)
@@ -106,7 +150,7 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 			}
 			balance.Qty = newQty
 			balance.AvailableQty = balance.Qty - balance.ReservedQty
-			if params.BatchNumber != "" {
+			if params.BatchNumber != "" && (!params.ExactBatch || params.ExpiredDate != nil) {
 				balance.BatchNumber = params.BatchNumber
 			}
 			if params.ExpiredDate != nil {
@@ -121,6 +165,20 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 				if free := balance.AvailableQty - held; held > 0 && free+0.0001 < params.Qty {
 					return nil, nil, fmt.Errorf("stok tidak mencukupi (Stok: %.2f, ditahan nota yang sedang disiapkan: %.2f, bisa dipakai: %.2f, diminta: %.2f)",
 						balance.AvailableQty, held, max(free, 0), params.Qty)
+				}
+			}
+			if params.isSaleOut() {
+				if msg, err := saleExpiryBlock(tx, params, balance.AvailableQty); err != nil {
+					return nil, nil, err
+				} else if msg != "" {
+					return nil, nil, errors.New(msg)
+				}
+			}
+			if params.StrictBatch {
+				if msg, err := strictBatchShort(tx, params, balance.Qty); err != nil {
+					return nil, nil, err
+				} else if msg != "" {
+					return nil, nil, errors.New(msg)
 				}
 			}
 			if balance.AvailableQty < params.Qty {
@@ -150,19 +208,19 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 	if params.MovementType == "IN" {
 		// If inbound with batch info, record into ProductBatch
 		batchNo := params.BatchNumber
-		if batchNo == "" {
+		if batchNo == "" && !params.ExactBatch {
 			batchNo = balance.BatchNumber
 		}
 		expDate := params.ExpiredDate
-		if expDate == nil {
+		if expDate == nil && !params.ExactBatch {
 			expDate = balance.ExpiredDate
 		}
-		if expDate == nil {
+		if expDate == nil && !params.ExactBatch {
 			defaultExp := time.Now().AddDate(2, 0, 0)
 			expDate = &defaultExp
 		}
 
-		if batchNo != "" {
+		if batchNo != "" && expDate != nil {
 			var existingBatch models.ProductBatch
 			errBatch := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 				Where("warehouse_id = ? AND product_id = ? AND batch_number = ?", params.WarehouseID, params.ProductID, batchNo).
@@ -174,7 +232,9 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 				if expDate != nil {
 					existingBatch.ExpiredDate = *expDate
 				}
-				tx.Save(&existingBatch)
+				if err := tx.Save(&existingBatch).Error; err != nil {
+					return nil, nil, err
+				}
 			} else {
 				newBatch := models.ProductBatch{
 					CompanyID:   params.CompanyID,
@@ -188,7 +248,9 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 					CostPrice:   params.UnitCost,
 					DocNo:       params.DocNo,
 				}
-				tx.Create(&newBatch)
+				if err := tx.Create(&newBatch).Error; err != nil {
+					return nil, nil, err
+				}
 			}
 		}
 
@@ -211,7 +273,9 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 			CreatedBy:    params.CreatedBy,
 			CreatedAt:    time.Now(),
 		}
-		tx.Create(&movement)
+		if err := tx.Create(&movement).Error; err != nil {
+			return nil, nil, err
+		}
 
 	} else if params.MovementType == "OUT" {
 		// Outbound: Deduct batches following target batch (if chosen by ED) first, or FEFO (Earliest Expired First)
@@ -228,11 +292,13 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 		} else {
 			qBatch = qBatch.Order("expired_date ASC, created_at ASC")
 		}
-		qBatch.Find(&batches)
+		if err := qBatch.Find(&batches).Error; err != nil {
+			return nil, nil, err
+		}
 
 		// Self-healing fallback: if no batches found directly on product_id,
 		// check if batches exist under related/original product_id (e.g. copied/duplicated or code match)
-		if len(batches) == 0 {
+		if len(batches) == 0 && !params.StrictBatch {
 			var p models.Product
 			if tx.Unscoped().First(&p, params.ProductID).Error == nil {
 				cleanCode := strings.TrimSuffix(p.Code, "-COPY")
@@ -256,6 +322,17 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 					}
 				}
 			}
+		}
+
+		if params.StrictBatch || params.isSaleOut() {
+			keep := batches[:0]
+			for _, b := range batches {
+				if params.StrictBatch && b.BatchNumber != params.BatchNumber || params.isSaleOut() && IsExpired(b.ExpiredDate) {
+					continue
+				}
+				keep = append(keep, b)
+			}
+			batches = keep
 		}
 
 		remainingQtyToDeduct := params.Qty
@@ -315,14 +392,16 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 		// If remaining qty could not be matched by explicit ProductBatch records (e.g. legacy stock)
 		if remainingQtyToDeduct > 0 {
 			batchNo := balance.BatchNumber
-			if batchNo == "" {
-				batchNo = "DEFAULT"
+			legacyExp := balance.ExpiredDate
+			if batchNo == "" || params.StrictBatch || (params.isSaleOut() && legacyExp != nil && IsExpired(*legacyExp)) {
+				batchNo, legacyExp = "DEFAULT", nil
 			}
 			deductedBatches = append(deductedBatches, DeductedBatchResult{
 				BatchNumber: batchNo,
-				ExpiredDate: balance.ExpiredDate,
+				ExpiredDate: legacyExp,
 				Qty:         remainingQtyToDeduct,
 				CostPrice:   params.UnitCost,
+				Unbatched:   true,
 			})
 			tx.Create(&models.StockMovement{
 				CompanyID:    params.CompanyID,
@@ -337,7 +416,7 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 				TotalCost:    remainingQtyToDeduct * params.UnitCost,
 				BalanceAfter: balance.Qty,
 				BatchNumber:  batchNo,
-				ExpiredDate:  balance.ExpiredDate,
+				ExpiredDate:  legacyExp,
 				Notes:        params.Notes,
 				CreatedBy:    params.CreatedBy,
 				CreatedAt:    time.Now(),
@@ -359,25 +438,119 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 	return &balance, deductedBatches, nil
 }
 
+// saleExpiryBlock: pesan penolakan bila penjualan memakai batch kedaluwarsa atau stok layak jual tidak cukup.
+func saleExpiryBlock(tx *gorm.DB, p StockMutationParams, available float64) (string, error) {
+	var name string
+	tx.Raw("SELECT name FROM products WHERE id = ?", p.ProductID).Scan(&name)
+	if p.BatchNumber != "" {
+		var b models.ProductBatch
+		res := tx.Where("warehouse_id = ? AND product_id = ? AND batch_number = ? AND current_qty > 0", p.WarehouseID, p.ProductID, p.BatchNumber).Limit(1).Find(&b)
+		if res.Error != nil {
+			return "", res.Error
+		}
+		if res.RowsAffected > 0 && IsExpired(b.ExpiredDate) {
+			return fmt.Sprintf("%s batch %s sudah KEDALUWARSA (%s), tidak boleh dijual. Pilih batch lain.", name, b.BatchNumber, b.ExpiredDate.In(wib).Format("02/01/2006")), nil
+		}
+	}
+	expired, err := ExpiredQty(tx, p.WarehouseID, p.ProductID)
+	if err != nil || expired <= 0 {
+		return "", err
+	}
+	held := 0.0
+	if p.RespectHold {
+		if held, err = HeldQty(tx, p.WarehouseID, p.ProductID, uuid.Nil); err != nil {
+			return "", err
+		}
+	}
+	if free := available - expired - held; free+0.0001 < p.Qty {
+		return fmt.Sprintf("Stok %s yang layak jual tidak cukup (stok %g, kedaluwarsa %g, ditahan nota %g, bisa dijual %g, diminta %g). Obat kedaluwarsa tidak boleh dijual.",
+			name, available, expired, held, max(free, 0), p.Qty), nil
+	}
+	return "", nil
+}
+
+// strictBatchShort: pesan penolakan bila batch yang diminta (atau stok tanpa batch) tidak cukup.
+func strictBatchShort(tx *gorm.DB, p StockMutationParams, balanceQty float64) (string, error) {
+	var r struct{ Total, Chosen float64 }
+	if err := tx.Raw(`SELECT COALESCE(SUM(current_qty), 0) AS total, COALESCE(SUM(current_qty) FILTER (WHERE batch_number = ?), 0) AS chosen
+		FROM product_batches WHERE warehouse_id = ? AND product_id = ? AND deleted_at IS NULL AND current_qty > 0`, p.BatchNumber, p.WarehouseID, p.ProductID).Scan(&r).Error; err != nil {
+		return "", err
+	}
+	free, label := r.Chosen, "batch "+p.BatchNumber
+	if p.BatchNumber == "" {
+		free, label = balanceQty-r.Total, "tanpa batch"
+	}
+	if free+0.0001 >= p.Qty {
+		return "", nil
+	}
+	var name string
+	tx.Raw("SELECT name FROM products WHERE id = ?", p.ProductID).Scan(&name)
+	return fmt.Sprintf("Stok %s %s tidak cukup (sisa %g, diperlukan %g)", name, label, max(free, 0), p.Qty), nil
+}
+
 // MutateStock is a backward-compatible wrapper around MutateStockWithBatches.
 func MutateStock(tx *gorm.DB, params StockMutationParams) (*models.StockBalance, error) {
 	bal, _, err := MutateStockWithBatches(tx, params)
 	return bal, err
 }
 
-// BuildExpiryBarcode menyusun isi barcode expired: KODEITEM/BATCH/YYMMDD (hanya karakter yang aman untuk Code 128).
-func BuildExpiryBarcode(productCode, batchNo string, exp time.Time) string {
-	clean := func(s string) string {
-		s = strings.ToUpper(strings.TrimSpace(s))
-		var b strings.Builder
-		for _, r := range s {
-			if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.' {
-				b.WriteRune(r)
-			}
+// cleanBarcodePart menyisakan karakter yang aman untuk Code 128 (tanpa "/", karena dipakai sebagai pemisah).
+func cleanBarcodePart(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(strings.TrimSpace(s)) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.' {
+			b.WriteRune(r)
 		}
-		return b.String()
 	}
-	return fmt.Sprintf("%s/%s/%s", clean(productCode), clean(batchNo), exp.Format("060102"))
+	return b.String()
+}
+
+// BuildExpiryBarcode menyusun isi barcode expired: YYMMDD + BATCH tanpa pemisah (ED selalu 6 angka di depan),
+// bentuk terpendek untuk Code 128 karena angka berurutan dirapatkan dua-dua.
+func BuildExpiryBarcode(batchNo string, exp time.Time) string {
+	return exp.Format("060102") + cleanBarcodePart(batchNo)
+}
+
+// ParseExpiryBarcode membaca label ED: YYMMDDBATCH, atau label lama BATCH/YYMMDD dan KODEITEM/BATCH/YYMMDD.
+func ParseExpiryBarcode(label string) (productCode, batch, ed string, ok bool) {
+	label = strings.ToUpper(strings.TrimSpace(label))
+	switch p := strings.Split(label, "/"); len(p) {
+	case 1:
+		if len(label) <= 6 {
+			return "", "", "", false
+		}
+		ed, batch = label[:6], label[6:]
+	case 2:
+		batch, ed = p[0], p[1]
+	case 3:
+		productCode, batch, ed = p[0], p[1], p[2]
+	default:
+		return "", "", "", false
+	}
+	_, err := time.Parse("060102", ed)
+	return productCode, batch, ed, err == nil && batch != ""
+}
+
+// MatchExpiryBarcode: apakah label hasil scan milik batch ini. Semua bentuk label lama yang sudah tertempel
+// di barang tetap diterima.
+func MatchExpiryBarcode(label, stored, productCode, batchNo string, exp time.Time) bool {
+	label = strings.ToUpper(strings.TrimSpace(label))
+	if label == "" {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(stored), label) {
+		return true
+	}
+	code, batch, ed, ok := ParseExpiryBarcode(label)
+	if !ok || (code != "" && code != cleanBarcodePart(productCode)) {
+		return false
+	}
+	if batch == cleanBarcodePart(batchNo) && ed == exp.Format("060102") {
+		return true
+	}
+	// ED tersimpan di barcode bisa berbeda dari ED batch (batch yang sama diterima lagi), jadi ikut dicek
+	_, sBatch, sEd, sOk := ParseExpiryBarcode(stored)
+	return sOk && batch == sBatch && ed == sEd
 }
 
 // AssignExpiryBarcode membuat barcode expired untuk batch item di gudang dan menyimpannya di ProductBatch.
@@ -387,11 +560,7 @@ func AssignExpiryBarcode(tx *gorm.DB, warehouseID, productID uuid.UUID, batchNo 
 	if exp == nil || exp.IsZero() || batchNo == "" || strings.EqualFold(batchNo, "DEFAULT") {
 		return ""
 	}
-	var prod models.Product
-	if err := tx.Select("id", "code").First(&prod, "id = ?", productID).Error; err != nil {
-		return ""
-	}
-	code := BuildExpiryBarcode(prod.Code, batchNo, *exp)
+	code := BuildExpiryBarcode(batchNo, *exp)
 	tx.Model(&models.ProductBatch{}).
 		Where("warehouse_id = ? AND product_id = ? AND batch_number = ?", warehouseID, productID, batchNo).
 		Update("expiry_barcode", code)

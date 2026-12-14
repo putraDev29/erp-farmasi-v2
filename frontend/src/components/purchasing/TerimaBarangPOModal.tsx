@@ -17,6 +17,7 @@ import {
   FileCheck,
 } from "lucide-react";
 import { api, formatCurrency, formatDate, resolveAssetUrl } from "@/lib/api";
+import { LineWeight, useFormWeight, WeighInput, weighKg, WeightText } from "@/components/common/Weight";
 
 interface TerimaBarangPOModalProps {
   isOpen: boolean;
@@ -82,6 +83,7 @@ export const TerimaBarangPOModal: React.FC<TerimaBarangPOModalProps> = ({
   });
   const [paidAmount, setPaidAmount] = useState<number>(0);
   const [notes, setNotes] = useState<string>("");
+  const [weighed, setWeighed] = useState("");
   const [pbfDocumentUrl, setPbfDocumentUrl] = useState<string>("");
   const [isUploadingDoc, setIsUploadingDoc] = useState<boolean>(false);
   const docInputRef = useRef<HTMLInputElement>(null);
@@ -246,6 +248,8 @@ export const TerimaBarangPOModal: React.FC<TerimaBarangPOModalProps> = ({
     return { totalItems, totalQty, subtotal, taxPercent, taxAmount, totalNominal };
   }, [supplierItems, receivedQtyMap, activeDoc]);
 
+  const docWeight = useFormWeight(supplierItems.map((it: any) => ({ product_id: it.product_id, unit_id: it.unit_id, qty: receivedQtyMap[it.product_id] || 0 })), supplierItems);
+
   // Submit Mutation
   const receiveMutation = useMutation({
     mutationFn: async () => {
@@ -287,6 +291,7 @@ export const TerimaBarangPOModal: React.FC<TerimaBarangPOModalProps> = ({
           tax_percent: receiveSummary.taxPercent,
           notes: notes || `Penerimaan fisik barang gudang dari PO ${po?.order_no}`,
           pbf_document_url: pbfDocumentUrl,
+          actual_weight_kg: weighKg(weighed),
           items: itemsToReceive,
         };
         return await api.post(`/purchases/orders/${poId}/receive`, payload);
@@ -299,6 +304,7 @@ export const TerimaBarangPOModal: React.FC<TerimaBarangPOModalProps> = ({
           due_date: dueDate,
           notes: notes || `Penerimaan fisik barang gudang Faktur ${activeDoc?.invoice_no}`,
           pbf_document_url: pbfDocumentUrl,
+          actual_weight_kg: weighKg(weighed),
           items: itemsToReceive,
         };
         return await api.post(`/purchases/${activeDoc.id}/receive`, payload);
@@ -474,6 +480,7 @@ export const TerimaBarangPOModal: React.FC<TerimaBarangPOModalProps> = ({
                           </td>
                           <td className="py-1 px-2 text-center text-slate-600 font-semibold text-[10px]">
                             {it.unit?.name || it.product?.base_unit?.name || "PCS"}
+                            <div className="font-normal whitespace-nowrap"><LineWeight item={it} qty={currentRec} /></div>
                           </td>
                           <td className="py-1 px-2 text-right font-mono text-slate-700">
                             {formatCurrency(it.unit_price)}
@@ -488,6 +495,10 @@ export const TerimaBarangPOModal: React.FC<TerimaBarangPOModalProps> = ({
                 </tbody>
               </table>
             </div>
+          </div>
+
+          <div className="bg-white rounded-lg border border-slate-200 p-2.5 max-w-sm">
+            <WeighInput value={weighed} onChange={setWeighed} expected={docWeight.total} missing={docWeight.missing} />
           </div>
 
           {/* Accounting & Stock Principle Notification */}
@@ -514,6 +525,7 @@ export const TerimaBarangPOModal: React.FC<TerimaBarangPOModalProps> = ({
         <div className="px-4 py-2 bg-slate-100 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="text-slate-700 font-semibold text-[11px] flex items-center gap-2 flex-wrap">
             <span>Diterima: <strong className="text-emerald-700 font-mono text-xs">{receiveSummary.totalQty.toFixed(2)}</strong> qty</span>
+            <span>| Berat: <WeightText total={docWeight.total} missing={docWeight.missing} /></span>
             <span>| Subtotal: <strong className="text-slate-800 font-mono text-xs">{formatCurrency(receiveSummary.subtotal)}</strong></span>
             {receiveSummary.taxAmount > 0 && (
               <span>| Pajak ({receiveSummary.taxPercent}%): <strong className="text-slate-800 font-mono text-xs">{formatCurrency(receiveSummary.taxAmount)}</strong></span>

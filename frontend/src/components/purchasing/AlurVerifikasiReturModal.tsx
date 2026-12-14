@@ -28,6 +28,7 @@ import {
   Printer,
 } from "lucide-react";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
+import { DocWeight, LineWeight, WeighInput, weighKg } from "@/components/common/Weight";
 import { useAuthStore } from "@/lib/auth-store";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
@@ -65,6 +66,7 @@ export const AlurVerifikasiReturModal: React.FC<AlurVerifikasiReturModalProps> =
 
   // Local Form States for specific stages
   const [warehouseNotes, setWarehouseNotes] = useState("");
+  const [weighed, setWeighed] = useState("");
   const [adminNotes, setAdminNotes] = useState("");
   const [rejectReason, setRejectReason] = useState("");
   const [showRejectForm, setShowRejectForm] = useState(false);
@@ -174,6 +176,7 @@ export const AlurVerifikasiReturModal: React.FC<AlurVerifikasiReturModalProps> =
       });
       return await api.post(`/purchases/returns/${returnId}/warehouse-verify`, {
         notes: warehouseNotes || "Pemeriksaan fisik gudang selesai",
+        actual_weight_kg: weighKg(weighed),
         items: itemsPayload,
       });
     },
@@ -333,6 +336,7 @@ export const AlurVerifikasiReturModal: React.FC<AlurVerifikasiReturModalProps> =
                   {deliveryMethod === "DIKIRIM" ? "Dikirim ke Supplier" : "Diambil Supplier"}
                 </strong>{" "}
                 • Total: <strong className="text-rose-300 font-mono">{formatCurrency(ret?.total_amount || 0)}</strong>
+                {" "}• Berat: <strong className="text-slate-200"><DocWeight dark doc={ret} /></strong>
               </p>
             </div>
           </div>
@@ -579,6 +583,7 @@ export const AlurVerifikasiReturModal: React.FC<AlurVerifikasiReturModalProps> =
                                 </td>
                                 <td className="p-2 text-right font-bold text-rose-700 border-r border-slate-100">
                                   {it.qty} {it.unit?.name || "PCS"}
+                                  <div className="text-[10px] font-normal text-slate-500"><LineWeight item={it} /></div>
                                 </td>
                                 <td className="p-2">
                                   <select
@@ -604,6 +609,12 @@ export const AlurVerifikasiReturModal: React.FC<AlurVerifikasiReturModalProps> =
                         </tbody>
                       </table>
                     </div>
+
+                    {canEditStep2 && (
+                      <div className="max-w-sm">
+                        <WeighInput value={weighed} onChange={setWeighed} expected={ret?.total_weight} missing={ret?.weight_missing} />
+                      </div>
+                    )}
 
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700 mb-1">

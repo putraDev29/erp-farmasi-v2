@@ -5,6 +5,7 @@ import { FakturPaper, FakturCopyInfo } from "./FakturPaper";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Printer, X, AlertTriangle, CheckCircle, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
+import { SendWhatsAppButton } from "@/components/common/SendWhatsAppModal";
 
 interface FakturPenjualanDotMatrixModalProps {
   isOpen: boolean;
@@ -181,6 +182,8 @@ export const FakturPenjualanDotMatrixModal: React.FC<FakturPenjualanDotMatrixMod
           </div>
 
           <div className="flex items-center gap-2">
+            <SendWhatsAppButton path={activeId ? `/sales/${activeId}` : null} title="Kirim faktur ini ke WhatsApp pelanggan"
+              className="h-7 px-3 bg-[#128c7e] hover:bg-[#0e7266] text-white font-bold rounded text-xs flex items-center gap-1.5 transition disabled:opacity-40" />
             {viaChecker ? (
               isAlreadyPrinted ? (
                 askCopy ? (

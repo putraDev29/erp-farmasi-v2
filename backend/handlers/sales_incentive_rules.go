@@ -275,6 +275,7 @@ type CustomerCare struct {
 	SalesAssignedAt *time.Time `json:"sales_assigned_at"`
 	SalesReleasedAt *time.Time `json:"sales_released_at"`
 	LastVisitAt     *time.Time `json:"last_visit_at"`
+	LastVisitPlace  string     `json:"last_visit_place"` // alamat / koordinat check-in terakhir, kosong = tanpa lokasi
 	RepLogin        bool       `json:"-"`
 	LockedUntil     *time.Time `gorm:"-" json:"locked_until"`
 	ReleaseInDays   *int       `gorm:"-" json:"release_in_days"` // nil = tidak berlaku
@@ -283,6 +284,8 @@ type CustomerCare struct {
 // customerCareCols: kolom CustomerCare untuk tabel customers beralias c.
 const customerCareCols = `c.sales_assigned_at, c.sales_released_at,
 	(SELECT MAX(v.visited_at) FROM customer_visits v WHERE v.customer_id = c.id AND v.deleted_at IS NULL) AS last_visit_at,
+	COALESCE((SELECT COALESCE(NULLIF(v.address, ''), v.latitude || ', ' || v.longitude) FROM customer_visits v
+		WHERE v.customer_id = c.id AND v.deleted_at IS NULL ORDER BY v.visited_at DESC LIMIT 1), '') AS last_visit_place,
 	EXISTS (SELECT 1 FROM sales_representatives rl WHERE rl.id = c.sales_rep_id AND rl.user_id IS NOT NULL) AS rep_login`
 
 func (cc *CustomerCare) fill(s models.IncentiveScheme, owned bool) {
@@ -353,7 +356,13 @@ func moveCustomerSales(tx *gorm.DB, cu *models.Customer, to, userID *uuid.UUID, 
 	return tx.Create(&models.CustomerSalesLog{CompanyID: cu.CompanyID, CustomerID: cu.ID, FromRepID: from, ToRepID: copyUUID(to), UserID: userID, Note: note}).Error
 }
 
-// POST /sales-incentive/me/visits {customer_id, note} — check-in di pelanggan. Jamnya memakai jam server.
+// validPosition: koordinat masuk akal. 0,0 = HP belum mendapat lokasi.
+func validPosition(lat, lng *float64) bool {
+	return lat != nil && lng != nil && *lat >= -90 && *lat <= 90 && *lng >= -180 && *lng <= 180 && (*lat != 0 || *lng != 0)
+}
+
+// POST /sales-incentive/me/visits {customer_id, note, latitude, longitude, accuracy, address} — check-in di pelanggan.
+// Jamnya memakai jam server. Tanpa lokasi (GPS mati / izin ditolak / aplikasi lama) tetap dicatat.
 func (h *SalesHandler) CheckInCustomer(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	userID := c.MustGet("user_id").(uuid.UUID)
@@ -364,8 +373,17 @@ func (h *SalesHandler) CheckInCustomer(c *gin.Context) {
 	var req struct {
 		CustomerID uuid.UUID `json:"customer_id"`
 		Note       string    `json:"note"`
+		Latitude   *float64  `json:"latitude"`
+		Longitude  *float64  `json:"longitude"`
+		Accuracy   float64   `json:"accuracy"`
+		Address    string    `json:"address"`
 	}
 	_ = c.ShouldBindJSON(&req)
+	located := validPosition(req.Latitude, req.Longitude)
+	if !located {
+		req.Latitude, req.Longitude, req.Accuracy, req.Address = nil, nil, 0, ""
+	}
+	req.Address = clip(strings.TrimSpace(req.Address), 500)
 	var cu models.Customer
 	if database.DB.Where("id = ? AND company_id = ?", req.CustomerID, companyID).First(&cu).Error != nil {
 		utils.SendError(c, http.StatusNotFound, "Pelanggan tidak ditemukan", nil)
@@ -377,10 +395,20 @@ func (h *SalesHandler) CheckInCustomer(c *gin.Context) {
 	now := time.Now()
 	var v models.CustomerVisit
 	if database.DB.Where("customer_id = ? AND user_id = ? AND visited_at > ?", cu.ID, userID, now.Add(-10*time.Minute)).Limit(1).Find(&v).RowsAffected > 0 {
-		utils.SendSuccess(c, "Kunjungan ke "+cu.Name+" sudah tercatat jam "+v.VisitedAt.In(time.Local).Format("15:04"), v)
+		msg := "Kunjungan ke " + cu.Name + " sudah tercatat jam " + v.VisitedAt.In(time.Local).Format("15:04")
+		if located && v.Latitude == nil { // check-in pertama tanpa lokasi: lengkapi, yang sudah ada lokasinya tidak diganti
+			v.Latitude, v.Longitude, v.Accuracy, v.Address = req.Latitude, req.Longitude, req.Accuracy, req.Address
+			if err := database.DB.Model(&v).Select("Latitude", "Longitude", "Accuracy", "Address").Updates(&v).Error; err != nil {
+				utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan lokasi kunjungan", err.Error())
+				return
+			}
+			msg += ", lokasinya sudah dilengkapi"
+		}
+		utils.SendSuccess(c, msg, v)
 		return
 	}
-	v = models.CustomerVisit{CompanyID: companyID, CustomerID: cu.ID, SalesRepID: rep, UserID: userID, VisitedAt: now, Note: clip(strings.TrimSpace(req.Note), 500)}
+	v = models.CustomerVisit{CompanyID: companyID, CustomerID: cu.ID, SalesRepID: rep, UserID: userID, VisitedAt: now, Note: clip(strings.TrimSpace(req.Note), 500),
+		Latitude: req.Latitude, Longitude: req.Longitude, Accuracy: req.Accuracy, Address: req.Address}
 	if err := database.DB.Create(&v).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal mencatat kunjungan", err.Error())
 		return
@@ -388,23 +416,40 @@ func (h *SalesHandler) CheckInCustomer(c *gin.Context) {
 	utils.SendCreated(c, "Kunjungan ke "+cu.Name+" tercatat jam "+now.Format("15:04"), v)
 }
 
-// GET /sales-incentive/me/visits?customer_id= — 20 kunjungan terakhir.
+// GET /sales-incentive/me/visits?customer_id= — 20 kunjungan terakhir (akun sales, sesuai batas datanya).
 func (h *SalesHandler) CustomerVisits(c *gin.Context) {
+	if myRep(c) != nil {
+		sendCustomerVisits(c)
+	}
+}
+
+// GET /sales-incentive/visits?customer_id= — sama, untuk Admin / Keuangan di Pelanggan Sales.
+func (h *SalesHandler) IncentiveCustomerVisits(c *gin.Context) {
+	if !denyIncentiveAdmin(c) {
+		sendCustomerVisits(c)
+	}
+}
+
+func sendCustomerVisits(c *gin.Context) {
 	id, err := uuid.Parse(c.Query("customer_id"))
 	if err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Pelanggan tidak valid", nil)
 		return
 	}
-	if myRep(c) == nil || denyCustomerScope(c, id) {
+	if denyCustomerScope(c, id) {
 		return
 	}
 	type row struct {
 		VisitedAt time.Time `json:"visited_at"`
 		SalesName string    `json:"sales_name"`
 		Note      string    `json:"note"`
+		Latitude  *float64  `json:"latitude"`
+		Longitude *float64  `json:"longitude"`
+		Accuracy  float64   `json:"accuracy"`
+		Address   string    `json:"address"`
 	}
 	rows := []row{}
-	database.DB.Raw(`SELECT v.visited_at, COALESCE(r.name, u.full_name, '') AS sales_name, v.note FROM customer_visits v
+	database.DB.Raw(`SELECT v.visited_at, COALESCE(r.name, u.full_name, '') AS sales_name, v.note, v.latitude, v.longitude, v.accuracy, v.address FROM customer_visits v
 		LEFT JOIN sales_representatives r ON r.id = v.sales_rep_id LEFT JOIN users u ON u.id = v.user_id
 		WHERE v.company_id = ? AND v.customer_id = ? AND v.deleted_at IS NULL ORDER BY v.visited_at DESC LIMIT 20`, c.MustGet("company_id").(uuid.UUID), id).Scan(&rows)
 	utils.SendSuccess(c, "Kunjungan", rows)

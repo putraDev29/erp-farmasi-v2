@@ -3,6 +3,7 @@
 import "./globals.css";
 import React, { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ApprovalDialog } from "@/components/common/ApprovalDialog";
 import { BusyOverlay } from "@/components/common/BusyOverlay";
 import { AppLayout } from "@/components/layout/AppLayout";
 
@@ -39,6 +40,7 @@ export default function RootLayout({
         {mounted ? (
           <QueryClientProvider client={queryClient}>
             <AppLayout>{children}</AppLayout>
+            <ApprovalDialog />
             <BusyOverlay />
           </QueryClientProvider>
         ) : null}

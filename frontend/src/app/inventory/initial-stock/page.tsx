@@ -16,16 +16,18 @@ import {
   ChevronLeft as BackIcon,
   Check,
   Undo2,
-  FileSpreadsheet,
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
+import { useAccess } from "@/lib/access";
+import { CancelDocModal } from "@/components/inventory/StockDocParts";
+import { dt } from "@/components/pharma-ui";
 import ItemSearchModal from "@/components/inventory/ItemSearchModal";
 
 export default function InitialStockPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [dateStr, setDateStr] = useState("2023-01-01");
+  const [dateStr, setDateStr] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [keyword, setKeyword] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -36,7 +38,9 @@ export default function InitialStockPage() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [itemSearchOpen, setItemSearchOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [resetAllConfirmOpen, setResetAllConfirmOpen] = useState(false);
+  const [formBatch, setFormBatch] = useState("");
+  const [formED, setFormED] = useState("");
+  const { can } = useAccess();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Form state (Matching Screenshot 15)
@@ -74,6 +78,7 @@ export default function InitialStockPage() {
   }, [warehouses, formWarehouseId]);
 
   const stockList = initialData?.data || [];
+  const selected = stockList.find((s: any) => s.id === selectedId);
   const meta = initialData?.meta || {
     total_items: stockList.reduce((acc: number, it: any) => acc + (it.qty || 0), 0),
     sub_total: stockList.reduce((acc: number, it: any) => acc + (it.total_price || 0), 0),
@@ -109,41 +114,14 @@ export default function InitialStockPage() {
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      return await api.delete(`/inventory/initial-stock/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["initial-stock"] });
-      setSelectedId(null);
-      setDeleteConfirmOpen(false);
-    },
-    onError: (err: any) => {
-      alert(err.response?.data?.message || "Gagal menghapus data saldo awal");
-    },
-  });
-
-  const resetAllMutation = useMutation({
-    mutationFn: async () => {
-      return await api.delete("/inventory/initial-stock/reset/all");
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["initial-stock"] });
-      queryClient.invalidateQueries({ queryKey: ["stock-balances"] });
-      setResetAllConfirmOpen(false);
-      setSelectedId(null);
-    },
-    onError: (err: any) => {
-      alert(err.response?.data?.message || "Gagal mereset saldo awal");
-    },
-  });
-
   const resetForm = () => {
     setFormProductId("");
     setFormProductCode("");
     setFormProductName("");
     setFormQty(0);
     setFormUnitPrice(0);
+    setFormBatch("");
+    setFormED("");
     setFormUnitName("PCS");
     setErrorMsg(null);
   };
@@ -156,7 +134,7 @@ export default function InitialStockPage() {
 
   const handleOpenEdit = (itemToEdit?: any) => {
     const item = itemToEdit || stockList.find((s: any) => s.id === selectedId);
-    if (!item) return;
+    if (!item || item.status === "CANCELLED") return;
 
     setFormProductId(item.product_id);
     setFormProductCode(item.product_code);
@@ -165,6 +143,8 @@ export default function InitialStockPage() {
     setFormQty(item.qty || 0);
     setFormUnitPrice(item.unit_price || 0);
     setFormUnitName(item.unit_name || "PCS");
+    setFormBatch(item.batch_number || "");
+    setFormED(item.expired_date ? new Date(item.expired_date).toLocaleDateString("en-CA") : "");
     setErrorMsg(null);
     setEditModalOpen(true);
   };
@@ -175,7 +155,7 @@ export default function InitialStockPage() {
       setFormProductId(p.id);
       setFormProductCode(p.code);
       setFormProductName(p.name);
-      setFormUnitName(p.unit_name || p.unit?.name || "PCS");
+      setFormUnitName(p.base_unit?.name || p.unit_name || "PCS");
       setFormUnitPrice(p.purchase_price || p.buy_price || 0);
     }
   };
@@ -192,6 +172,8 @@ export default function InitialStockPage() {
       qty: Number(formQty),
       unit_name: formUnitName,
       unit_price: Number(formUnitPrice),
+      batch_number: formBatch.trim(),
+      expired_date: formED,
       date: dateStr,
       notes: "Saldo Awal",
     });
@@ -205,6 +187,8 @@ export default function InitialStockPage() {
       payload: {
         qty: Number(formQty),
         unit_price: Number(formUnitPrice),
+        batch_number: formBatch.trim(),
+        expired_date: formED,
         notes: "Ubah Saldo Awal",
       },
     });
@@ -230,16 +214,6 @@ export default function InitialStockPage() {
           <h1 className="text-sm font-bold text-slate-800">
             Saldo Awal
           </h1>
-        </div>
-        <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-          <span>APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-4 h-4 bg-red-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            33
-          </span>
-          <span className="w-5 h-5 bg-emerald-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            A
-          </span>
-          <span>ADMIN2</span>
         </div>
       </div>
 
@@ -300,6 +274,8 @@ export default function InitialStockPage() {
               <th className="py-1 px-2.5 border-r border-slate-200">Kode Item</th>
               <th className="py-1 px-2.5 border-r border-slate-200">Keterangan</th>
               <th className="py-1 px-2.5 border-r border-slate-200">Gudang</th>
+              <th className="py-1 px-2.5 border-r border-slate-200">No. Batch</th>
+              <th className="py-1 px-2.5 border-r border-slate-200">ED</th>
               <th className="py-1 px-2.5 border-r border-slate-200 text-right">Jumlah</th>
               <th className="py-1 px-2.5 border-r border-slate-200 text-center">Satuan</th>
               <th className="py-1 px-2.5 border-r border-slate-200 text-right">Harga</th>
@@ -309,24 +285,26 @@ export default function InitialStockPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={8} className="py-12 text-center text-slate-400">
+                <td colSpan={10} className="py-12 text-center text-slate-400">
                   Memuat data saldo awal...
                 </td>
               </tr>
             ) : paginated.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-24 text-center text-slate-400">
+                <td colSpan={10} className="py-24 text-center text-slate-400">
                   Tidak ada data saldo awal
                 </td>
               </tr>
             ) : (
               paginated.map((item: any) => {
                 const isSelected = selectedId === item.id;
+                const cancelled = item.status === "CANCELLED";
                 return (
                   <tr
                     key={item.id}
                     onClick={() => setSelectedId(isSelected ? null : item.id)}
-                    className={`border-b border-slate-200 cursor-pointer transition ${
+                    title={cancelled ? `Dibatalkan oleh ${item.cancelled_by_name}: ${item.cancel_reason}` : undefined}
+                    className={`border-b border-slate-200 cursor-pointer transition ${cancelled ? "line-through opacity-50 " : ""}${
                       isSelected ? "bg-amber-100" : "hover:bg-slate-50"
                     }`}
                   >
@@ -353,6 +331,8 @@ export default function InitialStockPage() {
                     <td className="py-1 px-2.5 border-r border-slate-200 text-slate-600">
                       {item.warehouse_name || item.warehouse?.name || "UTAMA"}
                     </td>
+                    <td className="py-1 px-2.5 border-r border-slate-200 font-mono text-slate-700">{item.batch_number || "-"}</td>
+                    <td className="py-1 px-2.5 border-r border-slate-200 text-slate-700">{dt(item.expired_date)}</td>
                     <td className="py-1 px-2.5 border-r border-slate-200 text-right font-medium text-slate-800">
                       {(item.qty || 0).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
                     </td>
@@ -421,30 +401,13 @@ export default function InitialStockPage() {
           <button
             type="button"
             onClick={() => setDeleteConfirmOpen(true)}
-            disabled={!selectedId}
+            disabled={!selected || selected.status === "CANCELLED" || !can("Saldo Awal Item", "delete")}
             className="h-6 w-7 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded flex items-center justify-center shadow-2xs transition disabled:opacity-40"
-            title="Hapus"
+            title="Batalkan Saldo Awal"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => setResetAllConfirmOpen(true)}
-            className="h-6 px-2.5 bg-white border border-red-300 text-red-600 hover:bg-red-50 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs"
-          >
-            <Trash2 className="w-3 h-3" />
-            <span>Hapus Saldo Awal</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => alert("Fitur Impor Excel Saldo Awal siap digunakan")}
-            className="h-6 px-2.5 bg-white border border-emerald-300 text-emerald-700 hover:bg-emerald-50 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs"
-          >
-            <FileSpreadsheet className="w-3 h-3" />
-            <span>Import Data Excel</span>
-          </button>
         </div>
 
         {/* Right Summary boxes */}
@@ -536,6 +499,29 @@ export default function InitialStockPage() {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
+                  <label className="block text-slate-600 font-semibold mb-0.5">No. Batch * :</label>
+                  <input
+                    type="text"
+                    value={formBatch}
+                    onChange={(e) => setFormBatch(e.target.value)}
+                    required
+                    className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-0.5">Tanggal ED * :</label>
+                  <input
+                    type="date"
+                    value={formED}
+                    onChange={(e) => setFormED(e.target.value)}
+                    required
+                    className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
                   <label className="block text-slate-600 font-semibold mb-0.5">Jumlah :</label>
                   <input
                     type="number"
@@ -548,17 +534,12 @@ export default function InitialStockPage() {
                 </div>
                 <div>
                   <label className="block text-slate-600 font-semibold mb-0.5">Satuan :</label>
-                  <select
+                  <input
+                    type="text"
+                    disabled
                     value={formUnitName}
-                    onChange={(e) => setFormUnitName(e.target.value)}
-                    className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="PCS">PCS</option>
-                    <option value="TAB">TAB</option>
-                    <option value="BOX">BOX</option>
-                    <option value="TUBE">TUBE</option>
-                    <option value="BTL">BTL</option>
-                  </select>
+                    className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-slate-50 text-slate-700 text-center"
+                  />
                 </div>
               </div>
 
@@ -586,13 +567,7 @@ export default function InitialStockPage() {
 
               {/* Modal Buttons (Screenshot 15) */}
               <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  className="h-6 px-2.5 bg-white border border-slate-300 text-slate-700 rounded text-[11px] shadow-2xs"
-                >
-                  Data Serial
-                </button>
-
+                <span className="text-slate-500">Jumlah dalam satuan terkecil</span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="submit"
@@ -634,6 +609,9 @@ export default function InitialStockPage() {
             </div>
 
             <form onSubmit={handleSubmitEdit} className="p-3 space-y-2.5">
+              {errorMsg && (
+                <div className="p-2 bg-red-50 border border-red-200 text-red-700 rounded text-xs">{errorMsg}</div>
+              )}
               <div>
                 <label className="block text-slate-600 font-semibold mb-0.5">Kode Item :</label>
                 <input
@@ -652,6 +630,29 @@ export default function InitialStockPage() {
                   value={formProductName}
                   className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-slate-50 text-slate-700 font-medium"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-0.5">No. Batch * :</label>
+                  <input
+                    type="text"
+                    value={formBatch}
+                    onChange={(e) => setFormBatch(e.target.value)}
+                    required
+                    className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-0.5">Tanggal ED * :</label>
+                  <input
+                    type="date"
+                    value={formED}
+                    onChange={(e) => setFormED(e.target.value)}
+                    required
+                    className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -721,62 +722,19 @@ export default function InitialStockPage() {
         </div>
       )}
 
-      {/* CONFIRM DELETE MODAL */}
-      {deleteConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-sm border border-slate-200 p-4 text-xs space-y-3">
-            <h3 className="font-bold text-slate-800 text-sm">Hapus Saldo Awal Item</h3>
-            <p className="text-slate-600">
-              Apakah Anda yakin ingin menghapus data saldo awal untuk item ini?
-            </p>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setDeleteConfirmOpen(false)}
-                className="h-6 px-3 border border-slate-300 rounded text-slate-600 hover:bg-slate-100 text-xs"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => selectedId && deleteMutation.mutate(selectedId)}
-                disabled={deleteMutation.isPending}
-                className="h-6 px-3 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded text-xs transition disabled:opacity-50"
-              >
-                {deleteMutation.isPending ? "Menghapus..." : "Hapus"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* CONFIRM RESET ALL MODAL */}
-      {resetAllConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-sm border border-slate-200 p-4 text-xs space-y-3">
-            <h3 className="font-bold text-red-700 text-sm">Reset Seluruh Saldo Awal</h3>
-            <p className="text-slate-600">
-              ⚠️ Peringatan: Tindakan ini akan menghapus seluruh data saldo awal barang di sistem. Apakah Anda yakin?
-            </p>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setResetAllConfirmOpen(false)}
-                className="h-6 px-3 border border-slate-300 rounded text-slate-600 hover:bg-slate-100 text-xs"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => resetAllMutation.mutate()}
-                disabled={resetAllMutation.isPending}
-                className="h-6 px-3 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded text-xs transition disabled:opacity-50"
-              >
-                {resetAllMutation.isPending ? "Mereset..." : "Ya, Reset Semua"}
-              </button>
-            </div>
-          </div>
-        </div>
+      {deleteConfirmOpen && selected && (
+        <CancelDocModal
+          title="Batalkan Saldo Awal"
+          text={`Saldo awal ${selected.product_name} batch ${selected.batch_number || "-"} dibatalkan dan stoknya dikurangi kembali. Datanya tetap tersimpan.`}
+          url={`/inventory/initial-stock/${selected.id}`}
+          onClose={() => setDeleteConfirmOpen(false)}
+          onDone={() => {
+            setDeleteConfirmOpen(false);
+            setSelectedId(null);
+            queryClient.invalidateQueries({ queryKey: ["initial-stock"] });
+            queryClient.invalidateQueries({ queryKey: ["stock-balances"] });
+          }}
+        />
       )}
 
       {/* Shared Item Search Modal */}

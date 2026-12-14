@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { api, API_BASE_URL, formatCurrency, formatDate } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
+import { isObatKeras, ResepFiles } from "@/components/sales/ResepUpload";
 
 /** Surat Pesanan yang dilampirkan pelanggan (diunggah atau dibuat otomatis). */
 function SpFiles({ orderId }: { orderId: string }) {
@@ -54,10 +55,23 @@ function SpFiles({ orderId }: { orderId: string }) {
 
 function SpBadge({ source }: { source?: string }) {
   if (!source) return null;
+  if (source === "RESEP") return <span className="px-1 rounded border text-[10px] font-bold bg-rose-50 text-rose-700 border-rose-200">Ada Resep</span>;
   const auto = source === "AUTO";
   return (
     <span className={`px-1 rounded border text-[10px] font-bold ${auto ? "bg-violet-50 text-violet-700 border-violet-200" : "bg-sky-50 text-sky-700 border-sky-200"}`}>
       {auto ? "SP Otomatis" : "SP Upload"}
+    </span>
+  );
+}
+
+/** B2C = pelanggan umum ke apotek, B2B = sarana farmasi ke PBF. */
+const isB2C = (o: any) => o?.customer?.is_pharmacy_facility === false;
+
+function TypeBadge({ order }: { order: any }) {
+  const b2c = isB2C(order);
+  return (
+    <span className={`px-1 rounded border text-[10px] font-bold ${b2c ? "bg-orange-50 text-orange-700 border-orange-200" : "bg-slate-50 text-slate-600 border-slate-200"}`}>
+      {b2c ? "B2C Umum" : "B2B PBF"}
     </span>
   );
 }
@@ -74,6 +88,8 @@ function MarketplaceOrders() {
   const router = useRouter();
   const focusId = useSearchParams().get("focus");
   const { user } = useAuthStore();
+  const isApotek = user?.company?.business_type === "APOTEK"; // apotek tidak memakai alur Picker
+  const processLabel = isApotek ? "Proses Pesanan" : "Proses → Kirim ke Picker";
   const queryClient = useQueryClient();
 
   // Filters
@@ -171,7 +187,7 @@ function MarketplaceOrders() {
     },
     onSuccess: () => {
       ["marketplace-orders", "sales", "sales-invoices", "sales-orders", "dashboard-alerts"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
-      alert("Pesanan diproses. Faktur sudah masuk ke menu Penjualan dan tugas dikirim ke Picker.");
+      alert(isApotek ? "Pesanan diproses. Siapkan obatnya, lalu klik Kirim di menu Penjualan." : "Pesanan diproses. Faktur sudah masuk ke menu Penjualan dan tugas dikirim ke Picker.");
     },
     onError: (err: any) => {
       alert("Gagal memproses: " + (err.response?.data?.message || err.message));
@@ -190,8 +206,11 @@ function MarketplaceOrders() {
   });
 
   const processOrder = (o: any) => {
-    const warn = o.customer?.is_verified === false ? "PERHATIAN: data pelanggan ini belum terverifikasi.\n\n" : "";
-    if (confirm(`${warn}Proses ${o.order_no} dan kirim ke Picker? Pastikan Surat Pesanan sudah diperiksa. Faktur akan dibuat di menu Penjualan.`)) approveMutation.mutate(o.id);
+    const warn = o.customer?.is_verified === false && !isB2C(o) ? "PERHATIAN: data pelanggan ini belum terverifikasi.\n\n" : "";
+    const ask = isApotek
+      ? `Proses ${o.order_no}? ${o.customer_sp_source === "RESEP" ? "Pastikan resep dokter sudah diperiksa Apoteker. " : ""}Faktur akan dibuat di menu Penjualan.`
+      : `${warn}Proses ${o.order_no} dan kirim ke Picker? Pastikan Surat Pesanan sudah diperiksa. Faktur akan dibuat di menu Penjualan.`;
+    if (confirm(ask)) approveMutation.mutate(o.id);
   };
 
   const receiveMutation = useMutation({
@@ -321,7 +340,7 @@ function MarketplaceOrders() {
             className="h-6 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-[11px] inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer active:scale-95"
           >
             <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>{approveMutation.isPending ? "Memproses..." : "Proses → Kirim ke Picker"}</span>
+            <span>{approveMutation.isPending ? "Memproses..." : processLabel}</span>
           </button>
           <button
             type="button"
@@ -519,9 +538,9 @@ function MarketplaceOrders() {
           <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 sticky top-0 z-10 shadow-2xs h-6">
             <tr>
               <th className="py-0.5 px-2.5 border-r border-slate-200">No. Transaksi</th>
-              <th className="py-0.5 px-2.5 border-r border-slate-200">Surat Pesanan</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200">{isApotek ? "Resep" : "Surat Pesanan"}</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Platform</th>
-              <th className="py-0.5 px-2.5 border-r border-slate-200">Pemesan (Apotek / Sarana)</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200">Pemesan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Pesanan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Faktur Penjualan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Tanggal</th>
@@ -587,8 +606,8 @@ function MarketplaceOrders() {
 
                     {/* Pemesan */}
                     <td className="py-0.5 px-2.5 border-r border-slate-100 font-medium text-slate-800 max-w-[200px] truncate" title={s.customer?.name || s.marketplace_store}>
-                      {s.customer?.name || s.marketplace_store || "-"}
-                      {s.customer?.is_verified === false && <span className="ml-1 text-[10px] font-bold text-amber-700">(belum terverifikasi)</span>}
+                      <TypeBadge order={s} /> {s.customer?.name || s.marketplace_store || "-"}
+                      {s.customer?.is_verified === false && !isB2C(s) && <span className="ml-1 text-[10px] font-bold text-amber-700">(belum terverifikasi)</span>}
                     </td>
 
                     {/* Status Alur */}
@@ -662,10 +681,11 @@ function MarketplaceOrders() {
               {/* Order Info Cards */}
               <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200">
                 <div className="space-y-1">
-                  <div className="text-[11px] text-slate-500">Pemesan (Apotek/Sarana):</div>
+                  <div className="text-[11px] text-slate-500">Pemesan:</div>
                   <div className="font-bold text-slate-800 text-xs flex items-center gap-1">
                     <Building className="w-3.5 h-3.5 text-slate-400" />
                     <span>{selectedOrder.customer?.name || selectedOrder.marketplace_store}</span>
+                    <TypeBadge order={selectedOrder} />
                   </div>
                   <div className="text-[10.5px] text-slate-600">
                     Alamat: {selectedOrder.customer?.address || "-"}, {selectedOrder.customer?.city || ""}
@@ -680,16 +700,18 @@ function MarketplaceOrders() {
                   <div className="pt-0.5">
                     {renderStatusBadge(selectedOrder)}
                   </div>
-                  <div className="text-[10.5px] text-slate-600 mt-1">
-                    No. SP Pemesan: <span className="font-mono font-bold">{selectedOrder.customer_sp_number || "-"}</span>
-                  </div>
+                  {!isB2C(selectedOrder) && (
+                    <div className="text-[10.5px] text-slate-600 mt-1">
+                      No. SP Pemesan: <span className="font-mono font-bold">{selectedOrder.customer_sp_number || "-"}</span>
+                    </div>
+                  )}
                   <div className="text-[10.5px] text-slate-600">
                     Gudang: {selectedOrder.warehouse?.name || "Gudang Utama Farmasi"}
                   </div>
                 </div>
               </div>
 
-              {selectedOrder.customer?.is_verified === false && (
+              {selectedOrder.customer?.is_verified === false && !isB2C(selectedOrder) && (
                 <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span className="flex-1">Data pelanggan ini belum terverifikasi. Periksa izin dan SIPA sebelum memproses pesanan.</span>
@@ -704,6 +726,12 @@ function MarketplaceOrders() {
                 </div>
               )}
 
+              {isB2C(selectedOrder) ? (
+              <div className="p-3 rounded-lg border border-slate-200 space-y-2 text-[11px]">
+                <div className="font-bold text-slate-700 text-xs">Resep Dokter</div>
+                {selectedOrder.customer_sp_source === "RESEP" ? <ResepFiles type="sales_order" id={selectedOrder.id} /> : <span className="text-slate-500">Tidak ada obat keras, tidak perlu resep.</span>}
+              </div>
+              ) : (
               <div className="p-3 rounded-lg border border-slate-200 space-y-2 text-[11px]">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-bold text-slate-700 text-xs">Surat Pesanan</span>
@@ -716,10 +744,11 @@ function MarketplaceOrders() {
                 </div>
                 <SpFiles orderId={selectedOrder.id} />
               </div>
+              )}
 
               {selectedOrder.sale?.invoice_no && (
                 <div className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800">
-                  Faktur <strong className="font-mono">{selectedOrder.sale.invoice_no}</strong> sudah ada di menu Penjualan. Picking, pengecekan dan pengiriman dilanjutkan dari sana.
+                  Faktur <strong className="font-mono">{selectedOrder.sale.invoice_no}</strong> sudah ada di menu Penjualan. {isApotek ? "Siapkan obat lalu klik Kirim dari sana." : "Picking, pengecekan dan pengiriman dilanjutkan dari sana."}
                 </div>
               )}
 
@@ -742,7 +771,7 @@ function MarketplaceOrders() {
                       {(selectedOrder.items || []).map((it: any, iIdx: number) => (
                         <tr key={it.id || iIdx} className="hover:bg-slate-50">
                           <td className="py-1.5 px-2.5">
-                            <div className="font-bold text-slate-800">{it.product?.name || "Item Obat"}</div>
+                            <div className="font-bold text-slate-800">{it.product?.name || "Item Obat"}{isB2C(selectedOrder) && isObatKeras(it.product?.drug_classification) && <span className="ml-1 px-1 rounded bg-rose-100 text-rose-700 text-[10px]">Obat Keras</span>}</div>
                             <div className="text-[10px] text-slate-400">Kode: {it.product?.code || "-"}</div>
                           </td>
                           <td className="py-1.5 px-2.5 text-center font-bold text-sky-700">
@@ -797,7 +826,7 @@ function MarketplaceOrders() {
                       className="h-7 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{approveMutation.isPending ? "Memproses..." : "Proses → Kirim ke Picker"}</span>
+                      <span>{approveMutation.isPending ? "Memproses..." : processLabel}</span>
                     </button>
                   </>
                 )}
@@ -843,7 +872,7 @@ function MarketplaceOrders() {
                 rows={3}
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="Contoh: SP belum ditandatangani Apoteker"
+                placeholder={isApotek ? "Contoh: resep tidak terbaca" : "Contoh: SP belum ditandatangani Apoteker"}
                 className="w-full p-2 border border-slate-300 rounded focus:outline-none focus:border-rose-400"
               />
             </div>

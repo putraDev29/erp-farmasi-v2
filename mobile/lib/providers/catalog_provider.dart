@@ -9,6 +9,14 @@ class CatalogProvider with ChangeNotifier {
   String? _errorMessage;
   String _searchQuery = '';
   String? _selectedCategoryId;
+  bool _retail = false; // pelanggan umum: wajib memilih cabang apotek
+  List<ApotekBranch> _branches = [];
+  ApotekBranch? _branch;
+
+  bool get retail => _retail;
+  List<ApotekBranch> get branches => _branches;
+  ApotekBranch? get branch => _branch;
+  bool get needsBranch => _retail && _branch == null;
 
   List<ProductModel> get products => _products;
   List<Map<String, dynamic>> get categories => _categories;
@@ -17,15 +25,43 @@ class CatalogProvider with ChangeNotifier {
   String get searchQuery => _searchQuery;
   String? get selectedCategoryId => _selectedCategoryId;
 
+  /// Dipanggil saat masuk: katalog akun sebelumnya dibuang.
+  Future<void> start({required bool retail}) {
+    _retail = retail;
+    _branches = [];
+    _branch = null;
+    _products = [];
+    _searchQuery = '';
+    _selectedCategoryId = null;
+    return loadCatalog();
+  }
+
+  void selectBranch(ApotekBranch b) {
+    _branch = b;
+    _products = [];
+    loadCatalog();
+  }
+
   Future<void> loadCatalog() async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
+      if (_retail && _branches.isEmpty) {
+        _branches = await ProductService.getBranches();
+        if (_branches.isEmpty) throw Exception('Belum ada cabang apotek yang melayani pesanan.');
+        if (_branches.length == 1) _branch = _branches.first;
+      }
+      if (needsBranch) {
+        _isLoading = false;
+        notifyListeners();
+        return;
+      }
       final prodsFuture = ProductService.getProducts(
         search: _searchQuery.isNotEmpty ? _searchQuery : null,
         categoryId: _selectedCategoryId,
+        branchId: _branch?.id,
       );
       final catsFuture = ProductService.getCategories();
 

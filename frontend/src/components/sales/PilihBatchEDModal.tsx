@@ -51,11 +51,13 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
   if (!isOpen) return null;
 
   const today = new Date();
+  // Pada tanggal ED-nya obat masih boleh dijual
+  const isExpiredED = (edStr?: string) => !!edStr && new Date(edStr).toLocaleDateString("en-CA") < today.toLocaleDateString("en-CA");
   const getEdStatus = (edStr?: string) => {
     if (!edStr) return { label: "-", color: "text-slate-500 bg-slate-100" };
     const ed = new Date(edStr);
     const diffDays = Math.ceil((ed.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    if (diffDays < 0) {
+    if (isExpiredED(edStr)) {
       return { label: "EXPIRED", color: "text-rose-800 bg-rose-100 border border-rose-300" };
     }
     if (diffDays <= 90) {
@@ -173,6 +175,7 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                   ) : (
                     batches.map((b: any, idx: number) => {
                       const edStatus = getEdStatus(b.expired_date);
+                      const expired = isExpiredED(b.expired_date); // ditolak server
                       const isCurrent =
                         currentBatchNumber && currentBatchNumber === b.batch_number;
                       const isSelected = selectedBatchKey === b.batch_number;
@@ -182,8 +185,9 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                       return (
                         <tr
                           key={b.id || idx}
-                          onClick={() => setSelectedBatchKey(b.batch_number)}
+                          onClick={() => !expired && setSelectedBatchKey(b.batch_number)}
                           onDoubleClick={() => {
+                            if (expired) return;
                             onSelect({
                               batch_mode: "MANUAL",
                               batch_number: b.batch_number,
@@ -192,7 +196,7 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                             });
                             onClose();
                           }}
-                          className={`cursor-pointer transition ${
+                          className={`transition ${expired ? "opacity-60 cursor-not-allowed" : "cursor-pointer"} ${
                             isCurrent || isSelected
                               ? "bg-sky-50 font-semibold"
                               : "hover:bg-slate-50"
@@ -220,6 +224,8 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                           <td className="p-2 text-center">
                             <button
                               type="button"
+                              disabled={expired}
+                              title={expired ? "Obat kedaluwarsa tidak boleh dijual" : undefined}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onSelect({
@@ -230,7 +236,7 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                                 });
                                 onClose();
                               }}
-                              className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10.5px] cursor-pointer"
+                              className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10.5px] cursor-pointer disabled:bg-slate-300 disabled:cursor-not-allowed"
                             >
                               Pilih ED
                             </button>

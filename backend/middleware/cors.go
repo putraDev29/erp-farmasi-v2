@@ -14,7 +14,7 @@ func CORSMiddleware() gin.HandlerFunc {
 	return cors.New(cors.Config{
 		AllowOriginFunc: OriginAllowed,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Requested-With", "X-Company-ID", "X-Branch-ID", "X-Branch-View", "X-Computer-Name", "X-Real-IP", "X-Real-Ip", "X-Forwarded-For"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Requested-With", "X-Company-ID", "X-Branch-ID", "X-Branch-View", "X-Computer-Name", "X-Approval-Reason", "X-Approval-Id", "X-Approval-Code", "X-Real-IP", "X-Real-Ip", "X-Forwarded-For"},
 		ExposeHeaders:    []string{"Content-Length", "Content-Disposition"},
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,

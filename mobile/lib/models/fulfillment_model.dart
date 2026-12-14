@@ -24,6 +24,8 @@ class FulfillmentQueueItem {
   final String pickerName;
   final String checkerName;
   final int itemCount;
+  final double totalWeight; // gram
+  final int weightMissing; // item yang beratnya belum diisi
   final bool mine;
   final bool isPrinted;
   final bool printRequested;
@@ -50,6 +52,8 @@ class FulfillmentQueueItem {
         pickerName = j['picker_name'] ?? '',
         checkerName = j['checker_name'] ?? '',
         itemCount = (j['item_count'] as num?)?.toInt() ?? 0,
+        totalWeight = _d(j['total_weight']),
+        weightMissing = _d(j['weight_missing']).toInt(),
         mine = j['mine'] == true,
         isPrinted = j['is_printed'] == true,
         printRequested = j['print_requested'] == true,
@@ -105,6 +109,7 @@ class FulfillmentLine {
   final String productName;
   final String rack;
   final String unitName;
+  final double unitWeight; // gram per satuan, 0 = belum diisi
   final double qty;
   final double pickedQty;
   final double checkedQty;
@@ -120,6 +125,7 @@ class FulfillmentLine {
         productName = j['product_name'] ?? '',
         rack = j['rack'] ?? '',
         unitName = j['unit_name'] ?? '',
+        unitWeight = _d(j['unit_weight']),
         qty = _d(j['qty']),
         pickedQty = _d(j['picked_qty']),
         checkedQty = _d(j['checked_qty']),
@@ -235,6 +241,8 @@ class FulfillmentDetail {
   final List<GroupSale> groupSales;
   final List<CancelItem> cancellations;
   final List<FulfillmentLine> lines;
+  final double totalWeight;
+  final int weightMissing;
   // Cetak faktur oleh checker
   final bool isPrinted;
   final DateTime? printedAt;
@@ -243,6 +251,8 @@ class FulfillmentDetail {
 
   FulfillmentDetail.fromJson(Map<String, dynamic> j)
       : id = j['id'] ?? '',
+        totalWeight = _d(j['total_weight']),
+        weightMissing = _d(j['weight_missing']).toInt(),
         isPrinted = j['is_printed'] == true,
         printedAt = DateTime.tryParse('${j['printed_at'] ?? ''}')?.toLocal(),
         printJob = j['print_job'] is Map ? PrintJobInfo.fromJson(Map<String, dynamic>.from(j['print_job'])) : null,

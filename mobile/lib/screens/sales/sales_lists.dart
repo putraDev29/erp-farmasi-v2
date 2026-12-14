@@ -265,6 +265,7 @@ class SalesInvoicesList extends StatelessWidget {
           ('Total', _money(r['total_amount'])),
           ('Sudah dibayar', _money(r['paid_amount'])),
           ('Sisa tagihan', _money(r['remaining_amount'])),
+          ('Berat barang', totalWeightText(weightNum(r['total_weight']), weightNum(r['weight_missing']).toInt())),
         ],
       );
 }
@@ -306,7 +307,10 @@ class SalesReturnsList extends StatelessWidget {
                       _money(i['total_amount'])
                     ),
                 ],
-                totals: [('Total retur', _money(r['total_amount']))],
+                totals: [
+                  ('Total retur', _money(r['total_amount'])),
+                  ('Berat barang', totalWeightText(weightNum(r['total_weight']), weightNum(r['weight_missing']).toInt())),
+                ],
               ),
             ),
           );

@@ -208,6 +208,11 @@ type CustomerVisit struct {
 	UserID     uuid.UUID  `gorm:"type:uuid;not null" json:"user_id"`
 	VisitedAt  time.Time  `gorm:"not null;index" json:"visited_at"`
 	Note       string     `gorm:"size:500" json:"note"`
+	// Lokasi HP saat check-in; kosong = GPS mati / izin ditolak
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	Accuracy  float64  `gorm:"not null;default:0" json:"accuracy"` // meter
+	Address   string   `gorm:"size:500;not null;default:''" json:"address"`
 }
 
 // CustomerSalesLog: riwayat sales penanggung jawab pelanggan. UserID kosong = sistem (lepas otomatis).

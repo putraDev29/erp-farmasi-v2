@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search, UserCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { levelOf, rupiah } from "@/components/sales/incentiveShared";
+import { VisitHistoryModal } from "@/components/sales/VisitHistoryModal";
 
 const tgl = (d?: string) => (d ? new Date(d).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "-");
 
@@ -18,6 +19,7 @@ export default function IncentiveCustomersPage() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState("");
   const [moveTerritory, setMoveTerritory] = useState(true);
+  const [visits, setVisits] = useState<{ id: string; name: string } | null>(null);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("unassigned") === "1") setUnassigned(true);
   }, []);
@@ -173,7 +175,7 @@ export default function IncentiveCustomersPage() {
                   <td className="py-1.5 px-3">{r.territory_name || <span className="text-amber-600">-</span>}</td>
                   <td className="py-1.5 px-3">{r.sales_rep_name || <span className="text-amber-600">{r.sales_released_at ? `Dilepas ${tgl(r.sales_released_at)}, tidak dikunjungi` : "Belum ada"}</span>}</td>
                   <td className="py-1.5 px-3">{tgl(r.locked_until)}</td>
-                  <td className="py-1.5 px-3">{tgl(r.last_visit_at)}{r.release_in_days != null && r.release_in_days <= 7 && <span className="text-rose-600"> (dilepas {r.release_in_days} hari lagi)</span>}</td>
+                  <td className="py-1.5 px-3 max-w-[260px]">{r.last_visit_at ? <button onClick={(e) => { e.stopPropagation(); setVisits({ id: r.id, name: r.name }); }} title="Lihat riwayat kunjungan" className="text-sky-700 hover:underline">{tgl(r.last_visit_at)}</button> : "-"}{r.release_in_days != null && r.release_in_days <= 7 && <span className="text-rose-600"> (dilepas {r.release_in_days} hari lagi)</span>}{r.last_visit_at && <div className="text-[11px] text-slate-500 truncate" title={r.last_visit_place}>{r.last_visit_place || "Tanpa lokasi"}</div>}</td>
                   <td className="py-1.5 px-3 text-right font-mono">{rupiah(r.outstanding)}</td>
                 </tr>
               ))
@@ -181,6 +183,7 @@ export default function IncentiveCustomersPage() {
           </tbody>
         </table>
       </div>
+      {visits && <VisitHistoryModal admin customer={visits} onClose={() => setVisits(null)} />}
     </div>
   );
 }

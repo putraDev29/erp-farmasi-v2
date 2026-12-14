@@ -1,0 +1,7 @@
+.env
+secrets
+uploads
+tests
+*.exe
+*.log
+*.ps1

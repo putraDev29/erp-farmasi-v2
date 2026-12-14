@@ -7,6 +7,7 @@ import {
   RefreshCw, Truck, PencilLine, Unlock, X, Settings, Ban, Layers, History, AlertTriangle, Clock, UserCheck, Package,
 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { fmtWeight, WeightText } from "@/components/common/Weight";
 import { FF_LABEL, FfModal as Modal, ffErrMsg as errMsg } from "@/components/sales/FulfillmentShared";
 
 /**
@@ -26,6 +27,8 @@ interface Row {
   picker_name: string;
   checker_name: string;
   item_count: number;
+  total_weight: number;
+  weight_missing: number;
   total_amount: number;
   created_at: string;
   pick_started_at: string | null;
@@ -48,6 +51,7 @@ interface Line {
   product_name: string;
   rack: string;
   unit_name: string;
+  unit_weight: number;
   qty: number;
   picked_qty: number;
   checked_qty: number;
@@ -65,7 +69,7 @@ interface Detail {
   id: string; invoice_no: string; customer_name: string; customer_address: string; fulfillment_status: string; fulfillment_note: string;
   picker_name: string; checker_name: string; pick_started_at: string | null; picked_at: string | null; checked_at: string | null;
   pick_limit_min: number; lines: Line[]; ship_group_id: string | null; ship_group_no: string; group_sales: GroupSale[] | null;
-  cancellations: Cancel[] | null; status: string;
+  cancellations: Cancel[] | null; status: string; total_weight: number; weight_missing: number;
 }
 interface Worker { user_id: string; name: string; role: string; is_ready: boolean; last_seen_at: string | null; task_no: string }
 interface Setting {
@@ -230,6 +234,7 @@ export default function FulfillmentMonitorPage() {
               <th className="px-2 py-2 text-left">No. Faktur</th>
               <th className="px-2 py-2 text-left">Pelanggan</th>
               <th className="px-2 py-2 text-right">Item</th>
+              <th className="px-2 py-2 text-right">Berat</th>
               <th className="px-2 py-2 text-right">Total</th>
               <th className="px-2 py-2 text-center">Status</th>
               <th className="px-2 py-2 text-left">Picker</th>
@@ -241,7 +246,7 @@ export default function FulfillmentMonitorPage() {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {shown.length === 0 && (
-              <tr><td colSpan={10} className="px-2 py-6 text-center text-slate-400">Tidak ada nota dalam alur picking.</td></tr>
+              <tr><td colSpan={11} className="px-2 py-6 text-center text-slate-400">Tidak ada nota dalam alur picking.</td></tr>
             )}
             {shown.map((r) => {
               const lb = FF_LABEL[r.fulfillment_status] || { text: r.fulfillment_status, tone: "bg-slate-100" };
@@ -256,6 +261,7 @@ export default function FulfillmentMonitorPage() {
                   </td>
                   <td className="px-2 py-1.5">{r.customer_name}</td>
                   <td className="px-2 py-1.5 text-right">{r.item_count}</td>
+                  <td className="px-2 py-1.5 text-right"><WeightText total={r.total_weight} missing={r.weight_missing} /></td>
                   <td className="px-2 py-1.5 text-right">{formatCurrency(r.total_amount)}</td>
                   <td className="px-2 py-1.5 text-center"><span className={"px-1.5 py-0.5 rounded font-semibold whitespace-nowrap " + lb.tone}>{lb.text}</span></td>
                   <td className="px-2 py-1.5">
@@ -424,6 +430,7 @@ function DetailModal({ id, onClose, onSaved }: { id: string; onClose: () => void
             <Info label="Checker" value={data.checker_name || "-"} />
             <Info label="Lulus cek" value={fmtTime(data.checked_at)} />
           </div>
+          <div>Total berat: <b><WeightText total={data.total_weight} missing={data.weight_missing} /></b></div>
           {data.fulfillment_note && <div className="px-3 py-2 rounded bg-amber-50 border border-amber-200 text-amber-800">{data.fulfillment_note}</div>}
           {data.ship_group_no && (
             <div className="px-3 py-2 rounded bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-900">
@@ -470,7 +477,7 @@ function DetailModal({ id, onClose, onSaved }: { id: string; onClose: () => void
                         {l.check_status === "DITOLAK" && <div className="text-[11px] text-rose-700 font-semibold">Ditolak checker: {l.check_note || "-"}</div>}
                         {l.check_status === "REVISI" && <div className="text-[11px] text-sky-700 font-semibold">Sudah diperbaiki picker, cek ulang</div>}
                       </td>
-                      <td className="px-2 py-1 border border-slate-200 text-right whitespace-nowrap">{Number(l.qty)} {l.unit_name}</td>
+                      <td className="px-2 py-1 border border-slate-200 text-right whitespace-nowrap">{Number(l.qty)} {l.unit_name}<div className="text-[10px] text-slate-400">{Number(l.unit_weight) > 0 ? fmtWeight(Number(l.qty) * Number(l.unit_weight)) : "berat belum diisi"}</div></td>
                       <td className={"px-2 py-1 border border-slate-200 text-right " + (Number(l.picked_qty) < Number(l.qty) ? "text-amber-700 font-semibold" : "")}>{Number(l.picked_qty)}</td>
                       <td className="px-2 py-1 border border-slate-200 text-right">{Number(l.checked_qty)}</td>
                       <td className="px-2 py-1 border border-slate-200">

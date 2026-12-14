@@ -25,6 +25,8 @@ class CustomerModel {
       : isRejected
           ? 'Ditolak'
           : 'Menunggu Verifikasi';
+  /// Pelanggan umum (B2C): belanja di cabang apotek, tanpa Surat Pesanan dan registrasi usaha.
+  bool get isPublic => !isPharmacyFacility;
   bool get isRejected => !isVerified && customerStatus == 'Ditolak';
 
   // CDOB Compliance & Legal Documents

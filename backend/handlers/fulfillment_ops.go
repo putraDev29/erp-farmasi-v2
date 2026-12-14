@@ -557,7 +557,7 @@ func (h *SalesHandler) ReturnCancelledToRack(c *gin.Context) {
 		var stored string
 		tx.Raw("SELECT COALESCE(expiry_barcode, '') FROM product_batches WHERE warehouse_id = ? AND product_id = ? AND batch_number = ? LIMIT 1",
 			sale.WarehouseID, rec.ProductID, b.Batch).Scan(&stored)
-		if strings.EqualFold(stored, ed) || services.BuildExpiryBarcode(rec.ProductCode, b.Batch, exp) == ed {
+		if services.MatchExpiryBarcode(ed, stored, rec.ProductCode, b.Batch, exp) {
 			idx = i
 			break
 		}
@@ -694,7 +694,24 @@ func (h *SalesHandler) GetShippingLabel(c *gin.Context) {
 	if len(sales) > 0 && sales[0].ShipGroupID != nil {
 		database.DB.Raw("SELECT group_no FROM ship_groups WHERE id = ?", *sales[0].ShipGroupID).Scan(&groupNo)
 	}
-	utils.SendSuccess(c, "Label pengiriman", gin.H{"company": company, "sales": sales, "group_no": groupNo})
+	// Berat hasil timbang per surat jalan (gram), kuncinya id nota
+	weighed := map[uuid.UUID]float64{}
+	weighRows := []struct {
+		ID     uuid.UUID
+		Weight float64
+	}{}
+	saleIDs := make([]uuid.UUID, 0, len(sales))
+	for i := range sales {
+		saleIDs = append(saleIDs, sales[i].ID)
+	}
+	if len(saleIDs) > 0 {
+		database.DB.Raw(`SELECT s.id, sd.actual_weight AS weight FROM sales s JOIN sales_deliveries sd ON sd.company_id = s.company_id
+			AND sd.delivery_no = s.delivery_order_no AND sd.deleted_at IS NULL WHERE s.id IN ? AND sd.actual_weight > 0`, saleIDs).Scan(&weighRows)
+	}
+	for _, w := range weighRows {
+		weighed[w.ID] = w.Weight
+	}
+	utils.SendSuccess(c, "Label pengiriman", gin.H{"company": company, "sales": sales, "group_no": groupNo, "weighed": weighed})
 }
 
 // ==========================================

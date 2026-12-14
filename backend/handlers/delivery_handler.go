@@ -202,6 +202,9 @@ type ffShipRow struct {
 	Status             string     `json:"status"`
 	TotalAmount        float64    `json:"total_amount"`
 	ItemCount          int        `json:"item_count"`
+	TotalWeight        float64    `json:"total_weight"` // gram
+	WeightMissing      int        `json:"weight_missing"`
+	ActualWeight       float64    `json:"actual_weight"` // hasil timbang satu surat jalan (gram)
 	IsPrinted          bool       `json:"is_printed"`
 	ShipGroupID        *uuid.UUID `json:"ship_group_id"`
 	GroupNo            string     `json:"group_no"`
@@ -244,7 +247,7 @@ func shipRows(companyID uuid.UUID, tab string) *gorm.DB {
 		q = q.Where("s.fulfillment_status = 'SIAP_KIRIM' AND s.status NOT IN ('DIKIRIM', 'SELESAI', 'DITERIMA', 'CANCELLED')")
 	}
 	return q.Select(`s.id, s.invoice_no, s.date, s.customer_id, COALESCE(cu.name, '') AS customer_name, COALESCE(cu.address, '') AS customer_address,
-			COALESCE(cu.phone, '') AS customer_phone, s.status, s.total_amount, s.is_printed,
+			COALESCE(cu.phone, '') AS customer_phone, s.status, s.total_amount, s.is_printed, COALESCE(sd.actual_weight, 0) AS actual_weight, ` + saleWeightSQL + `,
 			(SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id AND si.deleted_at IS NULL) AS item_count,
 			(SELECT COUNT(*) FROM sales o WHERE s.ship_group_id IS NOT NULL AND o.ship_group_id = s.ship_group_id AND o.deleted_at IS NULL
 				AND COALESCE(o.fulfillment_status, '') <> 'SIAP_KIRIM' AND o.status NOT IN ` + saleSentOrCancelled + `) AS group_waiting,
@@ -386,6 +389,10 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 		ReceivedBy      string      `json:"received_by"` // nama pengambil (DIAMBIL)
 		Notes           string      `json:"notes"`
 		ScannedInvoices []string    `json:"scanned_invoices"` // barcode faktur fisik, wajib semua
+		Weights         []struct {  // hasil timbang per pelanggan (satu surat jalan), boleh kosong
+			CustomerID uuid.UUID `json:"customer_id"`
+			Kg         *float64  `json:"kg"`
+		} `json:"weights"`
 	}
 	files, msg := deliveryForm(c, &req)
 	if msg != "" {
@@ -442,6 +449,16 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 	if len([]rune(courier)) > 100 || len([]rune(receivedBy)) > 100 {
 		bad("Nama maksimal 100 karakter")
 		return
+	}
+
+	weighed := map[uuid.UUID]float64{}
+	for _, w := range req.Weights {
+		g, msg := actualWeightGram(w.Kg)
+		if msg != "" {
+			bad(msg)
+			return
+		}
+		weighed[w.CustomerID] = g
 	}
 
 	tx := database.DB.Begin()
@@ -547,7 +564,7 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 		}
 		d := models.SalesDelivery{
 			CompanyID: companyID, BranchID: branchID, DeliveryNo: delNo, Courier: courier, Sender: truncRunes(sender, 100), Recipient: truncRunes(names[cid], 100),
-			TotalOrder: total, Status: "DIKIRIM", DeliveryDate: now, CreatedBy: userID, DeliveryType: dt, ManifestNo: manifest, DriverID: req.DriverID,
+			TotalOrder: total, ActualWeight: weighed[cid], Status: "DIKIRIM", DeliveryDate: now, CreatedBy: userID, DeliveryType: dt, ManifestNo: manifest, DriverID: req.DriverID,
 			Notes: strings.TrimSpace(fmt.Sprintf("%s (%s): %s. %s", label, courier, strings.Join(invNos, ", "), notes)),
 		}
 		if dt == dlvPickup {

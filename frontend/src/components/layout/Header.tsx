@@ -125,6 +125,15 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   } else if (pathname.includes("/purchasing/suggestions")) {
     pageTitle = "Usulan Pembelian";
     pageCategory = "Pembelian";
+  } else if (pathname.startsWith("/inventory/initial-stock")) {
+    pageTitle = "Saldo Awal";
+    pageCategory = "Persediaan";
+  } else if (pathname.startsWith("/inventory/expired")) {
+    pageTitle = "Obat Kadaluarsa (ED)";
+    pageCategory = "Persediaan";
+  } else if (pathname.startsWith("/inventory/out")) {
+    pageTitle = "Item Keluar";
+    pageCategory = "Persediaan";
   } else if (pathname.includes("/inventory/destructions")) {
     pageTitle = "Pemusnahan & Berita Acara";
     pageCategory = "Persediaan";

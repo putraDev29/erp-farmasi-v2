@@ -8,7 +8,9 @@ const LINGER = 300; // jeda antar proses beruntun agar layar tidak berkedip & ti
 const MIN_SHOW = 450;
 const COOLDOWN = 1500;
 
-let running = 0;
+type Job = { label: string; paused: boolean };
+const jobs = new Set<Job>();
+const running = () => Array.from(jobs).filter((j) => !j.paused).length;
 let locked = false;
 let title = "";
 let since = 0;
@@ -34,7 +36,8 @@ export function beginBusy(label: string): (ok?: boolean) => void {
   if (typeof window === "undefined") return () => {};
   clearTimeout(timer);
   if (!locked) since = Date.now();
-  running++;
+  const job: Job = { label, paused: false };
+  jobs.add(job);
   if (!locked || title !== label) {
     locked = true;
     title = label;
@@ -46,13 +49,35 @@ export function beginBusy(label: string): (ok?: boolean) => void {
     if (done) return;
     done = true;
     if (ok && by) sent = { ...by, until: Date.now() + LINGER + COOLDOWN };
-    running = Math.max(0, running - 1);
-    if (running > 0) return;
+    jobs.delete(job);
+    if (running() > 0) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
       locked = false;
       emit();
     }, Math.max(LINGER, MIN_SHOW - (Date.now() - since)));
+  };
+}
+
+/**
+ * Buka kunci sementara karena proses yang berjalan menunggu isian pengguna (mis. kode owner).
+ * Panggil fungsi hasilnya setelah isian selesai: layar terkunci lagi bila prosesnya belum tuntas.
+ */
+export function pauseBusy(): () => void {
+  const held = Array.from(jobs).filter((j) => !j.paused);
+  held.forEach((j) => { j.paused = true; });
+  clearTimeout(timer);
+  locked = false;
+  emit();
+  return () => {
+    held.forEach((j) => { j.paused = false; });
+    const left = held.filter((j) => jobs.has(j));
+    if (!left.length) return;
+    clearTimeout(timer);
+    if (!locked) since = Date.now();
+    locked = true;
+    title = left[left.length - 1].label;
+    emit();
   };
 }
 
@@ -71,7 +96,7 @@ export async function withBusy<T>(label: string, fn: () => Promise<T> | T): Prom
 
 /** Lepas kunci segera, mis. saat sesi habis dan halaman dialihkan ke login. */
 export function resetBusy() {
-  running = 0;
+  jobs.clear();
   locked = false;
   clearTimeout(timer);
   emit();
@@ -108,7 +133,7 @@ if (typeof window !== "undefined" && !(window as any).__busyGuard) {
     last = { at: Date.now(), button: same ? last!.button : null, text: same ? last!.text : "", form, values, path: location.pathname };
   }, true);
   window.addEventListener("beforeunload", (e) => {
-    if (running > 0) {
+    if (jobs.size > 0) {
       e.preventDefault();
       e.returnValue = "";
     }

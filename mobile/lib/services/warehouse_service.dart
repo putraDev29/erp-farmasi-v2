@@ -47,8 +47,10 @@ class WarehouseService {
     String? taxInvoiceNo,
     required List<Map<String, dynamic>> items,
     String? notes,
+    double? actualWeightKg, // hasil timbang, boleh kosong
   }) async {
     final body = {
+      'actual_weight_kg': actualWeightKg,
       'pbf_delivery_order_no': pbfDeliveryOrderNo,
       'pbf_invoice_no': pbfInvoiceNo,
       'tax_invoice_no': taxInvoiceNo,

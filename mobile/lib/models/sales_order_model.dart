@@ -6,6 +6,7 @@ class SalesOrderItemModel {
   final String productCode;
   final String productName;
   final String unitName;
+  final double unitWeight; // gram per satuan
   final double qty;
   final double shippedQty;
   final double unitPrice;
@@ -20,6 +21,7 @@ class SalesOrderItemModel {
     required this.productCode,
     required this.productName,
     required this.unitName,
+    this.unitWeight = 0,
     required this.qty,
     this.shippedQty = 0.0,
     required this.unitPrice,
@@ -48,6 +50,7 @@ class SalesOrderItemModel {
       productCode: pCode,
       productName: pName,
       unitName: uName,
+      unitWeight: (json['unit_weight'] as num?)?.toDouble() ?? 0,
       qty: (json['qty'] as num?)?.toDouble() ?? 0.0,
       shippedQty: (json['shipped_qty'] as num?)?.toDouble() ?? 0.0,
       unitPrice: (json['unit_price'] as num?)?.toDouble() ?? 0.0,
@@ -86,8 +89,9 @@ class SalesOrderModel {
   final String? receivedNotes;
   final String? notes;
   final String stage; // SO_MASUK, DIPROSES, PICKING, PENGECEKAN, SIAP_KIRIM, DIKIRIM, SELESAI, BATAL
-  final String spSource; // AUTO atau UPLOAD
+  final String spSource; // AUTO, UPLOAD, atau RESEP (pelanggan umum)
   final String rejectReason, invoiceNo, courier;
+  final String branchName; // cabang apotek (pelanggan umum)
   final List<({String name, String path})> spFiles;
   final List<SalesOrderItemModel> items;
 
@@ -120,6 +124,7 @@ class SalesOrderModel {
     this.rejectReason = '',
     this.invoiceNo = '',
     this.courier = '',
+    this.branchName = '',
     this.spFiles = const [],
     required this.items,
   });
@@ -179,6 +184,7 @@ class SalesOrderModel {
       rejectReason: json['reject_reason'] ?? '',
       invoiceNo: json['invoice_no'] ?? '',
       courier: json['delivery_courier'] ?? '',
+      branchName: json['branch_name'] ?? '',
       spFiles: ((json['sp_files'] as List?) ?? []).map((f) => (name: '${f['name']}', path: '${f['path']}')).toList(),
       items: itemsList,
     );

@@ -68,10 +68,10 @@ class _CustomerScreenState extends State<_CustomerScreen> {
   }
 
   Future<void> _checkIn() async {
-    final note = await showDialog<String>(context: context, builder: (_) => _CheckInDialog(name: widget.name));
-    if (note == null) return;
+    final r = await showDialog<(String, CheckInPlace?)>(context: context, builder: (_) => _CheckInDialog(name: widget.name));
+    if (r == null) return;
     try {
-      final msg = await IncentiveService.checkIn(widget.id, note);
+      final msg = await IncentiveService.checkIn(widget.id, r.$1, r.$2);
       if (mounted) _snack(msg, ok: true);
       _load();
     } catch (e) {
@@ -129,8 +129,11 @@ class _CustomerScreenState extends State<_CustomerScreen> {
                       for (final v in _visits.take(3))
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Text('${_fmtTime(v['visited_at'])} • ${_str(v['sales_name'])}${_str(v['note']).isEmpty ? '' : '\n${_str(v['note'])}'}',
-                              style: const TextStyle(fontSize: 12.5)),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('${_fmtTime(v['visited_at'])} • ${_str(v['sales_name'])}${_str(v['note']).isEmpty ? '' : '\n${_str(v['note'])}'}',
+                                style: const TextStyle(fontSize: 12.5)),
+                            _visitPlace(v),
+                          ]),
                         ),
                     ]),
                   ),
@@ -193,6 +196,23 @@ class _CustomerScreenState extends State<_CustomerScreen> {
     );
   }
 
+  /// Alamat check-in; ditekan = buka peta.
+  Widget _visitPlace(Map<String, dynamic> v) {
+    if (v['latitude'] == null) return const Text('Tanpa lokasi', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary));
+    final at = '${v['latitude']},${v['longitude']}';
+    return InkWell(
+      onTap: () => launchUrl(Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': at}), mode: LaunchMode.externalApplication),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.place, size: 16, color: AppTheme.secondary),
+          const SizedBox(width: 4),
+          Expanded(child: Text(_str(v['address']).isEmpty ? at : _str(v['address']), style: const TextStyle(fontSize: 12.5, color: AppTheme.secondary))),
+        ]),
+      ),
+    );
+  }
+
   Widget _docRow(DocumentModel d) {
     final (text, color) = switch (d.approvalStatus) {
       'APPROVED' => ('Disetujui', AppTheme.success),
@@ -226,6 +246,14 @@ class _CheckInDialog extends StatefulWidget {
 
 class _CheckInDialogState extends State<_CheckInDialog> {
   final _note = TextEditingController();
+  CheckInPlace? _place;
+  PlaceError? _placeErr;
+
+  @override
+  void initState() {
+    super.initState();
+    _locate();
+  }
 
   @override
   void dispose() {
@@ -233,17 +261,66 @@ class _CheckInDialogState extends State<_CheckInDialog> {
     super.dispose();
   }
 
+  Future<void> _locate() async {
+    try {
+      final p = await CheckInPlace.current();
+      if (mounted) setState(() => _place = p);
+    } on PlaceError catch (e) {
+      if (mounted) setState(() => _placeErr = e);
+    }
+  }
+
+  Widget _placeBox() {
+    final p = _place, e = _placeErr;
+    if (p != null) {
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Icon(Icons.place, size: 18, color: AppTheme.success),
+        const SizedBox(width: 6),
+        Expanded(
+            child: Text('${p.address.isEmpty ? '${p.latitude}, ${p.longitude}' : p.address}\nKetelitian sekitar ${p.accuracy.round()} meter',
+                style: const TextStyle(fontSize: 13))),
+      ]);
+    }
+    if (e != null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(e.message, style: const TextStyle(fontSize: 13, color: AppTheme.error)),
+        Wrap(spacing: 8, children: [
+          TextButton(
+              onPressed: () {
+                setState(() => _placeErr = null);
+                _locate();
+              },
+              child: const Text('Coba lagi')),
+          if (e.openSettings != null) TextButton(onPressed: () => e.openSettings!(), child: const Text('Buka pengaturan')),
+        ]),
+      ]);
+    }
+    return const Row(children: [
+      SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+      SizedBox(width: 8),
+      Expanded(child: Text('Mencari lokasi...', style: TextStyle(fontSize: 13))),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
         title: Text('Check-in di ${widget.name}'),
-        content: TextField(
-            controller: _note,
-            maxLines: 3,
-            maxLength: 500,
-            decoration: const InputDecoration(labelText: 'Hasil kunjungan (boleh kosong)', border: OutlineInputBorder())),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _placeBox(),
+            const SizedBox(height: 12),
+            TextField(
+                controller: _note,
+                maxLines: 3,
+                maxLength: 500,
+                decoration: const InputDecoration(labelText: 'Hasil kunjungan (boleh kosong)', border: OutlineInputBorder())),
+          ]),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(context, _note.text.trim()), child: const Text('Check-in')),
+          FilledButton(
+              onPressed: _place == null && _placeErr == null ? null : () => Navigator.pop(context, (_note.text.trim(), _place)),
+              child: Text(_placeErr != null ? 'Check-in tanpa lokasi' : 'Check-in')),
         ],
       );
 }

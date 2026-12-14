@@ -23,7 +23,7 @@ const fmtED = (v?: string) => {
 
 /**
  * Cetak label barcode ED massal untuk ditempel di setiap kemasan.
- * Barcode berisi KODE/BATCH/YYMMDD — di-scan picker & checker satu kali per barang (satu scan = satu barang).
+ * Barcode berisi YYMMDD + BATCH (ED 6 angka di depan) — di-scan picker & checker satu kali per barang (satu scan = satu barang).
  */
 export default function ExpiryLabelPrintModal({ source, id, onClose }: { source: "PURCHASE" | "ITEM_IN"; id: string; onClose: () => void }) {
   const [rows, setRows] = useState<LabelRow[]>([]);

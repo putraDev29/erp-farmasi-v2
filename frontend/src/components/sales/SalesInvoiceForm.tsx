@@ -47,6 +47,7 @@ import { RiwayatPembayaranSalesModal } from "./RiwayatPembayaranSalesModal";
 import { InvoiceDocumentsModal, InvoiceDeductionsPanel } from "@/components/common/InvoiceDocumentsModal";
 import { PilihBatchEDModal } from "./PilihBatchEDModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
+import { isGolonganKetat, isObatKeras, newUUID, ResepPanel, useResep } from "@/components/sales/ResepUpload";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
@@ -62,6 +63,7 @@ import {
   newKasirPay,
 } from "./KasirPayment";
 import { useFormDraft } from "@/lib/formDraft";
+import { FormWeight } from "@/components/common/Weight";
 
 export interface SalesInvoiceItemRow {
   sale_item_id?: string;
@@ -144,10 +146,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   // Persistent / Draft Sale ID for linking documents before creation
   const [draftSaleId] = useState<string>(() => {
     if (invoiceId) return invoiceId;
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-      return crypto.randomUUID();
-    }
-    return "sale-" + Date.now();
+    return newUUID();
   });
 
   // Form Fields matching Reference Screenshot
@@ -287,6 +286,13 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       setPbfDocCount(saleDocs.length);
     }
   }, [saleDocs]);
+
+  // Obat keras eceran (unit Apotek): wajib resep. Sarana farmasi memakai Surat Pesanan, bukan resep.
+  const isApotek = user?.company?.business_type === "APOTEK";
+  const rxNames = isApotek && (mode === "CASHIER" || !selectedCustomer?.is_pharmacy_facility)
+    ? items.filter((it) => isObatKeras(it.drug_classification)).map((it) => it.name)
+    : [];
+  const resep = useResep("sale", draftSaleId, rxNames.length > 0);
 
   // Default warehouse
   useEffect(() => {
@@ -761,17 +767,13 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
           if (mode === "CASHIER") {
             const cls = String(match.drug_classification || "").toUpperCase();
             if (
-              cls === "OBAT_KERAS" ||
-              cls === "NARKOTIKA" ||
-              cls === "PSIKOTROPIKA" ||
-              cls === "PREKURSOR" ||
-              cls === "OOT" ||
-              cls === "OBAT_KHUSUS_RS" ||
+              (isObatKeras(cls) && !isApotek) ||
+              isGolonganKetat(cls) ||
               match.distribution_channel === "PBF_ONLY" ||
               match.is_sold_in_pharmacy === false
             ) {
               setBarcodeError(
-                `⛔ "${match.name}" adalah Obat Keras / Resep. Tidak boleh dijual di kasir retail!`
+                `⛔ "${match.name}" tidak boleh dijual di kasir. Gunakan menu Resep Dokter di unit Apotek.`
               );
               setTimeout(() => setBarcodeError(null), 4000);
               setBarcodeInput("");
@@ -929,6 +931,9 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       if (items.length === 0) {
         throw new Error("Tabel item penjualan masih kosong. Silakan klik [+ Item].");
       }
+      if (rxNames.length > 0 && !resep.ready) {
+        throw new Error(`Unggah resep dokter dulu. Obat keras: ${rxNames.join(", ")}`);
+      }
 
       const defaultUnit =
         units.find((u: any) => u.name === "Pcs / Buah" || u.code === "PCS") || units[0];
@@ -1012,6 +1017,8 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         }),
         payments: paymentsPayload,
       };
+
+      if (rxNames.length > 0) await resep.upload();
 
       if (isEdit && invoiceId) {
         return await api.put(`/sales/${invoiceId}`, payload);
@@ -1407,13 +1414,17 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
           </div>
         </div>
 
+        {rxNames.length > 0 && <ResepPanel resep={resep} names={rxNames} />}
+
         {/* Cashier mode info banner */}
         {mode === "CASHIER" && (
           <div className="bg-emerald-50/90 border border-emerald-200 rounded px-3 py-1.5 flex flex-wrap items-center justify-between text-[11px] text-emerald-950 gap-2">
             <span className="font-semibold flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
               <span>
-                Mode Kasir Retail OTC Aktif: Pasien &amp; Pelanggan Umum. Obat Keras &amp; Wajib Resep otomatis disaring.
+                {isApotek
+                  ? "Mode Kasir Apotek: Pasien & Pelanggan Umum. Obat keras wajib unggah resep; narkotika & psikotropika lewat menu Resep Dokter."
+                  : "Mode Kasir Retail OTC Aktif: Pasien & Pelanggan Umum. Obat Keras & Wajib Resep otomatis disaring."}
               </span>
             </span>
             <span className="text-[10.5px] text-emerald-800 font-bold bg-white px-2.5 py-0.5 rounded border border-emerald-300 shadow-2xs font-mono">
@@ -1774,6 +1785,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
 
       {/* 5. Bottom Form Section matching Screenshot (2 Rows) */}
       <div className="bg-slate-50/70 border border-slate-300 rounded p-1 sm:p-1.5 space-y-1 shadow-2xs shrink-0 text-[11px]">
+        <div className="text-[11px] text-slate-600">Total berat: <FormWeight rows={items} saved={existingSale?.items} className="font-semibold text-slate-800" /></div>
         {/* ROW 1: Tanggal Kirim | Item | Terima/Terkirim | Sub Total | Pjk % | Nom Pajak */}
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-12 gap-1.5 items-end">
           {/* Tanggal Kirim */}

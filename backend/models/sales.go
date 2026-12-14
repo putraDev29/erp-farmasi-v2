@@ -8,6 +8,7 @@ import (
 
 type SalesOrder struct {
 	BaseModel
+	DocWeight
 	CompanyID           uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID            uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID         *uuid.UUID `gorm:"type:uuid;index" json:"warehouse_id"`
@@ -97,6 +98,7 @@ type SalesOrderItem struct {
 	TotalAmount  float64    `gorm:"type:numeric(15,2);not null" json:"total_amount"`
 	BatchNumber  string     `gorm:"size:100" json:"batch_number"`
 	ExpiredDate  *time.Time `json:"expired_date"`
+	UnitWeight   float64    `gorm:"type:numeric(15,4);not null;default:0" json:"unit_weight"` // gram per 1 satuan transaksi, 0 = belum diisi
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
@@ -104,6 +106,7 @@ type SalesOrderItem struct {
 
 type Sale struct {
 	BaseModel
+	DocWeight
 	CompanyID           uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID            uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID         uuid.UUID  `gorm:"type:uuid;not null;index" json:"warehouse_id"`
@@ -167,7 +170,7 @@ type Sale struct {
 	DeliveryStartAt        *time.Time `gorm:"-" json:"delivery_start_at"` // mulai pengiriman (lihat deliveryTimeSQL)
 	DeliveryEndAt          *time.Time `gorm:"-" json:"delivery_end_at"`   // pengiriman selesai
 	CheckerSentAt          *time.Time `gorm:"-" json:"checker_sent_at"`   // checker menyerahkan nota ke Pengiriman (fillSaleTimes)
-	IsRevised              bool       `gorm:"-" json:"is_revised"` // diisi di daftar: faktur punya KETERANGAN REVISI
+	IsRevised              bool       `gorm:"-" json:"is_revised"`        // diisi di daftar: faktur punya KETERANGAN REVISI
 	CheckerID              *uuid.UUID `gorm:"type:uuid;index" json:"checker_id"`
 	CheckerName            string     `gorm:"size:100" json:"checker_name"`
 	CheckStartedAt         *time.Time `json:"check_started_at"`
@@ -222,8 +225,9 @@ type SaleItem struct {
 	// Item hasil promo Tebus Murah (harga mengikuti harga tebus)
 	TebusMurahID *uuid.UUID `gorm:"type:uuid;index" json:"tebus_murah_id"`
 	// Hasil pengecekan per item oleh checker: DITOLAK = picker wajib membetulkan item ini saja
-	CheckStatus string `gorm:"size:10" json:"check_status"`
-	CheckNote   string `gorm:"type:text" json:"check_note"`
+	CheckStatus string  `gorm:"size:10" json:"check_status"`
+	CheckNote   string  `gorm:"type:text" json:"check_note"`
+	UnitWeight  float64 `gorm:"type:numeric(15,4);not null;default:0" json:"unit_weight"` // gram per 1 satuan transaksi, 0 = belum diisi
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
@@ -264,6 +268,7 @@ type SalePayment struct {
 
 type SalesReturn struct {
 	BaseModel
+	DocWeight
 	CompanyID          uuid.UUID         `gorm:"type:uuid;not null;index" json:"company_id"`
 	BranchID           uuid.UUID         `gorm:"type:uuid;not null;index" json:"branch_id"`
 	WarehouseID        uuid.UUID         `gorm:"type:uuid;not null;index" json:"warehouse_id"`
@@ -363,6 +368,7 @@ type SalesReturnItem struct {
 	Reason            string     `gorm:"type:text" json:"reason"`
 	AcceptedQty       float64    `gorm:"type:numeric(15,4);default:0" json:"accepted_qty"`
 	RejectedQty       float64    `gorm:"type:numeric(15,4);default:0" json:"rejected_qty"`
+	UnitWeight        float64    `gorm:"type:numeric(15,4);not null;default:0" json:"unit_weight"` // gram per 1 satuan transaksi, 0 = belum diisi
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
@@ -470,6 +476,7 @@ type SalesDelivery struct {
 	Sender       string    `gorm:"size:100;default:'APOTEK BERKAT PURNAMA'" json:"sender"`
 	Recipient    string    `gorm:"size:100;not null" json:"recipient"`
 	TotalOrder   float64   `gorm:"type:numeric(15,2);default:0" json:"total_order"`
+	ActualWeight float64   `gorm:"type:numeric(15,2);not null;default:0" json:"actual_weight"` // hasil timbang satu surat jalan (gram), 0 = tidak ditimbang
 	Status       string    `gorm:"size:50;default:'DIPROSES'" json:"status"`
 	DeliveryDate time.Time `gorm:"not null" json:"delivery_date"`
 	Notes        string    `gorm:"type:text" json:"notes"`

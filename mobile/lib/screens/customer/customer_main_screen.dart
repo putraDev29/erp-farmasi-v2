@@ -61,17 +61,11 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> with WidgetsBin
     super.dispose();
   }
 
-  final List<Widget> _pages = const [
-    CatalogScreen(),
-    CartScreen(),
-    OrderHistoryScreen(),
-    BusinessRegistrationScreen(),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final cart = Provider.of<CartProvider>(context);
     final auth = Provider.of<AuthProvider>(context);
+    final public = auth.customer?.isPublic ?? false; // pelanggan umum tidak punya registrasi usaha
     final custName = auth.customer?.name ?? auth.user?.fullName ?? 'Pelanggan';
 
     return Scaffold(
@@ -85,10 +79,10 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> with WidgetsBin
               overflow: TextOverflow.ellipsis,
             ),
             Row(children: [
-              Icon(auth.customer?.isVerified == true ? Icons.verified : auth.customer?.isRejected == true ? Icons.cancel : Icons.schedule,
+              Icon(public ? Icons.person_outline : auth.customer?.isVerified == true ? Icons.verified : auth.customer?.isRejected == true ? Icons.cancel : Icons.schedule,
                   size: 12, color: Colors.white),
               const SizedBox(width: 4),
-              Flexible(child: Text(auth.customer?.verificationStatus ?? 'Data usaha belum terhubung', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white))),
+              Flexible(child: Text(public ? 'Pelanggan Umum' : auth.customer?.verificationStatus ?? 'Data usaha belum terhubung', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white))),
             ]),
           ],
         ),
@@ -114,6 +108,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> with WidgetsBin
               );
 
               if (confirm == true && mounted) {
+                cart.clear(); // keranjang tidak terbawa ke akun lain
                 await auth.logout();
                 Navigator.of(context).pushAndRemoveUntil(
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -126,7 +121,12 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> with WidgetsBin
       ),
       body: IndexedStack(
         index: _currentIndex,
-        children: _pages,
+        children: [
+          const CatalogScreen(),
+          const CartScreen(),
+          const OrderHistoryScreen(),
+          if (!public) const BusinessRegistrationScreen(),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
@@ -161,7 +161,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> with WidgetsBin
             selectedIcon: Icon(Icons.receipt_long, color: AppTheme.primaryDark),
             label: 'Pesanan Saya',
           ),
-          const NavigationDestination(
+          if (!public) const NavigationDestination(
             icon: Icon(Icons.assignment_outlined),
             selectedIcon: Icon(Icons.assignment, color: AppTheme.primaryDark),
             label: 'Registrasi Usaha',

@@ -164,6 +164,8 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                     ),
                                     if (o.customerSpNumber?.isNotEmpty == true)
                                       Text('SP: ${o.customerSpNumber}', style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondary)),
+                                    if (o.customerSpNumber?.isNotEmpty != true && o.branchName.isNotEmpty)
+                                      Text('Cabang: ${o.branchName}', style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondary)),
                                     if (o.rejectReason.isNotEmpty)
                                       Text('Alasan: ${o.rejectReason}', style: const TextStyle(fontSize: 11, color: AppTheme.error)),
                                     const Divider(height: 16),

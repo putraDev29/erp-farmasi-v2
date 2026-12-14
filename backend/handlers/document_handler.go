@@ -104,7 +104,9 @@ func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 	}
 
 	entityType := c.PostForm("entity_type")
-	if !hasDocumentPermission(c, entityType, "upload") {
+	// Resep diunggah kasir saat transaksi, tanpa butuh hak modul Dokumen Penjualan
+	isResep := c.PostForm("document_type") == docResep && (entityType == "sale" || entityType == "prescription")
+	if !isResep && !hasDocumentPermission(c, entityType, "upload") {
 		utils.SendError(c, http.StatusForbidden, "Hak akses ditolak: Anda tidak memiliki izin untuk mengunggah dokumen ini", "")
 		return
 	}
@@ -196,9 +198,13 @@ func (h *DocumentHandler) UploadDocument(c *gin.Context) {
 
 	for _, fileHeader := range filesToProcess {
 		origName := filepath.Base(fileHeader.Filename)
-		cleanExt, okExt := utils.UploadExt(origName, utils.DocumentExts)
+		exts := utils.DocumentExts
+		if isResep {
+			exts = utils.SPExts
+		}
+		cleanExt, okExt := utils.UploadExt(origName, exts)
 		if !okExt {
-			utils.SendError(c, http.StatusBadRequest, "Jenis berkas "+origName+" tidak diizinkan (gunakan "+utils.AllowedList(utils.DocumentExts)+")", nil)
+			utils.SendError(c, http.StatusBadRequest, "Jenis berkas "+origName+" tidak diizinkan (gunakan "+utils.AllowedList(exts)+")", nil)
 			return
 		}
 		// Nama acak: berkas di /uploads tidak bisa ditebak dari nama aslinya
@@ -330,10 +336,14 @@ func (h *DocumentHandler) GetDocuments(c *gin.Context) {
 		}
 	}
 
-	// Faktur dari pesanan: Surat Pesanan yang dilampirkan di SO ikut tampil
-	if entityType == "sale" && (docType == "" || docType == "SURAT_PESANAN") {
+	// Faktur dari pesanan / resep: Surat Pesanan dan resep yang dilampirkan di asalnya ikut tampil
+	if entityType == "sale" && (docType == "" || docType == "SURAT_PESANAN" || docType == docResep) {
+		types := []string{"SURAT_PESANAN", docResep}
+		if docType != "" {
+			types = []string{docType}
+		}
 		var spDocs []models.DocumentAttachment
-		database.DB.Where("company_id = ? AND entity_type = 'sales_order' AND document_type = 'SURAT_PESANAN' AND entity_id IN (SELECT sales_order_id FROM sales WHERE id = ? AND company_id = ?)", companyID, entityID, companyID).
+		database.DB.Where("company_id = ? AND document_type IN ? AND ((entity_type = 'sales_order' AND entity_id IN (SELECT sales_order_id FROM sales WHERE id = ? AND company_id = ?)) OR (entity_type = 'prescription' AND entity_id IN (SELECT COALESCE(original_id, id) FROM prescriptions WHERE sale_id = ? AND company_id = ?)))", companyID, types, entityID, companyID, entityID, companyID).
 			Order("created_at desc").Preload("User").Preload("Approver").Find(&spDocs)
 		docs = append(docs, spDocs...)
 	}

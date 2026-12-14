@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/catalog_provider.dart';
+import '../../services/product_service.dart';
 import '../../widgets/product_card.dart';
 
 class CatalogScreen extends StatefulWidget {
@@ -19,7 +21,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<CatalogProvider>(context, listen: false).loadCatalog();
+      final public = context.read<AuthProvider>().customer?.isPublic ?? false;
+      context.read<CatalogProvider>().start(retail: public);
     });
   }
 
@@ -92,13 +95,19 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   ],
                   const SizedBox(height: 6),
                   Text(
-                    'Stok Gudang: ${product.physicalStock.toStringAsFixed(0)} ${product.unitName}',
+                    'Stok: ${product.physicalStock.toStringAsFixed(0)} ${product.unitName}',
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppTheme.primaryDark,
                     ),
                   ),
+                  if (product.isPrescriptionRequired)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text('Obat keras (label merah). Siapkan foto resep dokter saat checkout.',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.error)),
+                    ),
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -184,14 +193,99 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
   }
 
+  /// Stok dan harga mengikuti cabang, jadi keranjang dikosongkan saat cabang diganti.
+  Future<void> _useBranch(ApotekBranch b) async {
+    final catalog = context.read<CatalogProvider>();
+    final cart = context.read<CartProvider>();
+    if (b.id == catalog.branch?.id) return;
+    if (cart.itemCount > 0) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Ganti cabang?', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+          content: const Text('Isi keranjang akan dikosongkan karena stok tiap cabang berbeda.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ganti')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+      cart.clear();
+    }
+    catalog.selectBranch(b);
+  }
+
+  Widget _branchTile(ApotekBranch b, {required bool selected, required VoidCallback onTap}) => Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: ListTile(
+          leading: const Icon(Icons.storefront_outlined, color: AppTheme.primaryDark),
+          title: Text(b.name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
+          subtitle: b.address.isEmpty && b.phone.isEmpty ? null : Text([b.address, b.phone].where((s) => s.isNotEmpty).join('\n'), style: const TextStyle(fontSize: 12)),
+          trailing: Icon(selected ? Icons.check_circle : Icons.chevron_right, color: selected ? AppTheme.success : AppTheme.textMuted),
+          onTap: onTap,
+        ),
+      );
+
+  void _chooseBranch(CatalogProvider catalog) => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Pilih cabang apotek', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              for (final b in catalog.branches)
+                _branchTile(b, selected: b.id == catalog.branch?.id, onTap: () {
+                  Navigator.pop(ctx);
+                  _useBranch(b);
+                }),
+            ]),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final catalog = Provider.of<CatalogProvider>(context);
+
+    if (catalog.needsBranch && catalog.branches.isNotEmpty) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF8FAFC),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('Pilih cabang apotek', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          const Text('Pesanan Anda disiapkan oleh cabang yang dipilih.', style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
+          const SizedBox(height: 12),
+          for (final b in catalog.branches) _branchTile(b, selected: false, onTap: () => _useBranch(b)),
+        ]),
+      );
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
         children: [
+          if (catalog.branch != null)
+            Material(
+              color: AppTheme.primaryLight,
+              child: InkWell(
+                onTap: catalog.branches.length > 1 ? () => _chooseBranch(catalog) : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Row(children: [
+                    const Icon(Icons.storefront_outlined, size: 18, color: AppTheme.primaryDark),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text('Cabang: ${catalog.branch!.name}',
+                          overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
+                    ),
+                    if (catalog.branches.length > 1) const Text('Ganti', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.secondary)),
+                  ]),
+                ),
+              ),
+            ),
           // Search & Filter Header
           Container(
             color: Colors.white,

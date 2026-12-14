@@ -26,7 +26,7 @@ import {
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { TableSortSelect, sortTableData } from "@/components/common/TableSortSelect";
 
-type FilterType = "all" | "expired" | "1_week" | "2_weeks" | "30_days" | "2_months" | "3_months";
+type FilterType = "all" | "no_batch" | "expired" | "1_week" | "2_weeks" | "30_days" | "2_months" | "3_months";
 
 interface ExpiredDrugItem {
   id: string;
@@ -34,7 +34,9 @@ interface ExpiredDrugItem {
   barcode: string;
   name: string;
   batch_number: string;
-  expired_date: string;
+  warehouse_name: string;
+  no_batch: boolean;
+  expired_date: string | null;
   expired_date_str: string;
   days_remaining: number;
   status: string;
@@ -59,7 +61,7 @@ export default function ExpiredDrugsPage() {
   const [filter, setFilter] = useState<FilterType>(initialFilter);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
-  const [stockOnly, setStockOnly] = useState(false);
+  const [stockOnly, setStockOnly] = useState(true);
   const [sortOption, setSortOption] = useState<string>("created_at_desc");
   const [page, setPage] = useState(1);
   const pageSize = 15;
@@ -102,6 +104,7 @@ export default function ExpiredDrugsPage() {
     count_30_days: 0,
     count_2_months: 0,
     count_3_months: 0,
+    count_no_batch: 0,
     total_risk_stock_qty: 0,
     total_risk_value: 0,
     total_monitored: 0,
@@ -109,6 +112,7 @@ export default function ExpiredDrugsPage() {
 
   // Pagination & Sorting
   const sortedItems = useMemo(() => {
+    if (sortOption === "created_at_desc") return items; // dari server: ED terdekat dulu
     return sortTableData(items, sortOption, {
       getCode: (item: any) => item.code,
       getName: (item: any) => item.name,
@@ -150,6 +154,14 @@ export default function ExpiredDrugsPage() {
 
   // Helper for Status Badge
   const renderStatusBadge = (item: ExpiredDrugItem) => {
+    if (item.no_batch) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-300">
+          <AlertCircle className="w-3.5 h-3.5" />
+          BATCH & ED BELUM DIISI
+        </span>
+      );
+    }
     if (item.days_remaining < 0) {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-sm animate-pulse">
@@ -373,6 +385,7 @@ export default function ExpiredDrugsPage() {
           </span>
           {[
             { id: "all", label: "Semua Terdata" },
+            { id: "no_batch", label: "Belum Ada Batch", badge: metrics.count_no_batch, color: "bg-purple-500" },
             { id: "expired", label: "Sudah Expired", badge: metrics.count_expired, color: "bg-rose-500" },
             { id: "1_week", label: "1 Minggu (≤ 7 Hari)", badge: metrics.count_1_week, color: "bg-red-500" },
             { id: "2_weeks", label: "2 Minggu (≤ 14 Hari)", badge: metrics.count_2_weeks, color: "bg-orange-500" },
@@ -457,7 +470,7 @@ export default function ExpiredDrugsPage() {
                   setSortOption(val);
                   setPage(1);
                 }}
-                timeLabel="Urutan sesuai waktu input paling atas"
+                timeLabel="ED terdekat paling atas"
                 compact
               />
             </div>
@@ -477,7 +490,7 @@ export default function ExpiredDrugsPage() {
           </div>
 
           <div className="text-slate-500 text-xs self-center">
-            Menampilkan <span className="font-bold text-slate-800">{items.length}</span> item obat
+            Menampilkan <span className="font-bold text-slate-800">{items.length}</span> batch
           </div>
         </div>
       </div>
@@ -491,12 +504,12 @@ export default function ExpiredDrugsPage() {
                 <th className="py-2.5 px-3 text-center w-12">No</th>
                 <th className="py-2.5 px-3">Kode &amp; Barcode</th>
                 <th className="py-2.5 px-3 min-w-[200px]">Nama Obat / Produk</th>
-                <th className="py-2.5 px-3">Kategori</th>
+                <th className="py-2.5 px-3">Gudang</th>
                 <th className="py-2.5 px-3">No. Batch / Lot</th>
                 <th className="py-2.5 px-3">Tanggal ED</th>
                 <th className="py-2.5 px-3">Status Masa Simpan</th>
                 <th className="py-2.5 px-3 text-right">Stok Fisik</th>
-                <th className="py-2.5 px-3 text-right">Harga Beli</th>
+                <th className="py-2.5 px-3 text-right">HPP</th>
                 <th className="py-2.5 px-3 text-right">Nilai Stok Berisiko</th>
                 <th className="py-2.5 px-3 text-center w-20">Aksi</th>
               </tr>
@@ -519,8 +532,8 @@ export default function ExpiredDrugsPage() {
               ) : (
                 paginatedItems.map((item, idx) => {
                   const rowNum = (page - 1) * pageSize + idx + 1;
-                  const isExp = item.days_remaining < 0;
-                  const isCrit = item.days_remaining >= 0 && item.days_remaining <= 7;
+                  const isExp = !item.no_batch && item.days_remaining < 0;
+                  const isCrit = !item.no_batch && item.days_remaining >= 0 && item.days_remaining <= 7;
 
                   return (
                     <tr
@@ -550,16 +563,17 @@ export default function ExpiredDrugsPage() {
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-slate-600 font-medium">
-                        {item.category_name}
+                        {item.warehouse_name}
+                        <div className="text-[10px] text-slate-400">{item.category_name}</div>
                       </td>
                       <td className="py-2.5 px-3">
                         <span className="font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold border border-slate-200 text-[11px]">
-                          {item.batch_number || "NON-BATCH"}
+                          {item.batch_number || "TANPA BATCH"}
                         </span>
                       </td>
                       <td className="py-2.5 px-3">
                         <div className="font-bold text-slate-800">
-                          {formatDateOnly(item.expired_date)}
+                          {item.expired_date ? formatDateOnly(item.expired_date) : "-"}
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono">
                           {item.expired_date_str}
@@ -669,7 +683,7 @@ export default function ExpiredDrugsPage() {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-800 text-sm">
-                    Ubah Batch &amp; Tanggal Kadaluarsa
+                    {editingItem.no_batch ? "Lengkapi Batch & ED Stok Lama" : "Koreksi Batch & Tanggal Kadaluarsa"}
                   </h3>
                   <p className="text-[11px] text-slate-400">Pembaruan data batch / lot CDOB</p>
                 </div>
@@ -687,7 +701,7 @@ export default function ExpiredDrugsPage() {
                 <div className="text-[10px] text-slate-400 font-semibold uppercase">Produk / Obat:</div>
                 <div className="font-bold text-slate-800">{editingItem.name}</div>
                 <div className="text-slate-500 font-mono text-[11px]">
-                  Kode: {editingItem.code} • Stok: {editingItem.current_stock} {editingItem.unit_name}
+                  Kode: {editingItem.code} • {editingItem.warehouse_name} • Stok: {editingItem.current_stock} {editingItem.unit_name}
                 </div>
               </div>
 
@@ -715,7 +729,7 @@ export default function ExpiredDrugsPage() {
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white text-xs font-semibold"
                 />
                 <p className="text-[10px] text-slate-400 mt-1">
-                  Format: Tahun-Bulan-Tanggal (YYYY-MM-DD)
+                  Cocokkan dengan kemasan fisik. {editingItem.no_batch ? "Jumlah stok tidak berubah." : "Koreksi ED berlaku untuk batch ini di semua gudang. No. Batch yang sudah pernah keluar tidak bisa diganti."}
                 </p>
               </div>
             </div>
@@ -731,7 +745,7 @@ export default function ExpiredDrugsPage() {
               <button
                 type="button"
                 onClick={handleSaveEdit}
-                disabled={isUpdating}
+                disabled={isUpdating || !editBatch.trim() || !editDate}
                 className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm transition disabled:opacity-50"
               >
                 {isUpdating ? "Menyimpan..." : "Simpan Perubahan"}

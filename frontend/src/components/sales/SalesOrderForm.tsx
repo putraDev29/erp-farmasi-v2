@@ -47,6 +47,7 @@ import { SearchableAccountSelect } from "@/components/common/SearchableAccountSe
 import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
 import { useFormDraft } from "@/lib/formDraft";
+import { FormWeight } from "@/components/common/Weight";
 
 export interface SalesOrderItemRow {
   product_id: string;
@@ -1522,6 +1523,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
 
       {/* 5. Bottom Form Section matching Screenshot (2 Rows) */}
       <div className="bg-slate-50/70 border border-slate-300 rounded p-1 sm:p-1.5 space-y-1 shadow-2xs shrink-0 text-[11px]">
+        <div className="text-[11px] text-slate-600">Total berat: <FormWeight rows={items} saved={existingSO?.items} className="font-semibold text-slate-800" /></div>
         {/* ROW 1: Tanggal Kirim | Item | Terima/Terkirim | Sub Total | Pjk % | Nom Pajak */}
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-12 gap-1.5 items-end">
           {/* Tanggal Kirim */}

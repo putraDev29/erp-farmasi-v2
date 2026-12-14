@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Search, Trash2, Save, RotateCcw } from "lucide-react";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
+import { FormWeight } from "@/components/common/Weight";
 import { CariPelangganModal } from "@/components/sales/CariPelangganModal";
 import { CariObatSalesModal } from "@/components/sales/CariObatSalesModal";
 
@@ -464,6 +465,7 @@ export default function SalesReturnMode2Page() {
             </span>
           </div>
           <div className="text-right">
+            <span className="text-[11px] text-slate-600 block">Total berat: <FormWeight rows={items} className="font-semibold text-slate-800" /></span>
             <span className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold block">
               Total Nilai Retur
             </span>

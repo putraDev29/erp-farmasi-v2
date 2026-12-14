@@ -6,6 +6,7 @@ import '../../services/warehouse_service.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_text_field.dart';
 import '../../widgets/status_badge.dart';
+import '../../widgets/weight.dart';
 
 class SalesShipmentDetailScreen extends StatefulWidget {
   final SalesOrderModel order;
@@ -454,7 +455,7 @@ class _SalesShipmentDetailScreenState extends State<SalesShipmentDetailScreen> {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              '${it.qty.toInt()} ${it.unitName}',
+                              '${it.qty.toInt()} ${it.unitName} • ${lineWeightText(it.qty, it.unitWeight)}',
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,

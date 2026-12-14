@@ -4,6 +4,7 @@ import React, { useRef, useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { X, Printer, FileText, Layers, CheckCircle2 } from "lucide-react";
 import { api, formatDate, resolveAssetUrl } from "@/lib/api";
+import { SendWhatsAppButton } from "@/components/common/SendWhatsAppModal";
 import { useSPTypes, spFormTemplate } from "@/lib/spTypes";
 
 interface DokumenSPModalProps {
@@ -594,6 +595,13 @@ export function DokumenSPViewer({
         </div>
 
         <div className="flex items-center gap-2">
+          <SendWhatsAppButton
+            path={po?.id || orderId ? `/purchases/orders/${po?.id || orderId}` : null}
+            supplierId={isMultiSupplier && selectedSupplierTab !== "ALL" ? supplierGroups[selectedSupplierTab]?.supplierId : undefined}
+            disabled={isMultiSupplier && selectedSupplierTab === "ALL"}
+            title={isMultiSupplier && selectedSupplierTab === "ALL" ? "Pilih SP satu supplier dulu" : "Kirim SP ini ke WhatsApp supplier"}
+            className="h-7 px-3 bg-[#128c7e] hover:bg-[#0e7266] text-white font-bold rounded text-xs flex items-center gap-1.5 transition disabled:opacity-40"
+          />
           <button
             type="button"
             onClick={handlePrint}

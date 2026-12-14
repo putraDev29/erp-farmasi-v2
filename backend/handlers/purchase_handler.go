@@ -577,6 +577,11 @@ func (h *PurchaseHandler) UpdatePurchaseOrder(c *gin.Context) {
 			existingMap[eIt.ID.String()] = eIt
 		}
 
+		// Berat baris lama dipertahankan (barisnya dihapus permanen lalu dibuat lagi)
+		oldWeights := map[[2]uuid.UUID]float64{}
+		for _, eIt := range existingItems {
+			oldWeights[[2]uuid.UUID{eIt.ProductID, eIt.UnitID}] = eIt.UnitWeight
+		}
 		tx.Unscoped().Where("purchase_order_id = ?", po.ID).Delete(&models.PurchaseOrderItem{})
 		var subtotal float64
 		var totalQty float64
@@ -662,6 +667,7 @@ func (h *PurchaseHandler) UpdatePurchaseOrder(c *gin.Context) {
 			totalReceived += itemReceived
 
 			item := models.PurchaseOrderItem{
+				UnitWeight:      oldWeights[[2]uuid.UUID{it.ProductID, unitID}],
 				PurchaseOrderID: po.ID,
 				SupplierID:      itemSupplierID,
 				ProductID:       it.ProductID,
@@ -1958,6 +1964,7 @@ func (h *PurchaseHandler) ReceiveAndVerifyPO(c *gin.Context) {
 		TaxPercent         *float64    `json:"tax_percent"`
 		Notes              string      `json:"notes"`
 		PbfDocumentURL     string      `json:"pbf_document_url"`
+		ActualWeightKg     *float64    `json:"actual_weight_kg"` // hasil timbang, boleh kosong
 		Items              []struct {
 			ProductID   uuid.UUID   `json:"product_id" binding:"required"`
 			UnitID      uuid.UUID   `json:"unit_id"`
@@ -1976,6 +1983,11 @@ func (h *PurchaseHandler) ReceiveAndVerifyPO(c *gin.Context) {
 
 	if len(req.Items) == 0 {
 		utils.SendError(c, http.StatusBadRequest, "Daftar barang yang diterima tidak boleh kosong", nil)
+		return
+	}
+	weighed, weightMsg := actualWeightGram(req.ActualWeightKg)
+	if weightMsg != "" {
+		utils.SendError(c, http.StatusBadRequest, weightMsg, nil)
 		return
 	}
 
@@ -2035,6 +2047,7 @@ func (h *PurchaseHandler) ReceiveAndVerifyPO(c *gin.Context) {
 	purchase.WarehouseVerifiedAt = &now
 	purchase.WarehouseVerifiedBy = &userID
 	purchase.WarehouseNotes = req.Notes
+	purchase.ActualWeight = weighed
 	purchase.Subtotal = subtotal
 	purchase.TaxPercent = taxPercent
 	purchase.TaxAmount = taxAmount
@@ -2195,6 +2208,7 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 		DueDate            interface{} `json:"due_date"`
 		Notes              string      `json:"notes"`
 		PbfDocumentURL     string      `json:"pbf_document_url"`
+		ActualWeightKg     *float64    `json:"actual_weight_kg"` // hasil timbang, boleh kosong
 		Items              []struct {
 			ProductID   uuid.UUID   `json:"product_id" binding:"required"`
 			UnitID      uuid.UUID   `json:"unit_id"`
@@ -2208,6 +2222,11 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data penerimaan barang tidak valid", err.Error())
+		return
+	}
+	weighed, weightMsg := actualWeightGram(req.ActualWeightKg)
+	if weightMsg != "" {
+		utils.SendError(c, http.StatusBadRequest, weightMsg, nil)
 		return
 	}
 
@@ -2238,6 +2257,7 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 		purchase.DueDate = *parsedDue
 	}
 	purchase.WarehouseNotes = req.Notes
+	purchase.ActualWeight = weighed
 	purchase.WarehouseVerifiedAt = &now
 	purchase.WarehouseVerifiedBy = &userID
 	purchase.VerificationStatus = "VERIFIKASI_GUDANG"
@@ -3843,8 +3863,9 @@ func (h *PurchaseHandler) WarehouseVerifyPurchaseReturn(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 
 	var req struct {
-		Notes string `json:"notes"`
-		Items []struct {
+		Notes          string   `json:"notes"`
+		ActualWeightKg *float64 `json:"actual_weight_kg"` // hasil timbang, boleh kosong
+		Items          []struct {
 			ID            uuid.UUID  `json:"id"`
 			BatchNumber   string     `json:"batch_number"`
 			ExpiredDate   *time.Time `json:"expired_date"`
@@ -3854,6 +3875,11 @@ func (h *PurchaseHandler) WarehouseVerifyPurchaseReturn(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data verifikasi gudang tidak valid", err.Error())
+		return
+	}
+	weighed, weightMsg := actualWeightGram(req.ActualWeightKg)
+	if weightMsg != "" {
+		utils.SendError(c, http.StatusBadRequest, weightMsg, nil)
 		return
 	}
 
@@ -3896,6 +3922,7 @@ func (h *PurchaseHandler) WarehouseVerifyPurchaseReturn(c *gin.Context) {
 	ret.WarehouseVerifiedAt = &now
 	ret.WarehouseVerifiedBy = &userID
 	ret.WarehouseNotes = req.Notes
+	ret.ActualWeight = weighed
 	if err := tx.Save(&ret).Error; err != nil {
 		tx.Rollback()
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan verifikasi gudang", err.Error())

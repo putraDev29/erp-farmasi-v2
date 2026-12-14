@@ -864,6 +864,10 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Hanya pesanan berstatus PENDING atau DRAFT yang dapat disetujui", nil)
 		return
 	}
+	if so.BranchID != uuid.Nil {
+		branchID = so.BranchID // faktur ikut cabang pesanan, mis. cabang apotek pilihan pelanggan
+	}
+	isPublic := so.Type == "MARKETPLACE" && so.Customer != nil && !so.Customer.IsPharmacyFacility
 
 	tx := database.DB.Begin()
 
@@ -956,7 +960,7 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 			RemainingAmount:     remainingAmount,
 			Notes:               fmt.Sprintf("Faktur Penjualan dari Pesanan: %s. %s", so.OrderNo, so.Notes),
 			CustomerSPNumber: func() string {
-				if so.CustomerSPNumber != "" {
+				if so.CustomerSPNumber != "" || isPublic { // pelanggan umum tidak memakai SP
 					return so.CustomerSPNumber
 				}
 				cleanNo := strings.TrimPrefix(invNo, "INV/")
@@ -1298,6 +1302,7 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 					SalesOrderID: it.SalesOrderID,
 					ProductID:    it.ProductID,
 					UnitID:       it.UnitID,
+					UnitWeight: it.UnitWeight,
 					Qty:          extraDb.Qty,
 					UnitPrice:    it.UnitPrice,
 					Discount:     discExtra,
@@ -1327,6 +1332,7 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 						SaleID:      *so.SaleInvoiceID,
 						ProductID:   it.ProductID,
 						UnitID:      it.UnitID,
+						UnitWeight: it.UnitWeight,
 						Qty:         db.Qty,
 						UnitPrice:   it.UnitPrice,
 						CostPrice:   cCost,
@@ -1747,9 +1753,13 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Nota ini dikirim dari menu Pengiriman.", nil)
 		return
 	}
-	if !isUserGudang(c) {
+	// Apotek tidak punya petugas gudang tersendiri: petugas apotek yang menyiapkan & mengirim
+	if !isUserGudang(c) && !isApotekCompany(database.DB, companyID) {
 		utils.SendError(c, http.StatusForbidden, "Akses ditolak: Persiapan barang, pemeriksaan nomor batch/ED, dan pengiriman surat jalan HANYA DAPAT DILAKUKAN OLEH PETUGAS GUDANG.", nil)
 		return
+	}
+	if sale.BranchID != uuid.Nil {
+		branchID = sale.BranchID
 	}
 
 	if sale.Status == "DIKIRIM" || sale.Status == "SELESAI" {
@@ -1938,6 +1948,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 					SaleID:      it.SaleID,
 					ProductID:   it.ProductID,
 					UnitID:      it.UnitID,
+					UnitWeight: it.UnitWeight,
 					Qty:         extraDb.Qty,
 					UnitPrice:   it.UnitPrice,
 					CostPrice:   costExtra,
@@ -1963,6 +1974,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 						SalesOrderID: *sale.SalesOrderID,
 						ProductID:    it.ProductID,
 						UnitID:       it.UnitID,
+						UnitWeight: it.UnitWeight,
 						Qty:          db.Qty,
 						UnitPrice:    it.UnitPrice,
 						Discount:     disc,
@@ -2362,6 +2374,7 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 					SaleID:      sale.ID,
 					ProductID:   it.ProductID,
 					UnitID:      it.UnitID,
+					UnitWeight: it.UnitWeight,
 					Qty:         db.Qty,
 					UnitPrice:   it.UnitPrice,
 					CostPrice:   itemCost,
@@ -2874,23 +2887,7 @@ func (h *SalesHandler) GetSalePrintData(c *gin.Context) {
 	}
 
 	// Company info matching reference dot-matrix photo
-	companyInfo := gin.H{
-		"name":        "PT. BERKAT JAYA PHARMA",
-		"address":     "JL. KARYA BARU NO. 43 PTK",
-		"pbf_license": "IZIN PBF: 91201151705760001",
-		"phone":       "HP: 085345445718",
-		"npwp":        "NPWP: 83.957.105.7-701.000",
-		"cdob_cert":   "Sertifikat CDOB: CDOB2352/R/4-59333/01/2025",
-		"pharmacist": gin.H{
-			"name": "APT. RAIF UMBARA, S.FARM",
-			"sipa": "SIPA: 500.16/11151/SIPA/125270016/DPMTSP/SP/2025",
-		},
-		"bank_accounts": []string{
-			"Rekening Bank MANDIRI PT. BERKAT JAYA PHARMA no.rek 146-00-1236866-3",
-			"Rekening Bank BRI PT. BERKAT JAYA PHARMA no.rek 0071-01-002042-56-2",
-			"Rekening Bank BCA PT. BERKAT JAYA PHARMA no.rek 6465337900",
-		},
-	}
+	companyInfo := pbfPrintInfo()
 
 	// Alur picking: keterangan revisi otomatis + siapa yang mencetak faktur asli
 	var revisionNotes []string
@@ -3069,20 +3066,18 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 		}
 	}
 
-	// Validasi Regulasi Farmasi: Kasir Retail POS hanya boleh menjual Obat Bebas, Bebas Terbatas, Alkes, dan Lainnya
-	// Obat Keras, Narkotika, Psikotropika, Prekursor, OOT, dan Khusus RS dilarang dijual bebas di Kasir
-	if saleType == "POS" {
-		for _, it := range req.Items {
-			var p models.Product
-			if err := tx.Select("id, name, drug_classification, is_sold_in_pharmacy, distribution_channel").First(&p, it.ProductID).Error; err == nil {
-				cls := strings.ToUpper(p.DrugClassification)
-				if cls == "OBAT_KERAS" || cls == "NARKOTIKA" || cls == "PSIKOTROPIKA" || cls == "PREKURSOR" || cls == "OOT" || cls == "OBAT_KHUSUS_RS" || !p.IsSoldInPharmacy || p.DistributionChannel == "PBF_ONLY" {
-					tx.Rollback()
-					utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Obat '%s' tergolong %s (Wajib Resep Dokter) dan TIDAK BOLEH dijual bebas di kasir retail. Harap arahkan ke loket Penerimaan Resep / Penjualan Reguler Apotek.", p.Name, p.DrugClassification), nil)
-					return
-				}
-			}
-		}
+	// Regulasi eceran: obat keras wajib resep (unit Apotek), golongan lebih ketat hanya lewat Resep Dokter
+	var rxDocs []uuid.UUID
+	if req.ID != nil {
+		rxDocs = append(rxDocs, *req.ID)
+	}
+	if req.SalesOrderID != nil {
+		rxDocs = append(rxDocs, *req.SalesOrderID)
+	}
+	if msg := checkRetailRx(tx, companyID, custID, saleType == "POS", req.Items, rxDocs...); msg != "" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
+		return
 	}
 
 	var changeAmount, remainingAmount float64
@@ -7056,17 +7051,11 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 
 	tx := database.DB.Begin()
 
-	// Regulasi kasir retail: obat keras dkk. tidak boleh dijual bebas
-	for _, it := range req.Items {
-		var p models.Product
-		if err := tx.Select("id, name, drug_classification, is_sold_in_pharmacy, distribution_channel").First(&p, it.ProductID).Error; err == nil {
-			cls := strings.ToUpper(p.DrugClassification)
-			if cls == "OBAT_KERAS" || cls == "NARKOTIKA" || cls == "PSIKOTROPIKA" || cls == "PREKURSOR" || cls == "OOT" || cls == "OBAT_KHUSUS_RS" || !p.IsSoldInPharmacy || p.DistributionChannel == "PBF_ONLY" {
-				tx.Rollback()
-				utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Obat '%s' tergolong %s (Wajib Resep Dokter) dan TIDAK BOLEH dijual bebas di kasir retail.", p.Name, p.DrugClassification), nil)
-				return
-			}
-		}
+	// Regulasi kasir retail: obat keras wajib resep, golongan lebih ketat ditolak
+	if msg := checkRetailRx(tx, companyID, sale.CustomerID, true, req.Items, sale.ID); msg != "" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
+		return
 	}
 
 	// 1) Batalkan posting lama: stok kembali ke batch asal, item, pembayaran, jurnal & kas dihapus

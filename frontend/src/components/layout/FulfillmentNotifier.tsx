@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, PackageSearch, ShieldAlert, ShieldCheck, ShoppingCart, UserRoundCog, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, KeyRound, PackageSearch, ShieldAlert, ShieldCheck, ShoppingCart, UserRoundCog, X } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { addFulfillmentNotif, FulfillmentWebNotif } from "@/lib/fulfillmentNotify";
@@ -63,6 +63,8 @@ export default function FulfillmentNotifier() {
       timers.current[n.id] = setTimeout(() => dismiss(n.id), TOAST_MS);
       if (n.event.startsWith("login_")) {
         ["login-activity", "login-sessions", "login-users-2fa"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      } else if (n.event.startsWith("approval_")) {
+        ["approvals", "wa-status"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       } else {
         // Data di layar ikut segar tanpa perlu Refresh
         ["marketplace-orders", "customers", "documents", "sales-orders", "dashboard-alerts", "fulfillment-queue", "fulfillment-detail", "sale-detail-alur", "sales-invoices", "sales", "purchases", "purchase-detail-modal", "sales-returns", "purchase-returns", "sales-return-detail", "purchase-return-detail"].forEach((k) =>
@@ -135,7 +137,7 @@ export default function FulfillmentNotifier() {
             : t.level === "warning"
             ? "border-amber-300 bg-amber-50"
             : "border-sky-300 bg-white";
-        const Icon = t.event.startsWith("login_") ? (t.level === "warning" ? ShieldAlert : ShieldCheck) : t.level === "success" ? CheckCircle2 : t.event.startsWith("customer_") ? UserRoundCog : t.level === "warning" ? AlertTriangle : t.event === "sales_order_new" || t.event === "marketplace_order_new" ? ShoppingCart : PackageSearch;
+        const Icon = t.event.startsWith("approval_") ? KeyRound : t.event.startsWith("login_") ? (t.level === "warning" ? ShieldAlert : ShieldCheck) : t.level === "success" ? CheckCircle2 : t.event.startsWith("customer_") ? UserRoundCog : t.level === "warning" ? AlertTriangle : t.event === "sales_order_new" || t.event === "marketplace_order_new" ? ShoppingCart : PackageSearch;
         const iconColor = t.level === "success" ? "text-emerald-600" : t.level === "warning" ? "text-amber-600" : "text-sky-600";
         return (
           <div

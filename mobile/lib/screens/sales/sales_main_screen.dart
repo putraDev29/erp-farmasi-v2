@@ -8,6 +8,7 @@ import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/notification_service.dart';
 import '../../services/sales_app_service.dart';
+import '../../widgets/weight.dart';
 import '../driver/driver_main_screen.dart';
 import '../auth/login_screen.dart';
 import 'incentive_screen.dart';
@@ -468,7 +469,7 @@ class _OrderDetailScreenState extends State<_OrderDetailScreen> {
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       title: Text(l.productName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('${_q(l.qty)} ${l.unitName} × ${_rp.format(l.price)}'),
+                      subtitle: Text('${_q(l.qty)} ${l.unitName} × ${_rp.format(l.price)} • ${lineWeightText(l.qty, l.unitWeight)}'),
                       trailing: Text(_rp.format(l.subtotal), style: const TextStyle(fontWeight: FontWeight.bold)),
                     )),
                 const Divider(),
@@ -477,6 +478,11 @@ class _OrderDetailScreenState extends State<_OrderDetailScreen> {
                   const Spacer(),
                   Text(_rp.format(d.progress.total), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                 ]),
+                const SizedBox(height: 4),
+                Text(
+                  'Total berat: ${totalWeightText(weightNum(d.order['total_weight']), weightNum(d.order['weight_missing']).toInt())}',
+                  style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                ),
               ]),
             ),
     );

@@ -1,26 +1,20 @@
-# Stage 1: Build
-FROM node:20-alpine AS builder
-
+FROM node:22-alpine AS builder
 WORKDIR /app
-RUN npm install -g pnpm
-
+RUN npm install -g pnpm@9
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
-
 COPY . .
-RUN pnpm run build
+# Alamat API ditanam saat build: ganti domain = build ulang
+ARG NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_TELEMETRY_DISABLED=1
+RUN test -n "$NEXT_PUBLIC_API_URL" && pnpm run build && pnpm prune --prod
 
-# Stage 2: Runner
-FROM node:20-alpine AS runner
-
+FROM node:22-alpine
 WORKDIR /app
-ENV NODE_ENV=production
-RUN npm install -g pnpm
-
-COPY --from=builder /app/package.json ./
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY --from=builder /app/package.json /app/next.config.mjs ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/public ./public
-
+USER node
 EXPOSE 3000
-CMD ["pnpm", "run", "start"]
+CMD ["node_modules/.bin/next", "start", "-p", "3000"]

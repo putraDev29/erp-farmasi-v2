@@ -8,6 +8,7 @@ import '../../config/api_config.dart';
 import '../../config/app_theme.dart';
 import '../../services/api_client.dart';
 import '../../services/notification_service.dart';
+import '../../widgets/weight.dart';
 
 // ── Model ────────────────────────────────────────────────────────────────
 double _d(dynamic v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
@@ -15,7 +16,7 @@ DateTime? _dt(dynamic v) => v == null ? null : DateTime.tryParse('$v')?.toLocal(
 
 class GudangReturnItem {
   final String name, code, unit, batch, condition, reason;
-  final double qty;
+  final double qty, unitWeight;
   final DateTime? expired;
   GudangReturnItem.fromJson(Map<String, dynamic> j)
       : name = j['name'] ?? '',
@@ -25,6 +26,7 @@ class GudangReturnItem {
         condition = j['condition'] ?? '',
         reason = j['reason'] ?? '',
         qty = _d(j['qty']),
+        unitWeight = _d(j['unit_weight']),
         expired = _dt(j['expired_date']);
 }
 
@@ -47,6 +49,8 @@ class GudangReturn {
         items = ((j['items'] as List?) ?? []).map((e) => GudangReturnItem.fromJson(e)).toList();
 
   bool get isSales => kind == 'SALES';
+  double get totalWeight => items.fold(0, (a, i) => a + i.qty * i.unitWeight);
+  int get weightMissing => items.where((i) => i.unitWeight <= 0).length;
   bool get needCheck => status == 'DRAFT';
   bool get mismatch => warehouseNotes.startsWith('TIDAK SESUAI');
 }
@@ -70,11 +74,11 @@ class _ReturnService {
     return ((d as List?) ?? []).map((e) => GudangReturn.fromJson(Map<String, dynamic>.from(e))).toList();
   }
 
-  static Future<void> verify(GudangReturn r, String notes) async {
+  static Future<void> verify(GudangReturn r, String notes, {double? weighedKg}) async {
     final url = r.isSales
         ? '${ApiConfig.baseUrl}/sales/returns/${r.id}/verify-warehouse'
         : '${ApiConfig.baseUrl}/purchases/returns/${r.id}/warehouse-verify';
-    await ApiClient.post(url, body: {'notes': notes, 'items': []});
+    await ApiClient.post(url, body: {'notes': notes, 'items': [], if (!r.isSales) 'actual_weight_kg': weighedKg});
   }
 }
 
@@ -358,7 +362,15 @@ class ReturnCheckScreen extends StatefulWidget {
 
 class _ReturnCheckScreenState extends State<ReturnCheckScreen> {
   late final Set<int> _checked = {};
+  final _weighed = TextEditingController();
   bool _busy = false;
+
+  @override
+  void dispose() {
+    _weighed.dispose();
+    super.dispose();
+  }
+
   GudangReturn get r => widget.ret;
   bool get _all => _checked.length == r.items.length && r.items.isNotEmpty;
 
@@ -427,7 +439,7 @@ class _ReturnCheckScreenState extends State<ReturnCheckScreen> {
   Future<void> _send(String notes) async {
     setState(() => _busy = true);
     try {
-      await _ReturnService.verify(r, notes);
+      await _ReturnService.verify(r, notes, weighedKg: parseKg(_weighed.text));
       HapticFeedback.mediumImpact();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -480,6 +492,10 @@ class _ReturnCheckScreenState extends State<ReturnCheckScreen> {
             ),
           ),
         for (var i = 0; i < r.items.length; i++) _itemCard(i, can),
+        if (can && !r.isSales)
+          WeighField(controller: _weighed, expected: r.totalWeight, missing: r.weightMissing)
+        else
+          Text('Total berat: ${totalWeightText(r.totalWeight, r.weightMissing)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
       ]),
       bottomNavigationBar: can
           ? SafeArea(
@@ -555,7 +571,10 @@ class _ReturnCheckScreenState extends State<ReturnCheckScreen> {
               ]),
             ),
             const SizedBox(width: 8),
-            Text('${_q(it.qty)} ${it.unit}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('${_q(it.qty)} ${it.unit}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              Text(lineWeightText(it.qty, it.unitWeight), style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
+            ]),
           ]),
         ),
       ),

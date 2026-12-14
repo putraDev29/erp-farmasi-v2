@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"farmasi/backend/database"
+	"farmasi/backend/models"
 	"farmasi/backend/services"
 	"farmasi/backend/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type expiryLabelRow struct {
@@ -86,15 +88,34 @@ func (h *InventoryHandler) GetExpiryLabels(c *gin.Context) {
 		return
 	}
 
-	// Lengkapi barcode yang belum tersimpan; baris tanpa batch/ED tidak bisa dibuatkan label
+	// Label selalu dicetak dalam bentuk pendek YYMMDDBATCH; baris tanpa batch/ED tidak bisa dibuatkan label
 	out := make([]expiryLabelRow, 0, len(rows))
 	for _, r := range rows {
-		if r.ExpiryBarcode == "" && r.ExpiredDate != nil && strings.TrimSpace(r.BatchNumber) != "" {
-			r.ExpiryBarcode = services.BuildExpiryBarcode(r.ProductCode, r.BatchNumber, *r.ExpiredDate)
+		if r.ExpiredDate != nil && strings.TrimSpace(r.BatchNumber) != "" {
+			r.ExpiryBarcode = services.BuildExpiryBarcode(r.BatchNumber, *r.ExpiredDate)
 		}
 		if r.ExpiryBarcode != "" {
 			out = append(out, r)
 		}
 	}
 	utils.SendSuccess(c, "Data label ED", gin.H{"doc_no": docNo, "rows": out})
+}
+
+// productsByLabel: barang yang punya batch & ED sesuai isi label ED (bisa lebih dari satu barang).
+func productsByLabel(db *gorm.DB, companyID uuid.UUID, batch, ed string) []models.Product {
+	var out []models.Product
+	db.Preload("BaseUnit").Where(`company_id = ? AND id IN (SELECT product_id FROM product_batches
+		WHERE company_id = ? AND REGEXP_REPLACE(UPPER(batch_number), '[^A-Z0-9.-]', '', 'g') = ?
+		AND (TO_CHAR(expired_date, 'YYMMDD') = ? OR RIGHT(expiry_barcode, 7) = ? OR expiry_barcode = ?))`, companyID, companyID, batch, ed, "/"+ed, ed+batch).Order("name").Find(&out)
+	return out
+}
+
+// GET /inventory/stock-card/by-label?label=YYMMDDBATCH — barang pemilik label ED yang discan di Kartu Stok.
+func (h *InventoryHandler) GetProductsByLabel(c *gin.Context) {
+	_, batch, ed, ok := services.ParseExpiryBarcode(c.Query("label"))
+	if !ok {
+		utils.SendError(c, http.StatusBadRequest, "Label ED tidak dikenali", nil)
+		return
+	}
+	utils.SendSuccess(c, "Barang sesuai label ED", productsByLabel(database.DB, c.MustGet("company_id").(uuid.UUID), batch, ed))
 }

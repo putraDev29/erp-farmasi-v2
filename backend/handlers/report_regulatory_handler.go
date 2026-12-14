@@ -377,6 +377,8 @@ func (rc *regCtx) mutations() ([]*regMutation, map[string]regParty) {
 			r.OutReturn -= m.Qty
 		case "ITEM_OUT":
 			r.OutDestroy += m.Qty
+		case "ITEM_OUT_VOID": // pembatalan barang keluar
+			r.OutDestroy -= m.Qty
 		default: // OPENING, ITEM_IN, TRANSFER_IN/OUT, OPNAME, ADJUSTMENT, ASSEMBLY_*
 			if m.MovementType == "OUT" {
 				r.OutOther += m.Qty

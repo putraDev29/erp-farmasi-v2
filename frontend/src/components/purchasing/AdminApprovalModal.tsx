@@ -18,6 +18,7 @@ import {
   Save,
 } from "lucide-react";
 import { api, formatCurrency, formatDate, resolveAssetUrl } from "@/lib/api";
+import { DocWeight, LineWeight } from "@/components/common/Weight";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import RequiredSupplierInvoiceModal from "@/components/common/RequiredSupplierInvoiceModal";
 
@@ -203,6 +204,7 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
                 Supplier: <strong className="text-white">{purchase.supplier?.name || "-"}</strong> | 
                 Tanggal: <strong className="text-white">{formatDate(purchase.date)}</strong> | 
                 Total Tagihan: <strong className="text-white">{formatCurrency(purchase.total_amount)}</strong>
+                {" "}| Berat: <strong className="text-white"><DocWeight dark doc={purchase} /></strong>
               </p>
             </div>
           </div>
@@ -347,6 +349,7 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
                       </td>
                       <td className="py-1.5 px-2 text-right font-mono font-bold text-emerald-800 bg-emerald-50/40">
                         {Number(it.qty).toFixed(2)}
+                        <div className="text-[10px] font-normal text-slate-600 whitespace-nowrap"><LineWeight item={it} /></div>
                       </td>
                       <td className="py-1 px-1.5 bg-amber-50/30">
                         <input

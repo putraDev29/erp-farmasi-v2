@@ -12,11 +12,12 @@ import '../../providers/auth_provider.dart';
 import '../../services/fulfillment_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/scan_feedback.dart';
+import '../../widgets/weight.dart';
 import 'cancel_alert_screen.dart';
 import 'label_camera_screen.dart';
 
 /// Picking (stage PICK) atau pengecekan (stage CHECK) satu nota.
-/// Label ED (KODE/BATCH/YYMMDD) ditempel di setiap barang: satu scan = satu barang, 10 barang = 10 scan.
+/// Label ED (YYMMDDBATCH; label lama BATCH/YYMMDD & KODE/BATCH/YYMMDD) ditempel di setiap barang: satu scan = satu barang, 10 barang = 10 scan.
 /// Daftar item diurutkan rak A-Z; item yang belum selesai di atas, yang lengkap dilipat di bawah.
 /// Checker: tolak per item (alasan) → Kirim Revisi (picker hanya memperbaiki item itu) / Setuju Semua.
 /// Grup kirim: hanya satu invoice yang tampil, pindah lewat dropdown; scan hanya masuk ke invoice yang dibuka.
@@ -209,7 +210,7 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
         complete: complete,
         count: l == null ? '' : '${_fmtQty(l.done(widget.stage))}/${_fmtQty(l.target(widget.stage))}',
         title: l?.productName ?? '',
-        message: complete ? 'LENGKAP' : 'Batch ${code.split('/').elementAtOrNull(1) ?? ''}',
+        message: complete ? 'LENGKAP' : 'Batch ${_batchOf(code)}',
         warning: r.warning,
       );
     } catch (e) {
@@ -543,6 +544,13 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
     }
   }
 
+  /// Batch: setelah 6 angka ED (label baru), atau bagian sebelum ED (label lama).
+  String _batchOf(String code) {
+    final p = code.split('/');
+    if (p.length < 2) return code.length > 6 ? code.substring(6) : '';
+    return p[p.length - 2];
+  }
+
   String _fmtQty(double q) => q == q.roundToDouble() ? q.toStringAsFixed(0) : q.toStringAsFixed(2);
   String _fmtDate(DateTime? d) => d == null ? '-' : DateFormat('dd/MM/yyyy').format(d);
 
@@ -560,7 +568,7 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('$_stageName ${d?.invoiceNo ?? ''}',
               maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
-          if (d != null) Text(d.customerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
+          if (d != null) Text('${d.customerName} • ${totalWeightText(d.totalWeight, d.weightMissing)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
         ]),
         actions: [
           if (d != null && _isPick) _timerChip(d),
@@ -864,6 +872,7 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
                 Text('${_fmtQty(done)}/${_fmtQty(target)}',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: complete ? AppTheme.success : AppTheme.textPrimary)),
                 Text(l.unitName, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                Text(lineWeightText(target, l.unitWeight), style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
               ]),
             ]),
             if (l.rejected)

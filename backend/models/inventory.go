@@ -44,6 +44,13 @@ type StockMovement struct {
 	User      *User      `gorm:"foreignKey:CreatedBy" json:"user,omitempty"`
 }
 
+// DocCancel: dokumen yang dibatalkan tetap tersimpan (tidak dihapus), stok & jurnalnya dibalik.
+type DocCancel struct {
+	CancelledAt     *time.Time `json:"cancelled_at,omitempty"`
+	CancelledByName string     `gorm:"size:100" json:"cancelled_by_name"`
+	CancelReason    string     `gorm:"size:255" json:"cancel_reason"`
+}
+
 type StockOpname struct {
 	BaseModel
 	CompanyID   uuid.UUID         `gorm:"type:uuid;not null;index" json:"company_id"`
@@ -77,20 +84,20 @@ type StockOpnameItem struct {
 // 1. Item Masuk (Inbound Item Entry)
 type ItemEntry struct {
 	BaseModel
-	CompanyID     uuid.UUID       `gorm:"type:uuid;not null;index" json:"company_id"`
-	BranchID      uuid.UUID       `gorm:"type:uuid;not null;index" json:"branch_id"`
-	WarehouseID   uuid.UUID       `gorm:"type:uuid;not null;index" json:"warehouse_id"`
-	DocNo         string          `gorm:"size:50;index;not null" json:"doc_no"`
-	Date          time.Time       `gorm:"not null" json:"date"`
-	AccountCode   string          `gorm:"size:50;default:'5-2201 - ITEM MASUK'" json:"account_code"`
-	TotalItems    float64         `gorm:"type:numeric(15,4);default:0" json:"total_items"`
-	SubTotal      float64         `gorm:"type:numeric(15,2);default:0" json:"sub_total"`
-	Notes         string          `gorm:"type:text" json:"notes"`
-	ComputerName  string          `gorm:"size:100;default:'SERVER'" json:"computer_name"`
-	CreatedBy     uuid.UUID       `gorm:"type:uuid;not null" json:"created_by"`
-	UpdatedBy     *uuid.UUID      `gorm:"type:uuid" json:"updated_by,omitempty"`
-	CreatedByName string          `gorm:"size:100" json:"created_by_name"`
-	UpdatedByName string          `gorm:"size:100" json:"updated_by_name"`
+	CompanyID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
+	BranchID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
+	WarehouseID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"warehouse_id"`
+	DocNo         string     `gorm:"size:50;index;not null" json:"doc_no"`
+	Date          time.Time  `gorm:"not null" json:"date"`
+	AccountCode   string     `gorm:"size:50;default:'5-2201 - ITEM MASUK'" json:"account_code"`
+	TotalItems    float64    `gorm:"type:numeric(15,4);default:0" json:"total_items"`
+	SubTotal      float64    `gorm:"type:numeric(15,2);default:0" json:"sub_total"`
+	Notes         string     `gorm:"type:text" json:"notes"`
+	ComputerName  string     `gorm:"size:100;default:'SERVER'" json:"computer_name"`
+	CreatedBy     uuid.UUID  `gorm:"type:uuid;not null" json:"created_by"`
+	UpdatedBy     *uuid.UUID `gorm:"type:uuid" json:"updated_by,omitempty"`
+	CreatedByName string     `gorm:"size:100" json:"created_by_name"`
+	UpdatedByName string     `gorm:"size:100" json:"updated_by_name"`
 	// Status: MENUNGGU_VERIFIKASI (stok & jurnal belum dibukukan) → POSTED setelah Admin
 	// memverifikasi dan mengisi No. Batch & ED. Data lama otomatis POSTED.
 	Status         string          `gorm:"size:30;default:'POSTED';index" json:"status"`
@@ -123,20 +130,24 @@ type ItemEntryItem struct {
 // 2. Item Keluar (Outbound Item Exit)
 type ItemExit struct {
 	BaseModel
-	CompanyID     uuid.UUID      `gorm:"type:uuid;not null;index" json:"company_id"`
-	BranchID      uuid.UUID      `gorm:"type:uuid;not null;index" json:"branch_id"`
-	WarehouseID   uuid.UUID      `gorm:"type:uuid;not null;index" json:"warehouse_id"`
-	DocNo         string         `gorm:"size:50;index;not null" json:"doc_no"`
-	Date          time.Time      `gorm:"not null" json:"date"`
-	AccountCode   string         `gorm:"size:50;default:'5-2202 - ITEM KELUAR'" json:"account_code"`
-	TotalItems    float64        `gorm:"type:numeric(15,4);default:0" json:"total_items"`
-	Notes         string         `gorm:"type:text" json:"notes"`
-	ComputerName  string         `gorm:"size:100;default:'SERVER'" json:"computer_name"`
-	CreatedBy     uuid.UUID      `gorm:"type:uuid;not null" json:"created_by"`
-	UpdatedBy     *uuid.UUID     `gorm:"type:uuid" json:"updated_by,omitempty"`
-	CreatedByName string         `gorm:"size:100" json:"created_by_name"`
-	UpdatedByName string         `gorm:"size:100" json:"updated_by_name"`
-	Items         []ItemExitItem `gorm:"foreignKey:ItemExitID" json:"items,omitempty"`
+	CompanyID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
+	BranchID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
+	WarehouseID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"warehouse_id"`
+	DocNo         string     `gorm:"size:50;index;not null" json:"doc_no"`
+	Date          time.Time  `gorm:"not null" json:"date"`
+	AccountCode   string     `gorm:"size:50;default:'5-2202 - ITEM KELUAR'" json:"account_code"`
+	TotalItems    float64    `gorm:"type:numeric(15,4);default:0" json:"total_items"`
+	Notes         string     `gorm:"type:text" json:"notes"`
+	ComputerName  string     `gorm:"size:100;default:'SERVER'" json:"computer_name"`
+	CreatedBy     uuid.UUID  `gorm:"type:uuid;not null" json:"created_by"`
+	UpdatedBy     *uuid.UUID `gorm:"type:uuid" json:"updated_by,omitempty"`
+	CreatedByName string     `gorm:"size:100" json:"created_by_name"`
+	UpdatedByName string     `gorm:"size:100" json:"updated_by_name"`
+	Status        string     `gorm:"size:20;default:'POSTED';index" json:"status"` // POSTED, CANCELLED
+	Reason        string     `gorm:"size:50" json:"reason"`
+	TotalValue    float64    `gorm:"type:numeric(15,2);default:0" json:"total_value"`
+	DocCancel
+	Items []ItemExitItem `gorm:"foreignKey:ItemExitID" json:"items,omitempty"`
 
 	Warehouse *Warehouse `gorm:"foreignKey:WarehouseID" json:"warehouse,omitempty"`
 }
@@ -151,6 +162,9 @@ type ItemExitItem struct {
 	Qty         float64    `gorm:"type:numeric(15,4);not null" json:"qty"`
 	UnitID      *uuid.UUID `gorm:"type:uuid" json:"unit_id,omitempty"`
 	UnitName    string     `gorm:"size:50" json:"unit_name"`
+	BatchNumber string     `gorm:"size:100" json:"batch_number"`
+	ExpiredDate *time.Time `json:"expired_date,omitempty"`
+	UnitCost    float64    `gorm:"type:numeric(15,4);default:0" json:"unit_cost"`
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 }
@@ -198,22 +212,23 @@ type ItemTransferOrderItem struct {
 // 4. Item Transfer (Physical Warehouse Transfer)
 type WarehouseTransfer struct {
 	BaseModel
-	CompanyID       uuid.UUID               `gorm:"type:uuid;not null;index" json:"company_id"`
-	BranchID        uuid.UUID               `gorm:"type:uuid;not null;index" json:"branch_id"`
-	TransferOrderID *uuid.UUID              `gorm:"type:uuid;index" json:"transfer_order_id,omitempty"`
-	TransferNo      string                  `gorm:"size:50;index;not null" json:"transfer_no"`
-	Date            time.Time               `gorm:"not null" json:"date"`
-	FromWarehouseID uuid.UUID               `gorm:"type:uuid;not null;index" json:"from_warehouse_id"`
-	ToWarehouseID   uuid.UUID               `gorm:"type:uuid;not null;index" json:"to_warehouse_id"`
-	TotalItems      float64                 `gorm:"type:numeric(15,4);default:0" json:"total_items"`
-	Status          string                  `gorm:"size:20;default:'RECEIVED';not null" json:"status"` // DRAFT, SENT, RECEIVED, CANCELLED
-	Notes           string                  `gorm:"type:text" json:"notes"`
-	ComputerName    string                  `gorm:"size:100;default:'SERVER'" json:"computer_name"`
-	CreatedBy       uuid.UUID               `gorm:"type:uuid;not null" json:"created_by"`
-	UpdatedBy       *uuid.UUID              `gorm:"type:uuid" json:"updated_by,omitempty"`
-	CreatedByName   string                  `gorm:"size:100" json:"created_by_name"`
-	UpdatedByName   string                  `gorm:"size:100" json:"updated_by_name"`
-	Items           []WarehouseTransferItem `gorm:"foreignKey:TransferID" json:"items,omitempty"`
+	CompanyID       uuid.UUID  `gorm:"type:uuid;not null;index" json:"company_id"`
+	BranchID        uuid.UUID  `gorm:"type:uuid;not null;index" json:"branch_id"`
+	TransferOrderID *uuid.UUID `gorm:"type:uuid;index" json:"transfer_order_id,omitempty"`
+	TransferNo      string     `gorm:"size:50;index;not null" json:"transfer_no"`
+	Date            time.Time  `gorm:"not null" json:"date"`
+	FromWarehouseID uuid.UUID  `gorm:"type:uuid;not null;index" json:"from_warehouse_id"`
+	ToWarehouseID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"to_warehouse_id"`
+	TotalItems      float64    `gorm:"type:numeric(15,4);default:0" json:"total_items"`
+	Status          string     `gorm:"size:20;default:'RECEIVED';not null" json:"status"` // DRAFT, SENT, RECEIVED, CANCELLED
+	Notes           string     `gorm:"type:text" json:"notes"`
+	ComputerName    string     `gorm:"size:100;default:'SERVER'" json:"computer_name"`
+	CreatedBy       uuid.UUID  `gorm:"type:uuid;not null" json:"created_by"`
+	UpdatedBy       *uuid.UUID `gorm:"type:uuid" json:"updated_by,omitempty"`
+	CreatedByName   string     `gorm:"size:100" json:"created_by_name"`
+	UpdatedByName   string     `gorm:"size:100" json:"updated_by_name"`
+	DocCancel
+	Items []WarehouseTransferItem `gorm:"foreignKey:TransferID" json:"items,omitempty"`
 
 	TransferOrder *ItemTransferOrder `gorm:"foreignKey:TransferOrderID" json:"transfer_order,omitempty"`
 	FromWarehouse *Warehouse         `gorm:"foreignKey:FromWarehouseID" json:"from_warehouse,omitempty"`
@@ -232,6 +247,8 @@ type WarehouseTransferItem struct {
 	UnitID      *uuid.UUID `gorm:"type:uuid" json:"unit_id,omitempty"`
 	UnitName    string     `gorm:"size:50" json:"unit_name"`
 	Cost        float64    `gorm:"type:numeric(15,4);default:0" json:"cost"`
+	BatchNumber string     `gorm:"size:100" json:"batch_number"`
+	ExpiredDate *time.Time `json:"expired_date,omitempty"`
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 }
@@ -253,8 +270,13 @@ type InitialStockEntry struct {
 	UnitPrice     float64    `gorm:"type:numeric(15,4);default:0;not null" json:"unit_price"`
 	TotalPrice    float64    `gorm:"type:numeric(15,2);default:0;not null" json:"total_price"`
 	Notes         string     `gorm:"type:text" json:"notes"`
-	CreatedBy     uuid.UUID  `gorm:"type:uuid;not null" json:"created_by"`
-	CreatedByName string     `gorm:"size:100" json:"created_by_name"`
+	DocNo         string     `gorm:"size:50;index" json:"doc_no"`
+	BatchNumber   string     `gorm:"size:100" json:"batch_number"`
+	ExpiredDate   *time.Time `json:"expired_date,omitempty"`
+	Status        string     `gorm:"size:20;default:'POSTED';index" json:"status"` // POSTED, CANCELLED
+	DocCancel
+	CreatedBy     uuid.UUID `gorm:"type:uuid;not null" json:"created_by"`
+	CreatedByName string    `gorm:"size:100" json:"created_by_name"`
 
 	Warehouse *Warehouse `gorm:"foreignKey:WarehouseID" json:"warehouse,omitempty"`
 	Product   *Product   `gorm:"foreignKey:ProductID" json:"product,omitempty"`
@@ -269,7 +291,7 @@ type ProductBatch struct {
 	ProductID   uuid.UUID `gorm:"type:uuid;not null;index" json:"product_id"`
 	BatchNumber string    `gorm:"size:100;not null;index" json:"batch_number"`
 	ExpiredDate time.Time `gorm:"not null;index" json:"expired_date"`
-	// Barcode expired (KODE/BATCH/YYMMDD), dibuat saat Admin memverifikasi faktur pembelian & mengisi ED
+	// Barcode expired (YYMMDDBATCH; data lama KODE/BATCH/YYMMDD), dibuat saat Admin memverifikasi faktur pembelian & mengisi ED
 	ExpiryBarcode string     `gorm:"size:150;index" json:"expiry_barcode"`
 	InitialQty    float64    `gorm:"type:numeric(15,4);default:0" json:"initial_qty"`
 	CurrentQty    float64    `gorm:"type:numeric(15,4);default:0" json:"current_qty"`

@@ -27,6 +27,7 @@ class SalesCustomer {
 class SalesProduct {
   final String id, code, name, unitId, unitName, category, drugClass, brand, rack;
   final double price, stock, minPrice;
+  final double weight; // gram per satuan terkecil, 0 = belum diisi
 
   SalesProduct.fromJson(Map<String, dynamic> j)
       : id = j['id'] ?? '',
@@ -39,6 +40,7 @@ class SalesProduct {
         brand = j['brand'] ?? '',
         rack = j['rack'] ?? '',
         minPrice = _d(j['min_price']),
+        weight = _d(j['weight']),
         price = _d(j['price']),
         stock = _d(j['stock']);
 }
@@ -77,12 +79,13 @@ class SalesOrderRow {
 
 class SalesOrderLine {
   final String productName, unitName;
-  final double qty, price, subtotal;
+  final double qty, price, subtotal, unitWeight;
 
   SalesOrderLine.fromJson(Map<String, dynamic> j)
       : productName = (j['product'] as Map?)?['name'] ?? '',
         unitName = (j['unit'] as Map?)?['name'] ?? '',
         qty = _d(j['qty']),
+        unitWeight = _d(j['unit_weight']),
         price = _d(j['unit_price']),
         subtotal = _d(j['total_amount']);
 }

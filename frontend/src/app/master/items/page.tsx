@@ -30,6 +30,8 @@ import {
 import { api, formatCurrency } from "@/lib/api";
 import { MasterToolbarButtons } from "@/components/common/MasterToolbarButtons";
 import ImportBarcodeModal from "@/components/master/ImportBarcodeModal";
+import ItemWeightModal from "@/components/master/ItemWeightModal";
+import { fmtWeight } from "@/components/common/Weight";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
 
 export default function ItemListPage() {
@@ -89,6 +91,7 @@ export default function ItemListPage() {
   // Modal states for extra toolbar buttons
   const [showUnitCheckModal, setShowUnitCheckModal] = useState(false);
   const [showBarcodeImport, setShowBarcodeImport] = useState(false);
+  const [showWeights, setShowWeights] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showApplyMarginModal, setShowApplyMarginModal] = useState(false);
   const [marginProfitInput, setMarginProfitInput] = useState("");
@@ -296,6 +299,7 @@ export default function ItemListPage() {
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["products-list"] });
     },
+    onError: (err: any) => alert("Gagal menyalin item: " + (err.response?.data?.message || err.message)),
   });
 
   const selectedItem = items.find((i: any) => i.id === selectedItemID);
@@ -602,6 +606,15 @@ export default function ItemListPage() {
 
                 <button
                   type="button"
+                  onClick={() => setShowWeights(true)}
+                  className="h-6 px-3 bg-white hover:bg-slate-50 border border-slate-300 rounded text-slate-700 text-xs font-semibold transition shadow-2xs flex items-center gap-1"
+                  title="Isi berat banyak item sekaligus (gram per satuan terkecil)"
+                >
+                  <span>Isi Berat</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setShowApplyMarginModal(true)}
                   className="h-6 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-semibold transition shadow-2xs flex items-center gap-1.5 active:scale-95 cursor-pointer"
                   title="Update Otomatis Seluruh Harga Jual Sesuai Margin Profit (Tanpa Set Satu-Satu)"
@@ -645,6 +658,7 @@ export default function ItemListPage() {
                 <th className="py-2 px-3 border-r border-slate-300 text-right">Stok Fisik</th>
                 {/* Column 7: Satuan */}
                 <th className="py-2 px-2.5 border-r border-slate-300">Satuan</th>
+                <th className="py-2 px-3 border-r border-slate-300 text-right" title="Berat 1 satuan terkecil">Berat</th>
                 {/* Column 8: Jenis */}
                 <th className="py-2 px-3 border-r border-slate-300">Jenis</th>
                 {/* Column 9: Merek */}
@@ -665,14 +679,14 @@ export default function ItemListPage() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={14} className="py-16 text-center text-slate-500">
+                  <td colSpan={15} className="py-16 text-center text-slate-500">
                     <div className="w-7 h-7 border-3 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
                     <span className="font-medium text-xs">Memuat daftar item...</span>
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={14} className="py-16 text-center text-slate-400">
+                  <td colSpan={15} className="py-16 text-center text-slate-400">
                     <p className="font-semibold text-xs text-slate-600">Tidak ada data item yang sesuai filter.</p>
                     <p className="text-[11px] text-slate-400 mt-1">Coba ubah kata kunci atau bersihkan parameter pencarian.</p>
                     <button
@@ -746,6 +760,10 @@ export default function ItemListPage() {
                       {/* Column 7: Satuan */}
                       <td className="py-1.5 px-2.5 border-r border-slate-200 text-slate-600">
                         {item.base_unit?.code || "PCS"}
+                      </td>
+
+                      <td className="py-1.5 px-3 border-r border-slate-200 text-right text-slate-700">
+                        {Number(item.weight) > 0 ? fmtWeight(item.weight) : ["JASA", "BIAYA", "NON_INVENTORY"].includes(String(item.type).toUpperCase()) ? "-" : <span className="text-amber-700">Belum diisi</span>}
                       </td>
 
                       {/* Column 8: Jenis */}
@@ -876,6 +894,11 @@ export default function ItemListPage() {
       {/* =========================================================================
           MODAL: VALIDASI SATUAN SALAH
          ========================================================================= */}
+      {showWeights && (
+        <ItemWeightModal onClose={() => setShowWeights(false)} onDone={() => {
+          ["products", "products-list", "unit-weights"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+        }} />
+      )}
       {showBarcodeImport && (
         <ImportBarcodeModal onClose={() => setShowBarcodeImport(false)} onDone={() => queryClient.invalidateQueries({ queryKey: ["products"] })} />
       )}

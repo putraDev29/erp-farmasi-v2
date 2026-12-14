@@ -133,6 +133,7 @@ const PAGE_MODULES: [string, string][] = [
   ["/settings/numbering", "Pengaturan Nomor Transaksi dan Master"],
   ["/settings/audit-logs", "Akses Log Aktivitas"],
   ["/settings/login-activity", "Aktivitas Login"],
+  ["/settings/whatsapp", "Persetujuan & WhatsApp"],
   ["/settings/open-modules", "Akses Daftar Modul Terbuka"],
   ["/settings/import", "Import Data"],
   ["/settings/database", "Restore Database"],

@@ -14,13 +14,14 @@ import {
   X,
 } from "lucide-react";
 import { api, formatDate } from "@/lib/api";
+import { BatchSelect } from "@/components/inventory/StockDocParts";
 import ItemSearchModal from "@/components/inventory/ItemSearchModal";
 
 export default function NewTransferPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [dateStr, setDateStr] = useState("18/11/2026 19:42:31");
+  const [dateStr, setDateStr] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [selectedOrderNo, setSelectedOrderNo] = useState("");
   const [fromWarehouseId, setFromWarehouseId] = useState("");
@@ -47,6 +48,8 @@ export default function NewTransferPage() {
       return res.data?.data || [];
     },
   });
+
+  const openOrders = transferOrders.filter((o: any) => o.status !== "COMPLETED" && o.status !== "CANCELLED");
 
   React.useEffect(() => {
     if (warehouses.length > 0) {
@@ -81,12 +84,13 @@ export default function NewTransferPage() {
     setToWarehouseId(ord.to_warehouse_id);
 
     if (ord.items && ord.items.length > 0) {
-      const orderItems = ord.items.map((it: any) => ({
+      const orderItems = ord.items.filter((it: any) => (it.qty || 0) - (it.received_qty || 0) > 0).map((it: any) => ({
         product_id: it.product_id,
         product_code: it.product_code || it.product?.code,
         product_name: it.product_name || it.product?.name,
         brand: it.brand || "-",
-        qty: Math.max(1, (it.qty || 1) - (it.received_qty || 0)),
+        qty: (it.qty || 0) - (it.received_qty || 0),
+        batch: null,
         unit_id: it.unit_id,
         unit_name: it.unit_name || "PCS",
       }));
@@ -98,18 +102,16 @@ export default function NewTransferPage() {
   const handleAddItemFromPicker = (selectedProducts: any[]) => {
     const newItems = [...items];
     selectedProducts.forEach((p) => {
-      const exists = newItems.find((it) => it.product_id === p.id);
-      if (!exists) {
-        newItems.push({
-          product_id: p.id,
-          product_code: p.code,
-          product_name: p.name,
-          brand: p.brand?.name || "-",
-          qty: 1,
-          unit_id: p.base_unit_id || null,
-          unit_name: p.unit_name || p.unit?.name || "PCS",
-        });
-      }
+      // Obat yang sama boleh lebih dari satu baris (batch berbeda)
+      newItems.push({
+        product_id: p.id,
+        product_code: p.code,
+        product_name: p.name,
+        brand: p.brand?.name || "-",
+        qty: 1,
+        batch: null,
+        unit_name: p.base_unit?.name || p.unit_name || "PCS",
+      });
     });
     setItems(newItems);
   };
@@ -142,6 +144,7 @@ export default function NewTransferPage() {
       transfer_order_id: selectedOrderId || null,
       from_warehouse_id: fromWarehouseId,
       to_warehouse_id: toWarehouseId,
+      date: dateStr,
       notes,
       items: items.map((it) => ({
         product_id: it.product_id,
@@ -149,8 +152,7 @@ export default function NewTransferPage() {
         product_name: it.product_name,
         brand: it.brand,
         qty: Number(it.qty),
-        unit_id: it.unit_id,
-        unit_name: it.unit_name,
+        ...(it.batch === null || it.batch === undefined ? {} : { batch_number: it.batch }),
       })),
     });
   };
@@ -170,16 +172,6 @@ export default function NewTransferPage() {
           <h1 className="text-sm font-bold text-slate-800">
             Item Transfer Baru
           </h1>
-        </div>
-        <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-          <span>APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-4 h-4 bg-red-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            33
-          </span>
-          <span className="w-5 h-5 bg-emerald-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            A
-          </span>
-          <span>ADMIN2</span>
         </div>
       </div>
 
@@ -207,7 +199,10 @@ export default function NewTransferPage() {
               <label className="w-24 text-slate-600 font-semibold">Keluar Dari :</label>
               <select
                 value={fromWarehouseId}
-                onChange={(e) => setFromWarehouseId(e.target.value)}
+                onChange={(e) => {
+                  setFromWarehouseId(e.target.value);
+                  setItems((prev) => prev.map((it) => ({ ...it, batch: null })));
+                }}
                 className="flex-1 h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500"
               >
                 {warehouses.map((w: any) => (
@@ -223,7 +218,7 @@ export default function NewTransferPage() {
             <div className="flex items-center">
               <label className="w-20 text-slate-600 font-semibold">Tanggal :</label>
               <input
-                type="text"
+                type="date"
                 value={dateStr}
                 onChange={(e) => setDateStr(e.target.value)}
                 className="flex-1 h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500"
@@ -279,6 +274,7 @@ export default function NewTransferPage() {
               <th className="py-1 px-2.5 border-r border-slate-200">Kode</th>
               <th className="py-1 px-2.5 border-r border-slate-200">Keterangan</th>
               <th className="py-1 px-2.5 border-r border-slate-200">Merek</th>
+              <th className="py-1 px-2.5 border-r border-slate-200 w-72">Batch &amp; ED</th>
               <th className="py-1 px-2.5 border-r border-slate-200 text-right w-24">Jumlah</th>
               <th className="py-1 px-2.5 text-center w-24">Satuan</th>
             </tr>
@@ -286,7 +282,7 @@ export default function NewTransferPage() {
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-24 text-center text-slate-400">
+                <td colSpan={7} className="py-24 text-center text-slate-400">
                   No data
                 </td>
               </tr>
@@ -313,11 +309,20 @@ export default function NewTransferPage() {
                     <td className="py-1 px-2.5 border-r border-slate-200 text-slate-600">
                       {it.brand}
                     </td>
+                    <td className="py-0.5 px-1 border-r border-slate-200">
+                      <BatchSelect
+                        productId={it.product_id}
+                        warehouseId={fromWarehouseId}
+                        value={it.batch ?? null}
+                        onChange={(v) => updateItemRow(idx, "batch", v)}
+                        className="w-full h-6 px-1 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </td>
                     <td className="py-0.5 px-1 border-r border-slate-200 text-right">
                       <input
                         type="number"
-                        min="1"
-                        step="1"
+                        min="0"
+                        step="any"
                         value={it.qty}
                         onChange={(e) => updateItemRow(idx, "qty", Number(e.target.value))}
                         className="w-full h-6 px-1.5 text-right border border-slate-300 rounded text-[11px] focus:outline-none focus:border-emerald-500"
@@ -352,12 +357,6 @@ export default function NewTransferPage() {
             title="Hapus Baris"
           >
             <Trash2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            className="h-6 px-2.5 bg-white border border-slate-300 text-slate-700 rounded text-[11px] shadow-2xs"
-          >
-            Data Serial
           </button>
         </div>
 
@@ -414,7 +413,7 @@ export default function NewTransferPage() {
           className="h-6 px-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-red-600 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs"
         >
           <Trash2 className="w-3.5 h-3.5" />
-          <span>Hapus</span>
+          <span>Tutup</span>
         </button>
 
         <button
@@ -461,14 +460,14 @@ export default function NewTransferPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {transferOrders.length === 0 ? (
+                  {openOrders.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-slate-400">
                         Tidak ada pesanan transfer
                       </td>
                     </tr>
                   ) : (
-                    transferOrders.map((ord: any) => (
+                    openOrders.map((ord: any) => (
                       <tr key={ord.id} className="border-b border-slate-100 hover:bg-slate-50">
                         <td className="py-1 px-2 font-medium text-slate-800">{ord.order_no}</td>
                         <td className="py-1 px-2 text-slate-600">{formatDate(ord.date)}</td>

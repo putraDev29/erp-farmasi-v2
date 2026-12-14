@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
-  Pencil,
   Trash2,
   Search,
   ChevronLeft,
@@ -14,6 +13,9 @@ import {
   ChevronLeft as BackIcon,
 } from "lucide-react";
 import { api, formatDate } from "@/lib/api";
+import { CancelDocModal } from "@/components/inventory/StockDocParts";
+import { useAccess } from "@/lib/access";
+import { dt, num } from "@/components/pharma-ui";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
 
 export default function TransfersListPage() {
@@ -32,6 +34,7 @@ export default function TransfersListPage() {
   const [page, setPage] = useState(1);
   const pageSize = 15;
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const { can } = useAccess();
 
   const { data: transfers = [], isLoading } = useQuery({
     queryKey: [
@@ -65,19 +68,7 @@ export default function TransfersListPage() {
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      return await api.delete(`/inventory/transfers/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["transfers"] });
-      setSelectedId(null);
-      setDeleteConfirmOpen(false);
-    },
-    onError: (err: any) => {
-      alert(err.response?.data?.message || "Gagal menghapus item transfer");
-    },
-  });
+  const selected = transfers.find((t: any) => t.id === selectedId);
 
   const sortedTransfers = sortTableData(transfers, sortOption, {
     getCode: (item: any) => item.transfer_no,
@@ -131,21 +122,12 @@ export default function TransfersListPage() {
 
       <button
         type="button"
-        disabled={!selectedId}
-        className="h-6 px-2.5 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
-      >
-        <Pencil className="w-3 h-3 stroke-[2.5]" />
-        <span>Ubah</span>
-      </button>
-
-      <button
-        type="button"
         onClick={() => setDeleteConfirmOpen(true)}
-        disabled={!selectedId}
+        disabled={!selected || selected.status === "CANCELLED" || !can("Transfer Item", "delete")}
         className="h-6 px-2.5 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
       >
         <Trash2 className="w-3 h-3 stroke-[2.5]" />
-        <span>Hapus</span>
+        <span>Batalkan</span>
       </button>
     </div>
   );
@@ -165,16 +147,6 @@ export default function TransfersListPage() {
           <h1 className="text-sm font-bold text-slate-800">
             Daftar Item Transfer
           </h1>
-        </div>
-        <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-          <span>APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-4 h-4 bg-red-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            33
-          </span>
-          <span className="w-5 h-5 bg-emerald-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            A
-          </span>
-          <span>ADMIN2</span>
         </div>
       </div>
 
@@ -282,16 +254,18 @@ export default function TransfersListPage() {
             ) : (
               paginated.map((tr: any) => {
                 const isSelected = selectedId === tr.id;
+                const cancelled = tr.status === "CANCELLED";
                 return (
+                  <React.Fragment key={tr.id}>
                   <tr
-                    key={tr.id}
                     onClick={() => setSelectedId(isSelected ? null : tr.id)}
-                    className={`border-b border-slate-200 cursor-pointer transition ${
+                    className={`border-b border-slate-200 cursor-pointer transition ${cancelled ? "opacity-60 " : ""}${
                       isSelected ? "bg-amber-100" : "hover:bg-slate-50"
                     }`}
                   >
                     <td className="py-1 px-2.5 border-r border-slate-200 font-medium text-slate-800">
                       {tr.transfer_no}
+                      {cancelled && <span className="ml-1 text-rose-600 font-bold">(Dibatalkan)</span>}
                     </td>
                     <td className="py-1 px-2.5 border-r border-slate-200 text-slate-600">
                       {formatDate(tr.date)}
@@ -306,7 +280,7 @@ export default function TransfersListPage() {
                       {tr.notes || "-"}
                     </td>
                     <td className="py-1 px-2.5 border-r border-slate-200 text-slate-600">
-                      {tr.created_by_name || "ADMIN2"}
+                      {tr.created_by_name || "-"}
                     </td>
                     <td className="py-1 px-2.5 border-r border-slate-200 text-slate-600">
                       {tr.updated_by_name || "-"}
@@ -315,6 +289,23 @@ export default function TransfersListPage() {
                       {tr.computer_name || "SERVER"}
                     </td>
                   </tr>
+                  {isSelected && (
+                    <tr className="border-b border-slate-200 bg-amber-50/60">
+                      <td colSpan={8} className="px-4 py-2">
+                        {cancelled && (
+                          <div className="text-rose-700 mb-1">
+                            Dibatalkan {dt(tr.cancelled_at, true)} oleh {tr.cancelled_by_name}: {tr.cancel_reason}
+                          </div>
+                        )}
+                        {(tr.items || []).map((it: any) => (
+                          <div key={it.id} className="text-slate-700">
+                            {it.product_code} · {it.product_name} · Batch <b>{it.batch_number || "-"}</b> · ED {dt(it.expired_date)} · {num(it.qty, 2)} {it.unit_name}
+                          </div>
+                        ))}
+                      </td>
+                    </tr>
+                  )}
+                  </React.Fragment>
                 );
               })
             )}
@@ -325,33 +316,18 @@ export default function TransfersListPage() {
       {/* 5. BOTTOM TOOLBAR */}
       <div className="shrink-0 pt-0.5">{renderToolbar()}</div>
 
-      {/* CONFIRM DELETE MODAL */}
-      {deleteConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-sm border border-slate-200 p-4 text-xs space-y-3">
-            <h3 className="font-bold text-slate-800 text-sm">Hapus Item Transfer</h3>
-            <p className="text-slate-600">
-              Apakah Anda yakin ingin menghapus data item transfer yang dipilih?
-            </p>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setDeleteConfirmOpen(false)}
-                className="h-6 px-3 border border-slate-300 rounded text-slate-600 hover:bg-slate-100 text-xs"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => selectedId && deleteMutation.mutate(selectedId)}
-                disabled={deleteMutation.isPending}
-                className="h-6 px-3 bg-[#ef4444] hover:bg-red-600 text-white font-semibold rounded text-xs transition disabled:opacity-50"
-              >
-                {deleteMutation.isPending ? "Menghapus..." : "Hapus"}
-              </button>
-            </div>
-          </div>
-        </div>
+      {deleteConfirmOpen && selected && (
+        <CancelDocModal
+          title={"Batalkan " + selected.transfer_no}
+          text="Batch yang sama ditarik dari gudang tujuan dan kembali ke gudang asal. Dokumen tetap tersimpan dengan status Dibatalkan."
+          url={`/inventory/transfers/${selected.id}`}
+          onClose={() => setDeleteConfirmOpen(false)}
+          onDone={(msg) => {
+            setDeleteConfirmOpen(false);
+            queryClient.invalidateQueries({ queryKey: ["transfers"] });
+            alert(msg);
+          }}
+        />
       )}
     </div>
   );

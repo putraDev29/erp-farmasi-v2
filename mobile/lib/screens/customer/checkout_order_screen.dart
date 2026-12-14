@@ -8,6 +8,7 @@ import '../../config/app_theme.dart';
 import '../../models/cart_item_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
+import '../../providers/catalog_provider.dart';
 import '../../services/order_service.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_text_field.dart';
@@ -46,13 +47,23 @@ class CheckoutOrderScreen extends StatefulWidget {
 
 class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
   final _notes = TextEditingController();
+  final _address = TextEditingController();
+  final _rx = _SpForm('REGULER'); // pelanggan umum: berkas resep & id pesanan
   final Map<String, _SpForm> _forms = {};
   final List<String> _sent = [];
   bool _sending = false;
 
   @override
+  void initState() {
+    super.initState();
+    _address.text = context.read<AuthProvider>().customer?.address ?? '';
+  }
+
+  @override
   void dispose() {
     _notes.dispose();
+    _address.dispose();
+    _rx.number.dispose();
     for (final f in _forms.values) {
       f.number.dispose();
     }
@@ -93,6 +104,37 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
     }
   }
 
+  /// Pelanggan umum: satu pesanan ke cabang apotek yang dipilih.
+  Future<void> _submitRetail() async {
+    final cart = context.read<CartProvider>();
+    final branch = context.read<CatalogProvider>().branch;
+    final items = cart.items.values.toList();
+    if (items.isEmpty) return;
+    if (branch == null) return _snack('Pilih cabang apotek di Katalog Obat');
+    if (_address.text.trim().isEmpty) return _snack('Isi alamat pengiriman');
+    final needRx = items.any((i) => i.product.isPrescriptionRequired);
+    if (needRx && _rx.files.isEmpty) return _snack('Unggah foto atau PDF resep dokter');
+    setState(() => _sending = true);
+    try {
+      final no = await OrderService.createRetailOrder(
+        id: _rx.orderId,
+        branchId: branch.id,
+        address: _address.text.trim(),
+        notes: _notes.text.trim(),
+        items: items,
+        filePaths: needRx ? _rx.files.map((x) => x.path).toList() : const [],
+      );
+      _sent.add('$no\nCabang: ${branch.name}');
+      cart.clear();
+    } catch (e) {
+      if (mounted) setState(() => _sending = false);
+      return _snack(e.toString().replaceAll('Exception: ', ''));
+    }
+    if (!mounted) return;
+    context.read<AuthProvider>().refreshProfile(); // alamat terbaru
+    await _finish();
+  }
+
   Future<void> _submit() async {
     final cart = context.read<CartProvider>();
     final groups = _groups(cart);
@@ -127,6 +169,10 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
       return _snack('$done${e.toString().replaceAll('Exception: ', '')}');
     }
     if (!mounted) return;
+    await _finish();
+  }
+
+  Future<void> _finish() async {
     setState(() => _sending = false);
     await showDialog<void>(
       context: context,
@@ -193,13 +239,21 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
     );
   }
 
-  Widget _group(String type, List<CartItemModel> items) {
-    final f = _forms.putIfAbsent(type, () => _SpForm(type));
-    return _card([
-      Text(f.special ? 'Surat Pesanan $type' : 'Surat Pesanan', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-      const Divider(height: 14),
-      for (final i in items)
-        Padding(
+  List<Widget> _filePicker(_SpForm f, String what) => [
+        Wrap(spacing: 8, children: [
+          OutlinedButton.icon(icon: const Icon(Icons.photo_camera_outlined, size: 16), label: Text('Foto $what'), onPressed: () => _pick(f, camera: true)),
+          OutlinedButton.icon(icon: const Icon(Icons.attach_file, size: 16), label: const Text('Pilih Berkas'), onPressed: () => _pick(f, camera: false)),
+        ]),
+        for (final x in List.of(f.files))
+          Row(children: [
+            const Icon(Icons.description_outlined, size: 16, color: AppTheme.success),
+            const SizedBox(width: 6),
+            Expanded(child: Text(x.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12))),
+            IconButton(icon: const Icon(Icons.close, size: 16), tooltip: 'Hapus berkas', onPressed: () => setState(() => f.files.remove(x))),
+          ]),
+      ];
+
+  Widget _itemRow(CartItemModel i) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(children: [
             Expanded(
@@ -208,7 +262,14 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
             const SizedBox(width: 8),
             Text(_rp.format(i.total), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
           ]),
-        ),
+        );
+
+  Widget _group(String type, List<CartItemModel> items) {
+    final f = _forms.putIfAbsent(type, () => _SpForm(type));
+    return _card([
+      Text(f.special ? 'Surat Pesanan $type' : 'Surat Pesanan', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+      const Divider(height: 14),
+      for (final i in items) _itemRow(i),
       const SizedBox(height: 10),
       if (f.special)
         Padding(
@@ -235,25 +296,46 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
           },
         ),
         const SizedBox(height: 6),
-        Wrap(spacing: 8, children: [
-          OutlinedButton.icon(icon: const Icon(Icons.photo_camera_outlined, size: 16), label: const Text('Foto SP'), onPressed: () => _pick(f, camera: true)),
-          OutlinedButton.icon(icon: const Icon(Icons.attach_file, size: 16), label: const Text('Pilih Berkas'), onPressed: () => _pick(f, camera: false)),
-        ]),
-        for (final x in List.of(f.files))
-          Row(children: [
-            const Icon(Icons.description_outlined, size: 16, color: AppTheme.success),
-            const SizedBox(width: 6),
-            Expanded(child: Text(x.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12))),
-            IconButton(icon: const Icon(Icons.close, size: 16), tooltip: 'Hapus berkas', onPressed: () => setState(() => f.files.remove(x))),
-          ]),
+        ..._filePicker(f, 'SP'),
       ],
     ]);
+  }
+
+  /// Isi checkout pelanggan umum: cabang, alamat, dan resep bila ada obat keras.
+  List<Widget> _retailCards(List<CartItemModel> items) {
+    final branch = context.watch<CatalogProvider>().branch;
+    final rx = items.where((i) => i.product.isPrescriptionRequired).toList();
+    return [
+      _card([
+        const Text('Cabang Apotek', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+        Text(branch?.name ?? 'Belum dipilih', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+        if ((branch?.address ?? '').isNotEmpty) Text(branch!.address, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+        const SizedBox(height: 10),
+        CustomTextField(label: 'Alamat Pengiriman *', hint: 'Jalan, nomor rumah, kelurahan, kota', controller: _address, maxLines: 2),
+      ]),
+      if (items.isNotEmpty)
+        _card([
+          const Text('Obat Dipesan', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          const Divider(height: 14),
+          for (final i in items) _itemRow(i),
+        ]),
+      if (rx.isNotEmpty)
+        _card([
+          const Text('Resep Dokter *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text('Obat keras (label merah) wajib resep: ${rx.map((i) => i.product.name).join(', ')}. Apoteker memeriksa resep sebelum pesanan diproses.',
+              style: const TextStyle(fontSize: 12, color: AppTheme.error, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          ..._filePicker(_rx, 'Resep'),
+        ]),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     final cust = context.watch<AuthProvider>().customer;
     final cart = context.watch<CartProvider>();
+    final public = cust?.isPublic ?? false;
     final groups = _groups(cart);
     final noApj = (cust?.apjName ?? '').isEmpty || (cust?.apjSipaNumber ?? '').isEmpty;
 
@@ -268,7 +350,7 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
             child: AbsorbPointer(
               absorbing: _sending,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _card([
+                if (public) ..._retailCards(cart.items.values.toList()) else _card([
                   Text(cust?.name ?? 'Data usaha belum diisi', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                   if ((cust?.address ?? '').isNotEmpty)
                     Text([cust!.address, cust.city].where((s) => (s ?? '').isNotEmpty).join(', '), style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
@@ -277,7 +359,7 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
                   if (cust != null && !cust.isVerified)
                     const Text('Data usaha belum terverifikasi. Admin memeriksanya sebelum pesanan diproses.', style: TextStyle(fontSize: 12, color: AppTheme.warning)),
                 ]),
-                for (final e in groups.entries) _group(e.key, e.value),
+                if (!public) for (final e in groups.entries) _group(e.key, e.value),
                 _card([
                   CustomTextField(label: 'Catatan (opsional)', hint: 'Misalnya jam penerimaan barang', controller: _notes, maxLines: 2),
                   const SizedBox(height: 12),
@@ -285,11 +367,12 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
                     const Expanded(child: Text('Total', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
                     Text(_rp.format(cart.grandTotal), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
                   ]),
+                  if (public) const Text('Dibayar saat obat diterima.', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                 ]),
                 CustomButton(
-                  text: groups.length > 1 ? 'Kirim ${groups.length} Pesanan' : 'Kirim Pesanan',
+                  text: groups.length > 1 && !public ? 'Kirim ${groups.length} Pesanan' : 'Kirim Pesanan',
                   isLoading: _sending,
-                  onPressed: groups.isEmpty ? null : _submit,
+                  onPressed: groups.isEmpty ? null : public ? _submitRetail : _submit,
                 ),
               ]),
             ),

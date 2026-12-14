@@ -3,7 +3,7 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FileSpreadsheet, Download, Printer } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDate, openApiFile } from "@/lib/api";
 
 export default function SalesReportPage() {
   const { data: sales, isLoading } = useQuery({
@@ -27,15 +27,13 @@ export default function SalesReportPage() {
         </div>
 
         {/* Excel Export Button */}
-        <a
-          href="http://localhost:8080/api/v1/reports/sales/excel"
-          target="_blank"
-          rel="noreferrer"
+        <button type="button"
+          onClick={() => openApiFile("/reports/sales/excel").catch(() => alert("File gagal dibuka"))}
           className="flex items-center gap-1.5 px-3 h-6 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold transition shadow-2xs w-fit"
         >
           <Download className="w-3.5 h-3.5" />
           <span>Ekspor ke Excel (.xlsx)</span>
-        </a>
+        </button>
       </div>
 
       {/* Summary KPI Cards */}
@@ -85,14 +83,12 @@ export default function SalesReportPage() {
                   <td className="py-3 px-4 text-emerald-600 font-semibold">{formatCurrency(s.paid_amount)}</td>
                   <td className="py-3 px-4 text-amber-600 font-bold">{formatCurrency(s.remaining_amount)}</td>
                   <td className="py-3 px-4 text-right">
-                    <a
-                      href={`http://localhost:8080/api/v1/reports/invoices/${s.id}/pdf`}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button type="button"
+                      onClick={() => openApiFile(`/reports/invoices/${s.id}/pdf`).catch(() => alert("File gagal dibuka"))}
                       className="text-emerald-600 hover:text-emerald-700 font-semibold"
                     >
                       Cetak
-                    </a>
+                    </button>
                   </td>
                 </tr>
               ))

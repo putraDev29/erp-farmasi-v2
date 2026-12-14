@@ -52,6 +52,7 @@ func main() {
 	database.EnsureDriverRole(db)
 	handlers.StartFulfillmentWatcher()
 	handlers.StartCustomerReleaseWatcher()
+	handlers.StartWhatsApp(cfg)
 
 	// Initialize Gin Router
 	r := routes.SetupRouter(cfg)

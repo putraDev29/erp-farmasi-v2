@@ -31,6 +31,12 @@ func HeldQty(tx *gorm.DB, warehouseID, productID, exceptSaleID uuid.UUID) (float
 	return q, err
 }
 
+// ExpiredStockSQL: subquery stok kedaluwarsa untuk kolom produk & syarat tambahan (alias batch: xb).
+func ExpiredStockSQL(productCol, extra string) string {
+	return "(SELECT COALESCE(SUM(xb.current_qty), 0) FROM product_batches xb WHERE xb.deleted_at IS NULL AND xb.current_qty > 0 " +
+		"AND (xb.expired_date AT TIME ZONE 'Asia/Jakarta')::date < (now() AT TIME ZONE 'Asia/Jakarta')::date AND xb.product_id = " + productCol + extra + ")"
+}
+
 type HeldStock struct {
 	WarehouseID uuid.UUID
 	ProductID   uuid.UUID

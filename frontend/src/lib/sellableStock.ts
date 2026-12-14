@@ -2,11 +2,12 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-// Stok satu obat di satu gudang, dalam satuan dasar. available = stock - held (ditahan nota di Picker/Checker).
+// Stok satu obat di satu gudang, dalam satuan dasar. available = stock - held (ditahan nota di Picker/Checker) - expired (lewat ED).
 interface SellableStock {
   product_id: string;
   stock: number;
   held: number;
+  expired?: number;
   available: number;
   units: Record<string, number>; // isi satuan dasar per satuan lain
 }
@@ -98,7 +99,7 @@ export function useStockLimit<T extends StockRow>(opts: {
     }
     const unitId = itemsRef.current.find((it) => it.product_id === prod.id)?.unit_id || prod.base_unit_id || "";
     if (s && maxOrderQty(s, itemsRef.current, { product_id: prod.id, unit_id: unitId }, -1) >= 1) return s;
-    const held = s?.held ? `\n(Stok ${s.stock}, ditahan nota lain ${s.held})` : "";
+    const held = s?.held || s?.expired ? `\n(Stok ${s.stock}, ditahan nota lain ${s.held || 0}, kedaluwarsa ${s.expired || 0})` : "";
     alert(
       (s?.available || 0) <= 0
         ? `Stok ${prod.name} habis, tidak bisa ditambahkan.${held}`

@@ -77,9 +77,14 @@ func ownCustomer(c *gin.Context) *models.Customer {
 }
 
 // marketplaceWarehouse: gudang pengirim pesanan aplikasi = Gudang Utama, atau gudang dengan stok terbanyak.
-func marketplaceWarehouse(companyID uuid.UUID) *models.Warehouse {
+// branchID diisi = hanya gudang cabang itu.
+func marketplaceWarehouse(companyID uuid.UUID, branchID *uuid.UUID) *models.Warehouse {
 	var w models.Warehouse
-	if database.DB.Where("is_active = true AND branch_id IN (SELECT id FROM branches WHERE company_id = ? AND deleted_at IS NULL)", companyID).
+	q := database.DB
+	if branchID != nil {
+		q = q.Where("branch_id = ?", *branchID)
+	}
+	if q.Where("is_active = true AND branch_id IN (SELECT id FROM branches WHERE company_id = ? AND deleted_at IS NULL)", companyID).
 		Order("(name ILIKE 'gudang utama%') DESC, (SELECT COALESCE(SUM(qty), 0) FROM stock_balances sb WHERE sb.warehouse_id = warehouses.id) DESC").
 		Limit(1).Take(&w).Error != nil {
 		return nil
@@ -100,29 +105,41 @@ type customerProduct struct {
 	CategoryName string    `json:"category_name"`
 	DrugClass    string    `json:"drug_class"`
 	ImageURL     string    `json:"image_url"`
-	SPType       string    `json:"sp_type" gorm:"-"` // REGULER atau golongan yang wajib SP tersendiri
+	SPType       string    `json:"sp_type" gorm:"-"`                  // REGULER atau golongan yang wajib SP tersendiri
+	NeedsRx      bool      `json:"is_prescription_required" gorm:"-"` // pelanggan umum: obat keras wajib resep
 }
 
-// customerProducts: obat yang dijual ke pelanggan PBF. Golongan khusus hanya tampil bila jenis SP-nya aktif.
-func customerProducts(companyID, warehouseID uuid.UUID, where string, args ...interface{}) ([]customerProduct, error) {
+// customerProducts: obat yang dijual ke pelanggan aplikasi.
+// PBF: golongan khusus hanya tampil bila jenis SP-nya aktif. Pelanggan umum (retail): golongan ketat tidak dijual online.
+func customerProducts(companyID, warehouseID uuid.UUID, retail bool, where string, args ...interface{}) ([]customerProduct, error) {
 	special := make([]string, 0, len(specialSPClass))
 	for k := range specialSPClass {
 		special = append(special, k)
 	}
-	all := append([]interface{}{warehouseID, warehouseID, companyID, special, companyID}, args...)
+	rule := ` AND COALESCE(p.distribution_channel, 'ALL') <> 'APOTEK_ONLY'
+			AND (UPPER(COALESCE(p.drug_classification, '')) NOT IN ? OR EXISTS (SELECT 1 FROM sp_types t WHERE t.company_id = ? AND t.deleted_at IS NULL
+				AND t.is_active = true AND t.for_sales = true AND UPPER(t.drug_classification) = UPPER(p.drug_classification)))`
+	ruleArgs := []interface{}{special, companyID}
+	if retail {
+		rule = ` AND COALESCE(p.distribution_channel, 'ALL') <> 'PBF_ONLY' AND p.is_sold_in_pharmacy = true AND COALESCE(p.sales_status, 'MASIH_DIJUAL') = 'MASIH_DIJUAL'
+			AND UPPER(COALESCE(p.drug_classification, '')) NOT IN ?`
+		ruleArgs = []interface{}{strictRxClasses}
+	}
+	all := append(append([]interface{}{warehouseID, warehouseID, warehouseID, companyID}, ruleArgs...), args...)
 	var rows []customerProduct
 	err := database.DB.Raw(`SELECT p.id, p.code, p.name, COALESCE(p.barcode, '') AS barcode, p.base_unit_id AS unit_id, COALESCE(u.name, 'Pcs') AS unit_name, p.selling_price,
 			GREATEST(0, COALESCE((SELECT SUM(sb.qty - sb.reserved_qty) FROM stock_balances sb WHERE sb.product_id = p.id AND sb.warehouse_id = ?), 0)
-			- ` + services.HeldStockSQL("p.id", " AND hs.warehouse_id = ?") + `) AS stock,
+			- `+services.HeldStockSQL("p.id", " AND hs.warehouse_id = ?")+` - `+services.ExpiredStockSQL("p.id", " AND xb.warehouse_id = ?")+`) AS stock,
 			COALESCE(b.name, '') AS brand_name, COALESCE(cat.name, '') AS category_name, UPPER(COALESCE(p.drug_classification, '')) AS drug_class,
 			COALESCE((SELECT pi.image_url FROM product_images pi WHERE pi.product_id = p.id AND pi.deleted_at IS NULL ORDER BY pi.order_index LIMIT 1), '') AS image_url
 		FROM products p LEFT JOIN units u ON u.id = p.base_unit_id LEFT JOIN categories cat ON cat.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id
-		WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.is_active = true AND p.base_unit_id IS NOT NULL AND p.selling_price > 0
-			AND COALESCE(p.distribution_channel, 'ALL') <> 'APOTEK_ONLY'
-			AND (UPPER(COALESCE(p.drug_classification, '')) NOT IN ? OR EXISTS (SELECT 1 FROM sp_types t WHERE t.company_id = ? AND t.deleted_at IS NULL
-				AND t.is_active = true AND t.for_sales = true AND UPPER(t.drug_classification) = UPPER(p.drug_classification)))`+where, all...).Scan(&rows).Error
+		WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.is_active = true AND p.base_unit_id IS NOT NULL AND p.selling_price > 0`+rule+where, all...).Scan(&rows).Error
 	for i := range rows {
 		rows[i].SPType = "REGULER"
+		if retail {
+			rows[i].NeedsRx = needsRx(rows[i].DrugClass)
+			continue
+		}
 		if sp, ok := specialSPClass[rows[i].DrugClass]; ok {
 			rows[i].SPType = sp
 		}
@@ -130,12 +147,13 @@ func customerProducts(companyID, warehouseID uuid.UUID, where string, args ...in
 	return rows, err
 }
 
-// GET /customer-app/products?search=&category_id=
+// GET /customer-app/products?search=&category_id=&branch_id= (branch_id wajib untuk pelanggan umum)
 func (h *SalesHandler) CustomerAppProducts(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
-	wh := marketplaceWarehouse(companyID)
+	retail := isApotekCompany(database.DB, companyID)
+	wh, whMsg := orderWarehouse(companyID, retail, c.Query("branch_id"))
 	if wh == nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gudang belum diatur", nil)
+		utils.SendError(c, http.StatusBadRequest, whMsg, nil)
 		return
 	}
 	where, args := "", []interface{}{}
@@ -147,7 +165,7 @@ func (h *SalesHandler) CustomerAppProducts(c *gin.Context) {
 		where += " AND p.category_id = ?"
 		args = append(args, id)
 	}
-	rows, err := customerProducts(companyID, wh.ID, where+" ORDER BY p.name LIMIT 200", args...)
+	rows, err := customerProducts(companyID, wh.ID, retail, where+" ORDER BY p.name LIMIT 200", args...)
 	if err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat obat", err.Error())
 		return
@@ -163,6 +181,8 @@ type customerOrderReq struct {
 	SPSource string    `json:"sp_source"`
 	SPNumber string    `json:"sp_number"`
 	SPDate   string    `json:"sp_date"`
+	BranchID string    `json:"branch_id"` // pelanggan umum: cabang apotek yang dipilih
+	Address  string    `json:"address"`   // pelanggan umum: alamat pengiriman
 	Notes    string    `json:"notes"`
 	Items    []struct {
 		ProductID uuid.UUID `json:"product_id"`
@@ -170,7 +190,7 @@ type customerOrderReq struct {
 	} `json:"items"`
 }
 
-// POST /customer-app/orders (multipart: data = JSON, files = scan SP). Harga, gudang, jenis SP & pelanggan ditentukan server.
+// POST /customer-app/orders (multipart: data = JSON, files = scan SP, atau resep untuk pelanggan umum). Harga, gudang, jenis SP & pelanggan ditentukan server.
 func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	userID := c.MustGet("user_id").(uuid.UUID)
@@ -204,6 +224,24 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 	req.SPNumber = strings.TrimSpace(req.SPNumber)
 	files := form.File["files"]
 	spDate := time.Now()
+	retail := isApotekCompany(database.DB, companyID)
+	if retail {
+		// Pelanggan umum tidak memakai SP; berkas yang dikirim adalah resep
+		req.SPSource, req.SPNumber = "", ""
+		if req.Address = strings.TrimSpace(req.Address); req.Address == "" {
+			req.Address = strings.TrimSpace(cust.Address)
+		}
+		if req.Address == "" {
+			bad("Isi alamat pengiriman")
+			return
+		}
+		for _, f := range files {
+			if _, ok := utils.UploadExt(f.Filename, utils.SPExts); !ok {
+				bad("Berkas resep harus PDF, JPG, atau PNG")
+				return
+			}
+		}
+	}
 	switch req.SPSource {
 	case spUpload:
 		if len(files) == 0 || req.SPNumber == "" {
@@ -237,13 +275,15 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 	case spAuto:
 		files = nil
 	default:
-		bad("Pilih cara melampirkan Surat Pesanan")
-		return
+		if !retail {
+			bad("Pilih cara melampirkan Surat Pesanan")
+			return
+		}
 	}
 
-	wh := marketplaceWarehouse(companyID)
+	wh, whMsg := orderWarehouse(companyID, retail, req.BranchID)
 	if wh == nil {
-		bad("Gudang belum diatur. Hubungi Admin.")
+		bad(whMsg)
 		return
 	}
 	qty := map[uuid.UUID]float64{}
@@ -258,7 +298,7 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 		}
 		qty[it.ProductID] += it.Qty
 	}
-	prods, err := customerProducts(companyID, wh.ID, " AND p.id IN ? ORDER BY p.name", ids)
+	prods, err := customerProducts(companyID, wh.ID, retail, " AND p.id IN ? ORDER BY p.name", ids)
 	if err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memeriksa obat", err.Error())
 		return
@@ -269,6 +309,7 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 	}
 	spType := prods[0].SPType
 	total := 0.0
+	rx := "" // obat keras pertama: wajib resep
 	lines := make([]saleLine, 0, len(prods))
 	for _, p := range prods {
 		if p.SPType != spType {
@@ -279,12 +320,27 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 			bad(fmt.Sprintf("Stok %s tinggal %g %s. Kurangi jumlahnya di keranjang.", p.Name, max(p.Stock, 0), p.UnitName))
 			return
 		}
+		if p.NeedsRx && rx == "" {
+			rx = p.Name
+		}
 		total += qty[p.ID] * p.SellingPrice
 		lines = append(lines, saleLine{ProductID: p.ID, Qty: qty[p.ID], UnitPrice: p.SellingPrice})
 	}
 	if spType != "REGULER" && req.SPSource == spAuto {
 		bad("Obat " + spType + " wajib memakai SP asli yang ditandatangani Apoteker. Unggah foto atau PDF SP tersebut.")
 		return
+	}
+
+	if retail {
+		if rx != "" && len(files) == 0 {
+			bad("Unggah resep dokter: " + rx + " adalah obat keras (label merah)")
+			return
+		}
+		if rx == "" {
+			files = nil
+		} else {
+			spType, req.SPSource = docResep, docResep
+		}
 	}
 
 	var saved []string // berkas yang harus dihapus bila transaksi gagal
@@ -313,6 +369,15 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 			ComputerName: "HP Pelanggan", CreatedBy: userID,
 		}
 		so.ID = req.ID
+		if retail {
+			// Eceran: tidak ada tempo, dibayar saat barang diterima
+			so.PaymentStatus, so.CustomerSPDate, so.ExpectedDate = "UNPAID", nil, &spDate
+			if req.Address != cust.Address {
+				if err := tx.Model(&models.Customer{}).Where("id = ?", cust.ID).Update("address", req.Address).Error; err != nil {
+					return err
+				}
+			}
+		}
 		if err := tx.Create(&so).Error; err != nil {
 			return err
 		}
@@ -327,9 +392,13 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return err
 		}
+		docType, prefix, label := "SURAT_PESANAN", "SP_", "SP"
+		if retail {
+			docType, prefix, label = docResep, "RX_", "Resep"
+		}
 		attach := func(name, stored, mime, notes string, size int64) error {
 			now := time.Now()
-			return tx.Create(&models.DocumentAttachment{CompanyID: companyID, EntityType: "sales_order", EntityID: so.ID, DocumentType: "SURAT_PESANAN",
+			return tx.Create(&models.DocumentAttachment{CompanyID: companyID, EntityType: "sales_order", EntityID: so.ID, DocumentType: docType,
 				UploadMode: "SINGLE", FileName: stored, OriginalName: name, FilePath: "/uploads/documents/" + stored, FileSize: size, MimeType: mime,
 				Notes: notes, UploadedBy: &userID, ApprovalStatus: "APPROVED", ApprovedBy: &userID, ApprovedAt: &now}).Error
 		}
@@ -353,9 +422,9 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 		for _, f := range files {
 			ext, okExt := utils.UploadExt(f.Filename, utils.SPExts)
 			if !okExt {
-				return fmt.Errorf("berkas SP harus PDF, JPG, atau PNG")
+				return fmt.Errorf("berkas %s harus PDF, JPG, atau PNG", label)
 			}
-			stored := "SP_" + uuid.NewString() + ext
+			stored := prefix + uuid.NewString() + ext
 			path := filepath.Join(dir, stored)
 			saved = append(saved, path)
 			if err := c.SaveUploadedFile(f, path); err != nil {
@@ -365,7 +434,7 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 			if mime == "" {
 				mime = "image/jpeg"
 			}
-			if err := attach(filepath.Base(f.Filename), stored, mime, "SP diunggah pelanggan dari aplikasi", utils.CompressImageFile(path)); err != nil {
+			if err := attach(filepath.Base(f.Filename), stored, mime, label+" diunggah pelanggan dari aplikasi", utils.CompressImageFile(path)); err != nil {
 				return err
 			}
 		}
@@ -386,6 +455,14 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 	spText := "SP otomatis"
 	if req.SPSource == spUpload {
 		spText = "SP diunggah"
+	} else if retail {
+		spText = "tanpa obat keras"
+		if rx != "" {
+			spText = "ada resep, mohon diperiksa"
+		}
+		var branch string
+		database.DB.Raw("SELECT name FROM branches WHERE id = ?", wh.BranchID).Scan(&branch)
+		spText += " • cabang " + branch
 	}
 	services.Realtime.SendToCompanyWeb(companyID, map[string]string{
 		"type": "fulfillment_web", "kind": "marketplace_order", "href": "/ecommerce/orders?focus=" + so.ID.String(), "event": "marketplace_order_new", "level": "info",
@@ -535,6 +612,9 @@ func customerOrderJSON(so *models.SalesOrder) gin.H {
 		"customer_sp_type": so.CustomerSPType, "customer_sp_source": so.CustomerSPSource, "delivery_order_no": so.DeliveryOrderNo,
 		"delivery_courier": so.DeliveryCourier, "delivery_tracking_no": so.DeliveryTrackingNo, "shipping_date": so.WarehouseShippedAt,
 		"received_date": so.ReceivedDate, "received_by": so.ReceivedBy, "notes": so.Notes, "reject_reason": so.RejectReason, "items": items}
+	if so.Warehouse != nil && so.Warehouse.Branch != nil {
+		out["branch_name"] = so.Warehouse.Branch.Name
+	}
 	if so.Sale != nil {
 		out["invoice_no"], out["total_amount"] = so.Sale.InvoiceNo, so.Sale.TotalAmount
 	}
@@ -548,7 +628,7 @@ func (h *SalesHandler) CustomerAppOrders(c *gin.Context) {
 		return
 	}
 	var sos []models.SalesOrder
-	if err := database.DB.Where("customer_id = ?", cust.ID).Preload("Sale").Preload("Items.Product").Preload("Items.Unit").
+	if err := database.DB.Where("customer_id = ?", cust.ID).Preload("Sale").Preload("Warehouse.Branch").Preload("Items.Product").Preload("Items.Unit").
 		Order("created_at DESC").Limit(200).Find(&sos).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat pesanan", err.Error())
 		return
@@ -567,21 +647,21 @@ func ownOrder(c *gin.Context) *models.SalesOrder {
 	}
 	var so models.SalesOrder
 	id, err := uuid.Parse(c.Param("id"))
-	if err != nil || database.DB.Where("id = ? AND customer_id = ?", id, cust.ID).Preload("Sale").Preload("Items.Product").Preload("Items.Unit").First(&so).Error != nil {
+	if err != nil || database.DB.Where("id = ? AND customer_id = ?", id, cust.ID).Preload("Sale").Preload("Warehouse.Branch").Preload("Items.Product").Preload("Items.Unit").First(&so).Error != nil {
 		utils.SendError(c, http.StatusNotFound, "Pesanan tidak ditemukan", nil)
 		return nil
 	}
 	return &so
 }
 
-// GET /customer-app/orders/:id — termasuk berkas Surat Pesanan.
+// GET /customer-app/orders/:id — termasuk berkas Surat Pesanan atau resep.
 func (h *SalesHandler) CustomerAppOrderDetail(c *gin.Context) {
 	so := ownOrder(c)
 	if so == nil {
 		return
 	}
 	var docs []models.DocumentAttachment
-	database.DB.Where("entity_type = 'sales_order' AND entity_id = ? AND document_type = 'SURAT_PESANAN'", so.ID).Order("created_at").Find(&docs)
+	database.DB.Where("entity_type = 'sales_order' AND entity_id = ? AND document_type IN ('SURAT_PESANAN', 'RESEP')", so.ID).Order("created_at").Find(&docs)
 	files := make([]gin.H, 0, len(docs))
 	for _, d := range docs {
 		files = append(files, gin.H{"id": d.ID, "name": d.OriginalName, "path": d.FilePath})

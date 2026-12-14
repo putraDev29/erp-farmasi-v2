@@ -75,6 +75,7 @@ var apiRules = []apiRule{
 
 	// --- Master data: GET dipakai sebagai pilihan di banyak form → cukup login ---
 	{pat: "/products/apply-margin-profit", write: m("Daftar Item"), act: "edit"},
+	{pat: "/products/weights", read: m("Daftar Item"), write: m("Daftar Item"), act: "edit"},
 	{pat: "/products/barcode-import", write: m("Daftar Item", "Item Baru"), act: "create"},
 	{pat: "/products/upload", write: m("Daftar Item", "Item Baru"), act: "open"},
 	{pat: "/products", anyR: true, write: m("Daftar Item", "Item Baru")},
@@ -135,6 +136,7 @@ var apiRules = []apiRule{
 	{pat: "/sales/*/receive", write: m("Penjualan", "Pengiriman"), act: "edit", roles: fieldRoles},
 	{pat: "/sales/*/print", read: readSales, write: readSales, act: "open"},
 	{pat: "/sales/*/payment-history", read: readSales},
+	{pat: "/sales/*/whatsapp", read: readSales, write: m("Penjualan"), act: "open"},
 	{pat: "/sales", read: readSales, write: m("Penjualan", "Kasir")},
 	{pat: "/cashier-shifts", read: m("Kasir", "Shift Kasir & Setoran"), write: m("Kasir", "Shift Kasir & Setoran"), act: "open"},
 	{pat: "/sales-incentive", read: m("Insentif Sales"), write: m("Insentif Sales")},
@@ -153,7 +155,9 @@ var apiRules = []apiRule{
 	{pat: "/purchases/returns/*/warehouse-verify", write: m("Retur Beli"), act: "edit", roles: fieldRoles},
 	{pat: "/purchases/returns", read: m("Retur Beli"), write: m("Retur Beli")},
 	{pat: "/purchases/orders/*/receive", write: m("Pesanan Pembelian", "Pembelian", "Item Masuk"), act: "edit", roles: fieldRoles},
+	{pat: "/purchases/orders/*/whatsapp", read: readPO, write: m("Pesanan Pembelian"), act: "open"},
 	{pat: "/purchases/orders", read: readPO, write: m("Pesanan Pembelian")},
+	{pat: "/purchases/*/whatsapp", read: readPurchase, write: m("Pembelian"), act: "open"},
 	{pat: "/purchases/*/receive", write: m("Pembelian", "Item Masuk"), act: "edit", roles: fieldRoles},
 	{pat: "/purchases", read: readPurchase, write: m("Pembelian")},
 

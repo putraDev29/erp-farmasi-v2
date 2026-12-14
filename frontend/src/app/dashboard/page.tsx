@@ -32,7 +32,7 @@ import {
   CartesianGrid,
   Legend,
 } from "recharts";
-import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
+import { api, formatCurrency, formatDate , formatDateOnly, openApiFile } from "@/lib/api";
 import SalesDashboard from "@/components/sales/SalesDashboard";
 
 export default function DashboardPage() {
@@ -963,14 +963,12 @@ export default function DashboardPage() {
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        <a
-                          href={`http://localhost:8080/api/v1/reports/invoices/${s.id}/pdf`}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button type="button"
+                          onClick={() => openApiFile(`/reports/invoices/${s.id}/pdf`).catch(() => alert("File gagal dibuka"))}
                           className="text-emerald-600 hover:text-emerald-700 font-semibold"
                         >
                           Cetak PDF
-                        </a>
+                        </button>
                       </td>
                     </tr>
                   ))
