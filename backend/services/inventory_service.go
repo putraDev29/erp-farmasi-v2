@@ -40,11 +40,18 @@ type StockMutationParams struct {
 	// ExactBatch: barang masuk dicatat persis dengan batch & ED yang diberikan. Bila kosong, stok dicatat
 	// tanpa batch (tidak menebak dari batch lain di gudang tujuan).
 	ExactBatch bool
+	// FromQuarantine: barang keluar mengambil stok karantina lebih dulu (pemusnahan & retur ke supplier).
+	FromQuarantine bool
 }
 
 // isSaleOut: barang keluar ke pelanggan. Obat kedaluwarsa tidak boleh ikut keluar lewat jalur ini.
 func (p StockMutationParams) isSaleOut() bool {
 	return p.MovementType == "OUT" && (p.DocType == "SALE_INVOICE" || p.DocType == "SALES_DELIVERY")
+}
+
+// blocksQuarantine: stok karantina tidak boleh ikut keluar lewat penjualan maupun transfer.
+func (p StockMutationParams) blocksQuarantine() bool {
+	return p.isSaleOut() || p.MovementType == "OUT" && p.DocType == "TRANSFER_OUT"
 }
 
 var wib = time.FixedZone("WIB", 7*3600)
@@ -55,21 +62,20 @@ func IsExpired(exp time.Time) bool {
 	return exp.Before(time.Date(y, m, d, 0, 0, 0, 0, wib))
 }
 
-// ExpiredStock: stok kedaluwarsa per gudang & obat (batch yang ED-nya sudah lewat).
-func ExpiredStock(tx *gorm.DB, productIDs []uuid.UUID) ([]HeldStock, error) {
+// BlockedStock: stok yang tidak boleh dijual (kedaluwarsa atau dikarantina) per gudang & obat.
+func BlockedStock(tx *gorm.DB, productIDs []uuid.UUID) ([]HeldStock, error) {
 	var rows []HeldStock
 	if len(productIDs) == 0 {
 		return rows, nil
 	}
-	err := tx.Raw(`SELECT warehouse_id, product_id, SUM(current_qty) AS qty FROM product_batches
-		WHERE deleted_at IS NULL AND current_qty > 0 AND (expired_date AT TIME ZONE 'Asia/Jakarta')::date < (now() AT TIME ZONE 'Asia/Jakarta')::date
-		AND product_id IN ? GROUP BY warehouse_id, product_id`, productIDs).Scan(&rows).Error
+	err := tx.Raw("SELECT xb.warehouse_id, xb.product_id, SUM("+blockedExpr+") AS qty FROM product_batches xb WHERE xb.deleted_at IS NULL AND xb.current_qty > 0 AND xb.product_id IN ? GROUP BY 1, 2", productIDs).
+		Scan(&rows).Error
 	return rows, err
 }
 
-// ExpiredQty: stok kedaluwarsa satu obat di satu gudang.
-func ExpiredQty(tx *gorm.DB, warehouseID, productID uuid.UUID) (float64, error) {
-	rows, err := ExpiredStock(tx, []uuid.UUID{productID})
+// BlockedQty: stok kedaluwarsa & karantina satu obat di satu gudang.
+func BlockedQty(tx *gorm.DB, warehouseID, productID uuid.UUID) (float64, error) {
+	rows, err := BlockedStock(tx, []uuid.UUID{productID})
 	q := 0.0
 	for _, r := range rows {
 		if r.WarehouseID == warehouseID {
@@ -169,6 +175,13 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 			}
 			if params.isSaleOut() {
 				if msg, err := saleExpiryBlock(tx, params, balance.AvailableQty); err != nil {
+					return nil, nil, err
+				} else if msg != "" {
+					return nil, nil, errors.New(msg)
+				}
+			}
+			if params.DocType == "TRANSFER_OUT" && !params.StrictBatch {
+				if msg, err := quarantineShort(tx, params, balance.AvailableQty); err != nil {
 					return nil, nil, err
 				} else if msg != "" {
 					return nil, nil, errors.New(msg)
@@ -346,6 +359,12 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 		}
 		for i, b := range batches {
 			current[i], picked[i] = b.CurrentQty, pickedQty[b.BatchNumber]
+			switch q := min(b.QuarantineQty, b.CurrentQty); {
+			case params.blocksQuarantine():
+				current[i] -= q
+			case !params.FromQuarantine: // stok bebas dipakai dulu, karantina paling akhir
+				picked[i] += q
+			}
 		}
 		take := planBatchTake(current, picked, params.Qty)
 
@@ -357,7 +376,19 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 			}
 
 			b.CurrentQty -= takeQty
-			tx.Save(b)
+			quarantined := b.QuarantineQty
+			if params.FromQuarantine {
+				b.QuarantineQty = max(b.QuarantineQty-takeQty, 0)
+			}
+			b.QuarantineQty = min(b.QuarantineQty, b.CurrentQty)
+			if err := tx.Save(b).Error; err != nil {
+				return nil, nil, err
+			}
+			if used := quarantined - b.QuarantineQty; used > 0.0001 {
+				if err := LogQuarantine(tx, b, "OUT", used, "", params.Notes, params.DocNo, params.CreatedBy); err != nil {
+					return nil, nil, err
+				}
+			}
 
 			remainingQtyToDeduct -= takeQty
 			expCopy := b.ExpiredDate
@@ -451,8 +482,11 @@ func saleExpiryBlock(tx *gorm.DB, p StockMutationParams, available float64) (str
 		if res.RowsAffected > 0 && IsExpired(b.ExpiredDate) {
 			return fmt.Sprintf("%s batch %s sudah KEDALUWARSA (%s), tidak boleh dijual. Pilih batch lain.", name, b.BatchNumber, b.ExpiredDate.In(wib).Format("02/01/2006")), nil
 		}
+		if free := b.CurrentQty - b.QuarantineQty; res.RowsAffected > 0 && b.QuarantineQty > 0 && free+0.0001 < p.Qty {
+			return fmt.Sprintf("%s batch %s sedang DIKARANTINA %g (bisa dijual %g, diminta %g). Pilih batch lain atau lepas karantinanya.", name, b.BatchNumber, b.QuarantineQty, max(free, 0), p.Qty), nil
+		}
 	}
-	expired, err := ExpiredQty(tx, p.WarehouseID, p.ProductID)
+	expired, err := BlockedQty(tx, p.WarehouseID, p.ProductID)
 	if err != nil || expired <= 0 {
 		return "", err
 	}
@@ -463,7 +497,7 @@ func saleExpiryBlock(tx *gorm.DB, p StockMutationParams, available float64) (str
 		}
 	}
 	if free := available - expired - held; free+0.0001 < p.Qty {
-		return fmt.Sprintf("Stok %s yang layak jual tidak cukup (stok %g, kedaluwarsa %g, ditahan nota %g, bisa dijual %g, diminta %g). Obat kedaluwarsa tidak boleh dijual.",
+		return fmt.Sprintf("Stok %s yang layak jual tidak cukup (stok %g, kedaluwarsa/karantina %g, ditahan nota %g, bisa dijual %g, diminta %g). Obat kedaluwarsa atau dikarantina tidak boleh dijual.",
 			name, available, expired, held, max(free, 0), p.Qty), nil
 	}
 	return "", nil
@@ -471,21 +505,48 @@ func saleExpiryBlock(tx *gorm.DB, p StockMutationParams, available float64) (str
 
 // strictBatchShort: pesan penolakan bila batch yang diminta (atau stok tanpa batch) tidak cukup.
 func strictBatchShort(tx *gorm.DB, p StockMutationParams, balanceQty float64) (string, error) {
-	var r struct{ Total, Chosen float64 }
-	if err := tx.Raw(`SELECT COALESCE(SUM(current_qty), 0) AS total, COALESCE(SUM(current_qty) FILTER (WHERE batch_number = ?), 0) AS chosen
-		FROM product_batches WHERE warehouse_id = ? AND product_id = ? AND deleted_at IS NULL AND current_qty > 0`, p.BatchNumber, p.WarehouseID, p.ProductID).Scan(&r).Error; err != nil {
+	var r struct{ Total, Chosen, Quarantine float64 }
+	if err := tx.Raw(`SELECT COALESCE(SUM(current_qty), 0) AS total, COALESCE(SUM(current_qty) FILTER (WHERE batch_number = ?), 0) AS chosen,
+			COALESCE(SUM(quarantine_qty) FILTER (WHERE batch_number = ?), 0) AS quarantine
+		FROM product_batches WHERE warehouse_id = ? AND product_id = ? AND deleted_at IS NULL AND current_qty > 0`, p.BatchNumber, p.BatchNumber, p.WarehouseID, p.ProductID).Scan(&r).Error; err != nil {
 		return "", err
 	}
 	free, label := r.Chosen, "batch "+p.BatchNumber
 	if p.BatchNumber == "" {
 		free, label = balanceQty-r.Total, "tanpa batch"
 	}
+	info := ""
+	if p.BatchNumber != "" && p.blocksQuarantine() && r.Quarantine > 0 {
+		free -= r.Quarantine
+		info = fmt.Sprintf(", dikarantina %g", r.Quarantine)
+	}
 	if free+0.0001 >= p.Qty {
 		return "", nil
 	}
 	var name string
 	tx.Raw("SELECT name FROM products WHERE id = ?", p.ProductID).Scan(&name)
-	return fmt.Sprintf("Stok %s %s tidak cukup (sisa %g, diperlukan %g)", name, label, max(free, 0), p.Qty), nil
+	return fmt.Sprintf("Stok %s %s tidak cukup (sisa %g%s, diperlukan %g)", name, label, max(free, 0), info, p.Qty), nil
+}
+
+// quarantineShort: pesan penolakan bila stok di luar karantina tidak cukup.
+func quarantineShort(tx *gorm.DB, p StockMutationParams, available float64) (string, error) {
+	var q float64
+	if err := tx.Model(&models.ProductBatch{}).Where("warehouse_id = ? AND product_id = ? AND current_qty > 0", p.WarehouseID, p.ProductID).
+		Select("COALESCE(SUM(LEAST(quarantine_qty, current_qty)), 0)").Scan(&q).Error; err != nil || q <= 0 || available-q+0.0001 >= p.Qty {
+		return "", err
+	}
+	return fmt.Sprintf("stok di luar karantina tidak cukup (stok %g, dikarantina %g, diminta %g)", available, q, p.Qty), nil
+}
+
+// LogQuarantine mencatat perubahan karantina satu batch. kind: HOLD (dikarantina), RELEASE (dilepas), OUT (keluar gudang).
+func LogQuarantine(tx *gorm.DB, b *models.ProductBatch, kind string, qty float64, reason, notes, docNo string, userID uuid.UUID) error {
+	var user string
+	if err := tx.Raw("SELECT username FROM users WHERE id = ?", userID).Scan(&user).Error; err != nil {
+		return err
+	}
+	return tx.Create(&models.StockQuarantineLog{CompanyID: b.CompanyID, BranchID: b.BranchID, WarehouseID: b.WarehouseID, ProductID: b.ProductID, BatchID: b.ID,
+		BatchNumber: b.BatchNumber, ExpiredDate: b.ExpiredDate, Kind: kind, Qty: qty, BalanceAfter: b.QuarantineQty, Reason: reason, Notes: notes, DocNo: docNo,
+		CreatedBy: userID, CreatedByName: user}).Error
 }
 
 // MutateStock is a backward-compatible wrapper around MutateStockWithBatches.

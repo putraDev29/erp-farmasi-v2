@@ -56,6 +56,9 @@ var auditResources = []auditRes{
 	{"/purchases/coretax", "AKUNTANSI", "PAJAK MASUKAN", "Pajak Masukan Coretax", "coretax_input_invoices", "tax_invoice_no"},
 	{"/purchases", "TRANSAKSI", "PEMBELIAN", "Pembelian", "purchases", "invoice_no"},
 	// Persediaan & produksi
+	{"/inventory/quarantine", "TRANSAKSI", "KARANTINA STOK", "Karantina Stok", "", ""},
+	{"/inventory/cost-corrections", "TRANSAKSI", "KOREKSI NILAI", "Koreksi Nilai Persediaan", "cost_corrections", "doc_no"},
+	{"/inventory/fix-balances", "TRANSAKSI", "PERBAIKAN SALDO", "Pelengkapan Kartu Stok", "", ""},
 	{"/inventory/opname", "TRANSAKSI", "STOK OPNAME", "Stok Opname", "stock_opnames", "opname_no"},
 	{"/inventory/transfer-orders", "TRANSAKSI", "PESANAN TRANSFER", "Pesanan Transfer Stok", "item_transfer_orders", "order_no"},
 	{"/inventory/transfers", "TRANSAKSI", "TRANSFER STOK", "Transfer Stok", "warehouse_transfers", "transfer_no"},

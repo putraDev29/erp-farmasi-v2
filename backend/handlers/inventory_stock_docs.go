@@ -86,9 +86,11 @@ func docDate(v *string) time.Time {
 	return time.Now()
 }
 
+var wibZone = time.FixedZone("WIB", 7*3600)
+
 func sameDay(a, b time.Time) bool {
-	wib := time.FixedZone("WIB", 7*3600)
-	return a.In(wib).Format("2006-01-02") == b.In(wib).Format("2006-01-02")
+
+	return a.In(wibZone).Format("2006-01-02") == b.In(wibZone).Format("2006-01-02")
 }
 
 // cancelReason: alasan pembatalan (?reason=) wajib diisi.
@@ -277,6 +279,7 @@ func (h *InventoryHandler) CreateTransfer(c *gin.Context) {
 		TransferOrderID *uuid.UUID `json:"transfer_order_id"`
 		FromWarehouseID uuid.UUID  `json:"from_warehouse_id" binding:"required"`
 		ToWarehouseID   uuid.UUID  `json:"to_warehouse_id" binding:"required"`
+		ReceiveNow      bool       `json:"receive_now"` // satu lokasi: kirim & terima sekaligus
 		Date            *string    `json:"date"`
 		Notes           string     `json:"notes"`
 		Items           []struct {
@@ -311,6 +314,9 @@ func (h *InventoryHandler) CreateTransfer(c *gin.Context) {
 		if err != nil {
 			return err
 		}
+		if req.ReceiveNow && from.BranchID != to.BranchID {
+			return docErr("Transfer ke cabang lain harus diterima oleh gudang tujuan")
+		}
 		if req.TransferOrderID != nil {
 			var order models.ItemTransferOrder
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND company_id = ?", *req.TransferOrderID, companyID).First(&order).Error; err != nil {
@@ -325,7 +331,7 @@ func (h *InventoryHandler) CreateTransfer(c *gin.Context) {
 			return err
 		}
 		transfer = models.WarehouseTransfer{CompanyID: companyID, BranchID: from.BranchID, TransferOrderID: req.TransferOrderID, TransferNo: no,
-			Date: docDate(req.Date), FromWarehouseID: from.ID, ToWarehouseID: to.ID, Status: "RECEIVED", Notes: req.Notes,
+			Date: docDate(req.Date), FromWarehouseID: from.ID, ToWarehouseID: to.ID, Status: transferSent, Notes: req.Notes,
 			ComputerName: utils.GetComputerName(c), CreatedBy: userID, CreatedByName: c.GetString("username")}
 		if err := tx.Create(&transfer).Error; err != nil {
 			return err
@@ -344,7 +350,7 @@ func (h *InventoryHandler) CreateTransfer(c *gin.Context) {
 			if err != nil {
 				return docErr(p.Name + ": " + err.Error())
 			}
-			// Tiap batch yang keluar masuk ke gudang tujuan dengan batch & ED yang sama
+			// Satu baris per batch; masuk ke gudang tujuan dengan batch & ED yang sama saat diterima
 			for _, b := range batches {
 				row := models.WarehouseTransferItem{TransferID: transfer.ID, ProductID: p.ID, ProductCode: p.Code, ProductName: p.Name, Brand: it.Brand,
 					Qty: b.Qty, UnitID: p.BaseUnitID, UnitName: baseUnitName(&p), Cost: b.CostPrice}
@@ -354,12 +360,6 @@ func (h *InventoryHandler) CreateTransfer(c *gin.Context) {
 						return err
 					}
 				}
-				if _, err := moveStock(tx, services.StockMutationParams{CompanyID: companyID, BranchID: to.BranchID, WarehouseID: to.ID, ProductID: p.ID, DocType: "TRANSFER_IN", DocNo: no,
-					MovementType: "IN", Qty: b.Qty, UnitCost: b.CostPrice, BatchNumber: row.BatchNumber, ExpiredDate: row.ExpiredDate, ExactBatch: true,
-					Notes: fmt.Sprintf("Transfer dari %s (%s)", from.Name, no), CreatedBy: userID}); err != nil {
-					return err
-				}
-				services.AssignExpiryBarcode(tx, to.ID, p.ID, row.BatchNumber, row.ExpiredDate)
 				if err := tx.Create(&row).Error; err != nil {
 					return err
 				}
@@ -372,10 +372,180 @@ func (h *InventoryHandler) CreateTransfer(c *gin.Context) {
 		if err := tx.Model(&transfer).Update("total_items", transfer.TotalItems).Error; err != nil {
 			return err
 		}
-		return syncTransferOrder(tx, req.TransferOrderID, transfer.TotalItems)
+		if err := syncTransferOrder(tx, req.TransferOrderID, transfer.TotalItems); err != nil {
+			return err
+		}
+		if req.ReceiveNow {
+			return receiveTransfer(tx, c, &transfer, nil, "", "")
+		}
+		return nil
 	})
 	if ok {
-		utils.SendCreated(c, "Transfer "+transfer.TransferNo+" berhasil, batch & ED ikut pindah", transfer)
+		msg := "Transfer " + transfer.TransferNo + " dikirim. Stok masuk setelah gudang tujuan menekan Terima."
+		if req.ReceiveNow {
+			msg = "Transfer " + transfer.TransferNo + " berhasil, batch & ED ikut pindah"
+		}
+		utils.SendCreated(c, msg, transfer)
+	}
+}
+
+const (
+	transferSent     = "SENT"
+	transferReceived = "RECEIVED"
+	shortageReturn   = "RETURN"
+	shortageLoss     = "LOSS"
+)
+
+// receiveTransfer memasukkan kiriman ke gudang tujuan. received: jumlah diterima per baris (nil = semua sesuai kiriman).
+// Selisih kembali ke gudang asal (RETURN) atau dibebankan sebagai barang hilang/rusak di jalan (LOSS).
+func receiveTransfer(tx *gorm.DB, c *gin.Context, t *models.WarehouseTransfer, received map[uuid.UUID]float64, action, notes string) error {
+	userID := c.MustGet("user_id").(uuid.UUID)
+	var from, to models.Warehouse
+	if err := tx.First(&from, "id = ?", t.FromWarehouseID).Error; err != nil {
+		return err
+	}
+	if err := tx.First(&to, "id = ?", t.ToWarehouseID).Error; err != nil {
+		return err
+	}
+	var items []models.WarehouseTransferItem
+	if err := tx.Where("transfer_id = ?", t.ID).Order("product_id").Find(&items).Error; err != nil {
+		return err
+	}
+	var returned, loss float64
+	for _, it := range items {
+		qty := it.Qty
+		if received != nil {
+			q, ok := received[it.ID]
+			if !ok {
+				return docErr("Isi jumlah diterima untuk " + it.ProductName)
+			}
+			if q < 0 || q > it.Qty+qtyEps {
+				return docErr(fmt.Sprintf("Jumlah diterima %s harus antara 0 dan %g", it.ProductName, it.Qty))
+			}
+			qty = q
+		}
+		p := services.StockMutationParams{CompanyID: t.CompanyID, ProductID: it.ProductID, DocType: "TRANSFER_IN", DocNo: t.TransferNo, MovementType: "IN", UnitCost: it.Cost,
+			BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate, ExactBatch: true, CreatedBy: userID}
+		if qty > 0 {
+			if it.ExpiredDate != nil {
+				if err := checkBatchED(tx, to.ID, it.ProductID, it.ProductName, it.BatchNumber, *it.ExpiredDate); err != nil {
+					return err
+				}
+			}
+			in := p
+			in.WarehouseID, in.BranchID, in.Qty, in.Notes = to.ID, to.BranchID, qty, fmt.Sprintf("Transfer dari %s (%s)", from.Name, t.TransferNo)
+			if _, err := moveStock(tx, in); err != nil {
+				return err
+			}
+			services.AssignExpiryBarcode(tx, to.ID, it.ProductID, it.BatchNumber, it.ExpiredDate)
+		}
+		if err := tx.Model(&models.WarehouseTransferItem{}).Where("id = ?", it.ID).Update("received_qty", qty).Error; err != nil {
+			return err
+		}
+		short := it.Qty - qty
+		if short <= qtyEps {
+			continue
+		}
+		if action != shortageReturn && action != shortageLoss {
+			return docErr("Ada selisih. Pilih: kembali ke gudang asal, atau hilang/rusak di jalan.")
+		}
+		if len([]rune(notes)) < 5 {
+			return docErr("Ada selisih. Isi keterangannya (minimal 5 huruf).")
+		}
+		if action == shortageLoss {
+			loss += short * it.Cost
+			continue
+		}
+		back := p
+		back.WarehouseID, back.BranchID, back.Qty, back.Notes = from.ID, from.BranchID, short, "Selisih transfer "+t.TransferNo+" kembali: "+notes
+		if _, err := moveStock(tx, back); err != nil {
+			return err
+		}
+		returned += short
+		if err := addOrderReceived(tx, t.TransferOrderID, it.ProductID, -short); err != nil {
+			return err
+		}
+	}
+	if returned > 0 {
+		if err := syncTransferOrder(tx, t.TransferOrderID, -returned); err != nil {
+			return err
+		}
+	} else if loss == 0 {
+		action = ""
+	}
+	if loss = round2(loss); loss > 0 {
+		if err := postStockDiffJournal(tx, t.CompanyID, from.BranchID, userID, time.Now(), "TRANSFER_LOSS", t.TransferNo, "Barang hilang/rusak saat transfer "+t.TransferNo, 0, loss); err != nil {
+			return err
+		}
+	}
+	now := time.Now()
+	t.Status, t.ReceivedAt, t.ReceivedByName, t.ReceiveNotes, t.ShortageAction, t.LossValue = transferReceived, &now, c.GetString("username"), notes, action, loss
+	return tx.Model(t).Select("status", "received_at", "received_by_name", "receive_notes", "shortage_action", "loss_value").Updates(t).Error
+}
+
+// postStockDiffJournal: jurnal selisih persediaan. gain = stok bertambah (pendapatan lain), loss = stok berkurang (beban).
+func postStockDiffJournal(tx *gorm.DB, companyID, branchID, userID uuid.UUID, date time.Time, refType, refNo, desc string, gain, loss float64) error {
+	inventory := services.InventoryAccountCode(tx, companyID)
+	var entries []services.JournalEntryParam
+	if gain > 0 {
+		entries = append(entries, services.JournalEntryParam{AccountCode: inventory, Debit: gain, Description: desc},
+			services.JournalEntryParam{AccountCode: services.OtherIncomeAccountCode(tx, companyID), Credit: gain, Description: desc})
+	}
+	if loss > 0 {
+		entries = append(entries, services.JournalEntryParam{AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"), Debit: loss, Description: desc},
+			services.JournalEntryParam{AccountCode: inventory, Credit: loss, Description: desc})
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	_, err := services.PostDoubleEntryJournal(tx, services.JournalPostParams{CompanyID: companyID, BranchID: branchID, Date: date,
+		RefType: refType, RefNo: refNo, Description: desc, CreatedBy: userID, Entries: entries})
+	return err
+}
+
+// ReceiveTransfer: POST /inventory/transfers/:id/receive {items:[{id, received_qty}], shortage_action, notes}
+func (h *InventoryHandler) ReceiveTransfer(c *gin.Context) {
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	var req struct {
+		Items []struct {
+			ID          uuid.UUID `json:"id"`
+			ReceivedQty float64   `json:"received_qty"`
+		} `json:"items" binding:"required"`
+		ShortageAction string `json:"shortage_action"`
+		Notes          string `json:"notes"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Data penerimaan tidak valid", err.Error())
+		return
+	}
+	notes := strings.TrimSpace(req.Notes)
+	if len([]rune(notes)) > 200 {
+		utils.SendError(c, http.StatusBadRequest, "Keterangan maksimal 200 huruf", nil)
+		return
+	}
+	var t models.WarehouseTransfer
+	ok := stockTx(c, func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND company_id = ?", c.Param("id"), companyID).First(&t).Error; err != nil {
+			return err
+		}
+		if t.Status != transferSent {
+			return docErr("Transfer ini sudah diterima atau dibatalkan")
+		}
+		to, err := companyWarehouse(tx, companyID, t.ToWarehouseID)
+		if err != nil {
+			return err
+		}
+		if !inViewBranches(c, to.BranchID) {
+			return docErr("Penerimaan dilakukan dari cabang gudang tujuan (" + to.Name + ")")
+		}
+		received := map[uuid.UUID]float64{}
+		for _, it := range req.Items {
+			received[it.ID] = it.ReceivedQty
+		}
+		return receiveTransfer(tx, c, &t, received, req.ShortageAction, notes)
+	})
+	if ok {
+		utils.SendSuccess(c, "Transfer "+t.TransferNo+" diterima, stok gudang tujuan bertambah", t)
 	}
 }
 
@@ -443,24 +613,39 @@ func (h *InventoryHandler) DeleteTransfer(c *gin.Context) {
 			return err
 		}
 		note := "Pembatalan Transfer " + t.TransferNo + ": " + reason
+		var kept float64
 		for _, it := range items {
-			p := services.StockMutationParams{CompanyID: companyID, BranchID: t.BranchID, ProductID: it.ProductID, DocNo: t.TransferNo, Qty: it.Qty, UnitCost: it.Cost,
-				BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate, Notes: note, CreatedBy: userID}
-			out := p
-			out.WarehouseID, out.DocType, out.MovementType, out.StrictBatch, out.ReverseAtCost, out.RespectHold = t.ToWarehouseID, "TRANSFER_OUT", "OUT", true, true, true
-			if _, err := moveStock(tx, out); err != nil {
-				return docErr("Transfer tidak bisa dibatalkan karena barangnya sudah terpakai di gudang tujuan. " + err.Error())
+			// Yang kembali ke gudang asal: seluruh kiriman, kecuali selisih yang sudah dikembalikan saat diterima
+			back := it.Qty
+			if t.Status == transferReceived && t.ShortageAction == shortageReturn {
+				back = it.ReceivedQty
 			}
+			p := services.StockMutationParams{CompanyID: companyID, BranchID: t.BranchID, ProductID: it.ProductID, DocNo: t.TransferNo, UnitCost: it.Cost,
+				BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate, Notes: note, CreatedBy: userID}
+			if t.Status == transferReceived && it.ReceivedQty > 0 {
+				out := p
+				out.WarehouseID, out.DocType, out.MovementType, out.Qty, out.StrictBatch, out.ReverseAtCost, out.RespectHold = t.ToWarehouseID, "TRANSFER_OUT", "OUT", it.ReceivedQty, true, true, true
+				if _, err := moveStock(tx, out); err != nil {
+					return docErr("Transfer tidak bisa dibatalkan karena barangnya sudah terpakai atau dikarantina di gudang tujuan. " + err.Error())
+				}
+			}
+			if back <= qtyEps {
+				continue
+			}
+			kept += back
 			in := p
-			in.WarehouseID, in.DocType, in.MovementType, in.ExactBatch = t.FromWarehouseID, "TRANSFER_IN", "IN", true
+			in.WarehouseID, in.DocType, in.MovementType, in.Qty, in.ExactBatch = t.FromWarehouseID, "TRANSFER_IN", "IN", back, true
 			if _, err := moveStock(tx, in); err != nil {
 				return err
 			}
-			if err := addOrderReceived(tx, t.TransferOrderID, it.ProductID, -it.Qty); err != nil {
+			if err := addOrderReceived(tx, t.TransferOrderID, it.ProductID, -back); err != nil {
 				return err
 			}
 		}
-		if err := syncTransferOrder(tx, t.TransferOrderID, -t.TotalItems); err != nil {
+		if err := syncTransferOrder(tx, t.TransferOrderID, -kept); err != nil {
+			return err
+		}
+		if err := reverseJournal(tx, companyID, userID, "TRANSFER_LOSS", t.TransferNo, "TRANSFER_LOSS_VOID", "Pembatalan selisih transfer "+t.TransferNo); err != nil {
 			return err
 		}
 		return tx.Model(&t).Updates(cancelFields(c, reason)).Error

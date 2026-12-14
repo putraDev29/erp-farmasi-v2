@@ -23,7 +23,7 @@ export const dt = (v?: string | null, withTime = false) => {
   if (isNaN(d.getTime()) || d.getFullYear() < 1900) return "-";
   return d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) });
 };
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => new Date().toLocaleDateString("en-CA");
 export const monthStart = () => today().slice(0, 8) + "01";
 export const errMsg = (e: any) => e?.response?.data?.message || e?.message || "Terjadi kesalahan";
 

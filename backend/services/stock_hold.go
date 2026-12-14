@@ -31,10 +31,13 @@ func HeldQty(tx *gorm.DB, warehouseID, productID, exceptSaleID uuid.UUID) (float
 	return q, err
 }
 
-// ExpiredStockSQL: subquery stok kedaluwarsa untuk kolom produk & syarat tambahan (alias batch: xb).
-func ExpiredStockSQL(productCol, extra string) string {
-	return "(SELECT COALESCE(SUM(xb.current_qty), 0) FROM product_batches xb WHERE xb.deleted_at IS NULL AND xb.current_qty > 0 " +
-		"AND (xb.expired_date AT TIME ZONE 'Asia/Jakarta')::date < (now() AT TIME ZONE 'Asia/Jakarta')::date AND xb.product_id = " + productCol + extra + ")"
+// blockedExpr: bagian batch (alias xb) yang tidak boleh dijual: seluruhnya bila kedaluwarsa, selain itu sebatas yang dikarantina.
+const blockedExpr = `CASE WHEN (xb.expired_date AT TIME ZONE 'Asia/Jakarta')::date < (now() AT TIME ZONE 'Asia/Jakarta')::date
+	THEN xb.current_qty ELSE LEAST(xb.quarantine_qty, xb.current_qty) END`
+
+// BlockedStockSQL: subquery stok kedaluwarsa & karantina untuk kolom produk & syarat tambahan (alias batch: xb).
+func BlockedStockSQL(productCol, extra string) string {
+	return "(SELECT COALESCE(SUM(" + blockedExpr + "), 0) FROM product_batches xb WHERE xb.deleted_at IS NULL AND xb.current_qty > 0 AND xb.product_id = " + productCol + extra + ")"
 }
 
 type HeldStock struct {

@@ -33,6 +33,8 @@ var extraModules = []DefaultModuleDef{
 	{"Penjualan", "Faktur Pajak Keluaran", true, true, true, false, false},
 
 	{"Persediaan", "Obat Kadaluarsa (ED)", false, false, false, false, false},
+	{"Persediaan", "Karantina Stok", true, true, false, false, false},             // tambah = karantina, ubah = lepas
+	{"Persediaan", "Persetujuan Stok Opname", false, true, false, false, false}, // ubah = setujui / kembalikan
 	{"Persediaan", "Pemusnahan & Berita Acara", true, true, true, false, false},
 	{"Persediaan", "Penelusuran Batch / Recall", false, false, false, false, false},
 	{"Persediaan", "Log Suhu Gudang (CDOB)", true, true, true, false, false},
@@ -158,7 +160,8 @@ var accessPresets = map[string]map[string]accessGrant{
 		"Item Keluar":                    work,
 		"Pesanan Transfer Item":          work,
 		"Transfer Item":                  work,
-		"Stok Opname":                    view,
+		"Stok Opname":                    work,
+		"Karantina Stok":                 add,
 		"Stok Minimum":                   view,
 		"Obat Kadaluarsa (ED)":           view,
 		"Pemusnahan & Berita Acara":      add,
@@ -224,6 +227,7 @@ const accessPresetFlag = "access_preset_v1"
 func ApplyAccessPresets() {
 	defer grantFinanceSalesReturnV3()
 	defer fixSalesIncentiveV2()
+	defer stockOpnameQuarantineV4()
 	var done models.Setting
 	if database.DB.Where("company_id = ? AND key = ?", uuid.Nil, accessPresetFlag).First(&done).Error == nil {
 		return
@@ -265,6 +269,44 @@ func grantFinanceSalesReturnV3() {
 		return
 	}
 	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Keuangan boleh membuat & memproses retur penjualan"})
+}
+
+// v4: modul Karantina & Persetujuan Stok Opname untuk kelompok yang sudah ada; Gudang boleh mengisi lembar opname. Sekali saja.
+func stockOpnameQuarantineV4() {
+	const flag = "access_preset_v4"
+	var done models.Setting
+	if database.DB.Where("company_id = ? AND key = ?", uuid.Nil, flag).First(&done).Error == nil {
+		return
+	}
+	var roles []models.Role
+	if err := database.DB.Find(&roles).Error; err != nil {
+		return
+	}
+	for _, r := range roles {
+		var n int64
+		database.DB.Model(&models.RoleModulePermission{}).Where("role_id = ?", r.ID).Count(&n)
+		if n < 10 { // kelompok percobaan / belum diatur
+			continue
+		}
+		EnsureDefaultRolePermissions(r.ID, r.Name)
+		upd := map[string]interface{}{}
+		mods := []string{"Stok Opname"}
+		switch strings.ToUpper(strings.TrimSpace(r.Name)) {
+		case "GUDANG", "WAREHOUSE":
+			upd = map[string]interface{}{"can_open": true, "can_create": true, "can_edit": true}
+		case "ADMINISTRATOR":
+			upd = map[string]interface{}{"can_create": true}
+			mods = append(mods, "Koreksi Nilai Persediaan")
+			database.DB.Model(&models.RoleModulePermission{}).Where("role_id = ? AND module = 'Stok Opname'", r.ID).Updates(map[string]interface{}{"can_edit": true, "can_delete": true})
+		default:
+			continue
+		}
+		if err := database.DB.Model(&models.RoleModulePermission{}).Where("role_id = ? AND module IN ?", r.ID, mods).Updates(upd).Error; err != nil {
+			log.Printf("[Akses] Hak opname kelompok %s gagal: %v", r.Name, err)
+			return
+		}
+	}
+	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Modul Karantina & Persetujuan Stok Opname ditambahkan"})
 }
 
 // v2: halaman Insentif di web khusus admin/keuangan (server menolak Sales); Sales melihat insentifnya di aplikasi HP.

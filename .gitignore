@@ -58,3 +58,6 @@ mobile/android/app/google-services.json
 
 # Dump database berisi data perusahaan (jangan di-commit)
 backups/
+
+# Backup aplikasi lama (berisi data pelanggan)
+*.i5bu

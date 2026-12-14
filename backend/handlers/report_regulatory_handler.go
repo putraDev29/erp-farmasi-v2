@@ -563,7 +563,7 @@ var ewasInType = map[string]string{
 var ewasOutType = map[string]string{
 	"SALE": "Dalam Negeri", "SALE_INVOICE": "Dalam Negeri", "SALES_DELIVERY": "Dalam Negeri", "SALES_ORDER": "Dalam Negeri",
 	"PURCHASE_RETURN": "Retur", "PURCHASE_CANCEL": "Koreksi Stok", "OPNAME": "Koreksi Stok", "TRANSFER_OUT": "Koreksi Stok",
-	"ITEM_OUT": "Lainnya", "SALES_RETURN_VOID": "Koreksi Stok",
+	"ITEM_OUT": "Lainnya", "SALES_RETURN_VOID": "Koreksi Stok", "CARD_FIX": "Koreksi Stok",
 }
 
 func buildEwasReport(rc *regCtx, direction string) regReport {

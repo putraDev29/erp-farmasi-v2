@@ -67,6 +67,20 @@ func (h *InventoryHandler) GetStockBalances(c *gin.Context) {
 		b.AvailableQty = b.Qty - b.ReservedQty
 	}
 
+	blockedRows, err := services.BlockedStock(database.DB, ids)
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok kedaluwarsa/karantina", err.Error())
+		return
+	}
+	blocked := map[[2]uuid.UUID]float64{}
+	for _, r := range blockedRows {
+		blocked[[2]uuid.UUID{r.WarehouseID, r.ProductID}] = r.Qty
+	}
+	for i := range balances {
+		b := &balances[i]
+		b.AvailableQty = max(b.AvailableQty-blocked[[2]uuid.UUID{b.WarehouseID, b.ProductID}], 0)
+	}
+
 	var filtered []models.StockBalance
 	if lowStockOnly {
 		for _, b := range balances {
@@ -1118,7 +1132,10 @@ func (h *InventoryHandler) DeleteTransferOrder(c *gin.Context) {
 func (h *InventoryHandler) GetTransfers(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
-	query := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
+	query := database.DB.Where("company_id = ? AND (from_warehouse_id IN (?) OR to_warehouse_id IN (?))", companyID, viewWarehouseIDs(c), viewWarehouseIDs(c))
+	if st := c.Query("status"); st != "" && st != "all" {
+		query = query.Where("status = ?", st)
+	}
 
 	if search := c.Query("search"); search != "" {
 		like := "%" + search + "%"
@@ -1260,211 +1277,5 @@ func (h *InventoryHandler) GetInitialStock(c *gin.Context) {
 			"total_items": totQty,
 			"sub_total":   subTotal,
 		},
-	})
-}
-
-// ==========================================
-// 7. STOCK OPNAME
-// ==========================================
-
-func (h *InventoryHandler) GetStockOpnames(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	var opnames []models.StockOpname
-	database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
-		Preload("Warehouse").Preload("User").Preload("Items.Product").
-		Order("date DESC").Find(&opnames)
-
-	utils.SendSuccess(c, "Daftar stok opname", opnames)
-}
-
-func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	branchID := c.MustGet("branch_id").(uuid.UUID)
-	userID := c.MustGet("user_id").(uuid.UUID)
-
-	var req struct {
-		WarehouseID uuid.UUID `json:"warehouse_id" binding:"required"`
-		Notes       string    `json:"notes"`
-		Items       []struct {
-			ProductID   uuid.UUID `json:"product_id" binding:"required"`
-			PhysicalQty float64   `json:"physical_qty"`
-			Notes       string    `json:"notes"`
-		} `json:"items" binding:"required"`
-	}
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data stok opname tidak valid", err.Error())
-		return
-	}
-
-	tx := database.DB.Begin()
-
-	opnameNo, err := services.GenerateDocNumber(tx, companyID, "OP")
-	if err != nil {
-		tx.Rollback()
-		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat nomor dokumen opname", err.Error())
-		return
-	}
-
-	opname := models.StockOpname{
-		CompanyID:   companyID,
-		BranchID:    branchID,
-		WarehouseID: req.WarehouseID,
-		OpnameNo:    opnameNo,
-		Date:        time.Now(),
-		Status:      "COMPLETED",
-		Notes:       req.Notes,
-		CreatedBy:   userID,
-	}
-
-	if err := tx.Create(&opname).Error; err != nil {
-		tx.Rollback()
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan opname", err.Error())
-		return
-	}
-
-	var totalVarianceValue float64
-
-	for _, item := range req.Items {
-		var balance models.StockBalance
-		tx.Where("warehouse_id = ? AND product_id = ?", req.WarehouseID, item.ProductID).First(&balance)
-
-		diffQty := item.PhysicalQty - balance.Qty
-		varianceVal := diffQty * balance.AvgCost
-		totalVarianceValue += varianceVal
-
-		opItem := models.StockOpnameItem{
-			OpnameID:      opname.ID,
-			ProductID:     item.ProductID,
-			SystemQty:     balance.Qty,
-			PhysicalQty:   item.PhysicalQty,
-			DifferenceQty: diffQty,
-			CostPerUnit:   balance.AvgCost,
-			TotalVariance: varianceVal,
-			Notes:         item.Notes,
-		}
-		tx.Create(&opItem)
-
-		// Mutate stock if difference
-		if diffQty > 0 {
-			_, err := services.MutateStock(tx, services.StockMutationParams{
-				CompanyID:    companyID,
-				BranchID:     branchID,
-				WarehouseID:  req.WarehouseID,
-				ProductID:    item.ProductID,
-				DocType:      "OPNAME",
-				DocNo:        opname.OpnameNo,
-				MovementType: "IN",
-				Qty:          diffQty,
-				UnitCost:     balance.AvgCost,
-				Notes:        fmt.Sprintf("Penyesuaian Opname Lebih Fisik: %s", opname.OpnameNo),
-				CreatedBy:    userID,
-			})
-			if err != nil {
-				tx.Rollback()
-				utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
-				return
-			}
-		} else if diffQty < 0 {
-			_, err := services.MutateStock(tx, services.StockMutationParams{
-				CompanyID:    companyID,
-				BranchID:     branchID,
-				WarehouseID:  req.WarehouseID,
-				ProductID:    item.ProductID,
-				DocType:      "OPNAME",
-				DocNo:        opname.OpnameNo,
-				MovementType: "OUT",
-				Qty:          -diffQty,
-				UnitCost:     balance.AvgCost,
-				Notes:        fmt.Sprintf("Penyesuaian Opname Kurang Fisik: %s", opname.OpnameNo),
-				CreatedBy:    userID,
-			})
-			if err != nil {
-				tx.Rollback()
-				utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
-				return
-			}
-		}
-	}
-
-	// Post Accounting Journal
-	if totalVarianceValue != 0 {
-		var entries []services.JournalEntryParam
-		if totalVarianceValue > 0 {
-			entries = append(entries,
-				services.JournalEntryParam{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: totalVarianceValue, Credit: 0, Description: "Koreksi Fisik Lebih Stok Opname"},
-				services.JournalEntryParam{AccountCode: services.OtherIncomeAccountCode(tx, companyID), Debit: 0, Credit: totalVarianceValue, Description: "Pendapatan Selisih Stok Opname"},
-			)
-		} else {
-			lossVal := -totalVarianceValue
-			entries = append(entries,
-				services.JournalEntryParam{AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"), Debit: lossVal, Credit: 0, Description: "Beban Selisih Stok Opname Hilang/Rusak"},
-				services.JournalEntryParam{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: 0, Credit: lossVal, Description: "Koreksi Fisik Kurang Persediaan"},
-			)
-		}
-
-		if _, errJ := services.PostDoubleEntryJournal(tx, services.JournalPostParams{
-			CompanyID:   companyID,
-			BranchID:    branchID,
-			Date:        time.Now(),
-			RefType:     "OPNAME",
-			RefNo:       opname.OpnameNo,
-			Description: fmt.Sprintf("Jurnal Penyesuaian Hasil Stok Opname %s", opname.OpnameNo),
-			CreatedBy:   userID,
-			Entries:     entries,
-		}); errJ != nil {
-			tx.Rollback()
-			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat jurnal: "+errJ.Error(), nil)
-			return
-		}
-	}
-
-	tx.Commit()
-	utils.SendCreated(c, "Stok opname berhasil disimpan dan stok disinkronkan", opname)
-}
-
-// ==========================================
-// 8. PROSES PERBAIKAN SALDO & UTILITIES
-// ==========================================
-
-func (h *InventoryHandler) FixStockBalances(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-
-	var products []models.Product
-	database.DB.Where("company_id = ?", companyID).Find(&products)
-
-	var warehouses []models.Warehouse
-	database.DB.Where("company_id = ?", companyID).Find(&warehouses)
-
-	fixedCount := 0
-	for _, w := range warehouses {
-		for _, p := range products {
-			var movements []models.StockMovement
-			database.DB.Where("warehouse_id = ? AND product_id = ?", w.ID, p.ID).
-				Order("created_at ASC").Find(&movements)
-
-			var runningQty float64
-			for _, m := range movements {
-				if m.MovementType == "IN" {
-					runningQty += m.Qty
-				} else if m.MovementType == "OUT" {
-					runningQty -= m.Qty
-				}
-			}
-
-			var bal models.StockBalance
-			if err := database.DB.Where("warehouse_id = ? AND product_id = ?", w.ID, p.ID).First(&bal).Error; err == nil {
-				if bal.Qty != runningQty {
-					bal.Qty = runningQty
-					bal.AvailableQty = runningQty - bal.ReservedQty
-					database.DB.Save(&bal)
-					fixedCount++
-				}
-			}
-		}
-	}
-
-	utils.SendSuccess(c, fmt.Sprintf("Proses perbaikan saldo selesai. Sebanyak %d saldo item disinkronkan kembali.", fixedCount), gin.H{
-		"fixed_count": fixedCount,
 	})
 }

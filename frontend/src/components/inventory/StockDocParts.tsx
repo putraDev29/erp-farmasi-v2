@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { btn, dt, errMsg, inputCls, Modal, num } from "@/components/pharma-ui";
 
-export interface StockBatch { batch_number: string; expired_date: string; current_qty: number }
+export interface StockBatch { batch_number: string; expired_date: string; current_qty: number; quarantine_qty?: number }
 
 /** null = otomatis FEFO, "" = stok lama tanpa batch, selain itu nomor batch. */
 export type BatchChoice = string | null;
@@ -27,7 +27,7 @@ export const BatchSelect: React.FC<{ productId: string; warehouseId: string; val
       <option value="auto">Otomatis (FEFO)</option>
       {data.map((b) => (
         <option key={b.batch_number} value={"b:" + b.batch_number}>
-          {b.batch_number} · ED {dt(b.expired_date)} · sisa {num(b.current_qty, 2)}
+          {b.batch_number} · ED {dt(b.expired_date)} · sisa {num(b.current_qty, 2)}{b.quarantine_qty ? ` (karantina ${num(b.quarantine_qty, 2)})` : ""}
         </option>
       ))}
       {value && !data.some((b) => b.batch_number === value) && <option value={"b:" + value}>{value}</option>}

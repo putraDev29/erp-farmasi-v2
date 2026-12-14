@@ -39,6 +39,7 @@ const DOC_TYPE_LABEL: Record<string, string> = {
   ITEM_IN: "Barang Masuk",
   ITEM_OUT: "Barang Keluar",
   OPNAME: "Stok Opname",
+  CARD_FIX: "Pelengkapan Kartu Stok",
   ADJUSTMENT: "Penyesuaian Stok",
   ASSEMBLY_IN: "Perakitan Masuk",
   ASSEMBLY_OUT: "Perakitan Keluar",

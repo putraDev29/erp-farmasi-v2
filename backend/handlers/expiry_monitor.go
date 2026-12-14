@@ -35,6 +35,7 @@ type expiryRow struct {
 	UnitName       string     `json:"unit_name"`
 	Rack           string     `json:"rack"`
 	CurrentStock   float64    `json:"current_stock"`
+	QuarantineQty  float64    `json:"quarantine_qty"`
 	PurchasePrice  float64    `json:"purchase_price"` // HPP rata-rata gudang; bila kosong harga beli master
 	SellingPrice   float64    `json:"selling_price"`
 	RiskValue      float64    `json:"risk_value"`
@@ -49,12 +50,12 @@ func expiryRows(c *gin.Context, cond string, args ...interface{}) ([]expiryRow, 
 	base := append([]interface{}{c.MustGet("company_id").(uuid.UUID), viewWarehouseIDs(c)}, args...)
 	var rows []expiryRow
 	err := database.DB.Raw(`SELECT x.id, x.batch_number, x.expired_date, to_char(x.expired_date AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS expired_date_str,
-			x.current_qty AS current_stock, false AS no_batch,
+			x.current_qty AS current_stock, x.quarantine_qty, false AS no_batch,
 			(x.expired_date AT TIME ZONE 'Asia/Jakarta')::date - (now() AT TIME ZONE 'Asia/Jakarta')::date AS days_remaining, `+cols+`
 		FROM product_batches x`+joins+`LEFT JOIN stock_balances sb ON sb.warehouse_id = x.warehouse_id AND sb.product_id = x.product_id AND sb.deleted_at IS NULL
 		WHERE x.deleted_at IS NULL AND p.company_id = ? AND x.warehouse_id IN (?)`+cond+`
 		UNION ALL
-		SELECT x.id, '', NULL, '', x.qty - COALESCE(pb.qty, 0), true, 0, `+cols+`
+		SELECT x.id, '', NULL, '', x.qty - COALESCE(pb.qty, 0), 0, true, 0, `+cols+`
 		FROM stock_balances x`+joins+`JOIN stock_balances sb ON sb.id = x.id
 		LEFT JOIN (SELECT warehouse_id, product_id, SUM(current_qty) AS qty FROM product_batches WHERE deleted_at IS NULL GROUP BY 1, 2) pb
 			ON pb.warehouse_id = x.warehouse_id AND pb.product_id = x.product_id

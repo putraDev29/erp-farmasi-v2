@@ -92,9 +92,9 @@ var DefaultModules = []DefaultModuleDef{
 	{"Persediaan", "Pesanan Transfer Item", true, true, true, true, true},
 	{"Persediaan", "Transfer Item", true, true, true, true, true},
 	{"Persediaan", "Saldo Awal Item", true, true, true, false, false},
-	{"Persediaan", "Stok Opname", false, false, false, false, true},
+	{"Persediaan", "Stok Opname", true, true, true, false, true},
 	{"Persediaan", "Tampil Harga Pokok pada Item Masuk", false, false, false, false, false},
-	{"Persediaan", "Koreksi Nilai Persediaan", false, false, false, false, true},
+	{"Persediaan", "Koreksi Nilai Persediaan", true, false, false, false, true},
 
 	// 6. Akuntansi
 	{"Akuntansi", "Perkiraan", true, true, true, true, true},

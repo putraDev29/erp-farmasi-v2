@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api, formatDate } from "@/lib/api";
 import { CancelDocModal } from "@/components/inventory/StockDocParts";
+import { ReceiveTransferModal } from "@/components/inventory/ReceiveTransferModal";
 import { useAccess } from "@/lib/access";
 import { dt, num } from "@/components/pharma-ui";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
@@ -35,6 +36,7 @@ export default function TransfersListPage() {
   const pageSize = 15;
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const { can } = useAccess();
+  const [receiving, setReceiving] = useState<any>(null);
 
   const { data: transfers = [], isLoading } = useQuery({
     queryKey: [
@@ -118,6 +120,15 @@ export default function TransfersListPage() {
       >
         <Plus className="w-3.5 h-3.5 stroke-[3]" />
         <span>Tambah</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setReceiving(selected)}
+        disabled={selected?.status !== "SENT" || !can("Transfer Item", "edit")}
+        className="h-6 px-2.5 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
+      >
+        <span>Terima</span>
       </button>
 
       <button
@@ -265,6 +276,7 @@ export default function TransfersListPage() {
                   >
                     <td className="py-1 px-2.5 border-r border-slate-200 font-medium text-slate-800">
                       {tr.transfer_no}
+                      {tr.status === "SENT" && <span className="ml-1 text-amber-600 font-bold">(Dalam perjalanan)</span>}
                       {cancelled && <span className="ml-1 text-rose-600 font-bold">(Dibatalkan)</span>}
                     </td>
                     <td className="py-1 px-2.5 border-r border-slate-200 text-slate-600">
@@ -297,9 +309,16 @@ export default function TransfersListPage() {
                             Dibatalkan {dt(tr.cancelled_at, true)} oleh {tr.cancelled_by_name}: {tr.cancel_reason}
                           </div>
                         )}
+                        {tr.received_at && (
+                          <div className="text-emerald-700 mb-1">
+                            Diterima {dt(tr.received_at, true)} oleh {tr.received_by_name}
+                            {tr.shortage_action && `. Selisih ${tr.shortage_action === "LOSS" ? "hilang/rusak di jalan" : "kembali ke gudang asal"}: ${tr.receive_notes}`}
+                          </div>
+                        )}
                         {(tr.items || []).map((it: any) => (
                           <div key={it.id} className="text-slate-700">
                             {it.product_code} · {it.product_name} · Batch <b>{it.batch_number || "-"}</b> · ED {dt(it.expired_date)} · {num(it.qty, 2)} {it.unit_name}
+                            {tr.received_at && it.received_qty !== it.qty && <b className="text-rose-700"> (diterima {num(it.received_qty, 2)})</b>}
                           </div>
                         ))}
                       </td>
@@ -316,10 +335,21 @@ export default function TransfersListPage() {
       {/* 5. BOTTOM TOOLBAR */}
       <div className="shrink-0 pt-0.5">{renderToolbar()}</div>
 
+      {receiving && (
+        <ReceiveTransferModal
+          transfer={receiving}
+          onClose={() => setReceiving(null)}
+          onDone={(msg) => {
+            setReceiving(null);
+            queryClient.invalidateQueries({ queryKey: ["transfers"] });
+            alert(msg);
+          }}
+        />
+      )}
       {deleteConfirmOpen && selected && (
         <CancelDocModal
           title={"Batalkan " + selected.transfer_no}
-          text="Batch yang sama ditarik dari gudang tujuan dan kembali ke gudang asal. Dokumen tetap tersimpan dengan status Dibatalkan."
+          text="Barang kembali ke gudang asal dengan batch yang sama (bila sudah diterima, ditarik dari gudang tujuan). Dokumen tetap tersimpan dengan status Dibatalkan."
           url={`/inventory/transfers/${selected.id}`}
           onClose={() => setDeleteConfirmOpen(false)}
           onDone={(msg) => {

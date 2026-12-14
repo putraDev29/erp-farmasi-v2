@@ -87,6 +87,7 @@ const PAGE_MODULES: [string, string][] = [
   ["/inventory/opname", "Stok Opname"],
   ["/inventory/minimum-stock", "Stok Minimum"],
   ["/inventory/expired", "Obat Kadaluarsa (ED)"],
+  ["/inventory/quarantine", "Karantina Stok"],
   ["/inventory/destructions", "Pemusnahan & Berita Acara"],
   ["/inventory/batch-trace", "Penelusuran Batch / Recall"],
   ["/inventory/temperature", "Log Suhu Gudang (CDOB)"],

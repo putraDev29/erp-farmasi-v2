@@ -210,16 +210,6 @@ export default function CashierListPage() {
             Daftar Kasir
           </h1>
         </div>
-        <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-          <span>APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-4 h-4 bg-red-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            33
-          </span>
-          <span className="w-5 h-5 bg-emerald-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            A
-          </span>
-          <span>ADMIN2</span>
-        </div>
       </div>
 
       {/* 2. FILTER SECTION (2 Rows Matching Image 8) */}
@@ -425,7 +415,7 @@ export default function CashierListPage() {
                       {s.notes || "-"}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 font-mono text-slate-600">
-                      {s.user?.username || "ADMIN2"}
+                      {s.user?.username || "-"}
                     </td>
                     <td className="py-0.5 px-2.5 border-r border-slate-100 text-slate-400">
                       -

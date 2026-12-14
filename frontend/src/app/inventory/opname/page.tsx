@@ -1,562 +1,383 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  ChevronLeft as BackIcon,
-  Search,
-  Save,
-  Barcode as BarcodeIcon,
-  FileSpreadsheet,
-  ListFilter,
-  CheckCircle2,
-  X,
-  Upload,
-} from "lucide-react";
-import { api, formatDate } from "@/lib/api";
-import ItemSearchModal from "@/components/inventory/ItemSearchModal";
-import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Ban, Check, Download, Plus, Printer, RotateCcw, Send, Upload } from "lucide-react";
+import { api } from "@/lib/api";
+import { useAccess } from "@/lib/access";
+import { CancelDocModal } from "@/components/inventory/StockDocParts";
+import { btn, Card, dt, errMsg, esc, Field, inputCls, Modal, Notice, num, Page, printHTML, ProductLite, ProductPicker, rp, Stat, Table, today, useWarehouses } from "@/components/pharma-ui";
 
-export default function StockOpnamePage() {
-  const router = useRouter();
-  const queryClient = useQueryClient();
+const STATUS: Record<string, [string, string]> = {
+  DRAFT: ["Sedang dihitung", "bg-sky-100 text-sky-800"],
+  MENUNGGU_PERSETUJUAN: ["Menunggu persetujuan", "bg-amber-100 text-amber-800"],
+  COMPLETED: ["Selesai", "bg-emerald-100 text-emerald-800"],
+  CANCELLED: ["Dibatalkan", "bg-slate-200 text-slate-600"],
+};
+const StatusBadge = ({ s }: { s: string }) => <span className={"px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap " + (STATUS[s]?.[1] || "")}>{STATUS[s]?.[0] || s}</span>;
 
-  // Form Header State matching Screenshot 1
-  const [opnameDate, setOpnameDate] = useState(() => {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(
-      now.getHours()
-    )}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+type Msg = { kind: "ok" | "err"; text: string } | null;
+
+interface Row {
+  id: string; product_code: string; product_name: string; rack: string; unit_name: string; batch_number: string; expired_date: string | null;
+  system_qty: number; physical_qty: number; difference_qty: number; total_variance: number; uncounted: boolean; needs_recount: boolean; notes: string;
+  counted_by_name: string; current_qty: number; picked_qty: number;
+}
+
+export default function OpnamePage() {
+  const { can } = useAccess();
+  const linked = useSearchParams().get("search") || "";
+  const warehouses = useWarehouses();
+  const qc = useQueryClient();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [f, setF] = useState({ search: linked, warehouse_id: "all", status: "all" });
+  const [show, setShow] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+  const { data: rows = [], isLoading, error } = useQuery<any[]>({
+    queryKey: ["opnames", f],
+    queryFn: async () => (await api.get("/inventory/opname", { params: f })).data?.data || [],
   });
 
-  const [accountCode, setAccountCode] = useState("5-2200 - PENGATURAN STOK");
-  const [warehouseId, setWarehouseId] = useState("");
-  const [barcode, setBarcode] = useState("");
-
-  // Selected item state
-  const [selectedProduct, setSelectedProduct] = useState<any>(null);
-  const [itemCode, setItemCode] = useState("");
-  const [itemName, setItemName] = useState("");
-  const [itemUnit, setItemUnit] = useState("");
-  const [bookQty, setBookQty] = useState<number>(0);
-  const [physicalQty, setPhysicalQty] = useState<number>(0);
-  const [diffQty, setDiffQty] = useState<number>(0);
-
-  // Modals & UI toggle
-  const [isItemModalOpen, setIsItemModalOpen] = useState(false);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [showHistoryTable, setShowHistoryTable] = useState(false);
-  const [isSerialModalOpen, setIsSerialModalOpen] = useState(false);
-  const [serialBatchNo, setSerialBatchNo] = useState("");
-  const [expiredDate, setExpiredDate] = useState("");
-
-  // Queries
-  const { data: warehouses = [] } = useQuery({
-    queryKey: ["warehouses"],
-    queryFn: async () => {
-      const res = await api.get("/warehouses");
-      return res.data?.data || [];
-    },
-  });
-
-  const { data: accounts = [] } = useQuery({
-    queryKey: ["accounts"],
-    queryFn: async () => {
-      const res = await api.get("/accounts");
-      return res.data?.data || [];
-    },
-  });
-
-  // Recent opname movements
-  const { data: opnameHistory = [], refetch: refetchHistory } = useQuery({
-    queryKey: ["opname-history", warehouseId],
-    queryFn: async () => {
-      const res = await api.get("/inventory/stock-card?page_size=20");
-      const list = res.data?.data || [];
-      return list.filter(
-        (m: any) =>
-          m.movement_type === "OPNAME" ||
-          m.movement_type === "ADJUSTMENT" ||
-          m.reference_no?.includes("OPN")
-      );
-    },
-  });
-
-  useEffect(() => {
-    if (warehouses.length > 0 && !warehouseId) {
-      setWarehouseId(warehouses[0].id);
-    }
-  }, [warehouses, warehouseId]);
-
-  // Recalculate difference
-  useEffect(() => {
-    setDiffQty(physicalQty - bookQty);
-  }, [physicalQty, bookQty]);
-
-  // Handle Item Select from Modal
-  const handleSelectItem = async (prod: any) => {
-    if (!prod) return;
-    setSelectedProduct(prod);
-    setItemCode(prod.code || "");
-    setItemName(prod.name || "");
-    setItemUnit(prod.base_unit?.name || prod.unit_name || "PCS");
-
-    // Fetch live warehouse balance for this product
-    try {
-      const wId = warehouseId || (warehouses[0] ? warehouses[0].id : "");
-      const res = await api.get(`/inventory/balances?warehouse_id=${wId}`);
-      const balances = res.data?.data || [];
-      const found = balances.find((b: any) => b.product_id === prod.id);
-      const curStock = found ? Number(found.qty || 0) : Number(prod.stock || 0);
-      setBookQty(curStock);
-      setPhysicalQty(curStock);
-      setDiffQty(0);
-    } catch {
-      const curStock = Number(prod.stock || 0);
-      setBookQty(curStock);
-      setPhysicalQty(curStock);
-      setDiffQty(0);
-    }
-  };
-
-  // Barcode enter lookup
-  const handleBarcodeKeyDown = async (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && barcode.trim()) {
-      try {
-        const res = await api.get(`/products?search=${encodeURIComponent(barcode.trim())}`);
-        const items = res.data?.data?.items || res.data?.data || [];
-        if (items.length > 0) {
-          handleSelectItem(items[0]);
-        } else {
-          alert(`Item dengan barcode "${barcode}" tidak ditemukan.`);
-        }
-      } catch {
-        alert("Gagal mencari barcode.");
-      }
-    }
-  };
-
-  // Submit Opname
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!selectedProduct) throw new Error("Pilih item terlebih dahulu");
-      return await api.post("/inventory/opname", {
-        warehouse_id: warehouseId,
-        notes: `Stock Opname Akun ${accountCode} - Selisih: ${diffQty >= 0 ? "+" : ""}${diffQty}`,
-        items: [
-          {
-            product_id: selectedProduct.id,
-            physical_qty: physicalQty,
-            notes: `Opname Fisik: ${physicalQty}, Buku: ${bookQty}, Selisih: ${diffQty}`,
-          },
-        ],
-      });
-    },
-    onSuccess: () => {
-      alert("Stock Opname berhasil disimpan dan saldo stok telah diperbarui!");
-      queryClient.invalidateQueries({ queryKey: ["inventory-balances"] });
-      queryClient.invalidateQueries({ queryKey: ["products"] });
-      queryClient.invalidateQueries({ queryKey: ["opname-history"] });
-      // Reset form item
-      setSelectedProduct(null);
-      setItemCode("");
-      setItemName("");
-      setItemUnit("");
-      setBookQty(0);
-      setPhysicalQty(0);
-      setDiffQty(0);
-      setBarcode("");
-    },
-    onError: (err: any) => {
-      alert("Gagal menyimpan opname: " + (err.response?.data?.message || err.message));
-    },
-  });
-
+  if (openId) return <Sheet id={openId} onBack={() => { setOpenId(null); qc.invalidateQueries({ queryKey: ["opnames"] }); }} />;
   return (
-    <div className="bg-white border border-slate-200 rounded p-2 flex flex-col h-full min-h-0 text-xs select-none gap-2">
-      {/* 1. Header: [< Stock Opname] + User Profile */}
-      <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-1.5 gap-1 shrink-0">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => router.back()}
-            className="p-1 hover:bg-slate-100 rounded text-slate-600 transition"
-            title="Kembali"
-          >
-            <BackIcon className="w-4 h-4" />
-          </button>
-          <h1 className="text-xs sm:text-sm font-bold text-slate-800 tracking-tight">
-            Stock Opname
-          </h1>
-        </div>
-
-        {/* User context badge matching screenshot */}
-        <div className="flex items-center gap-2 text-[11px] text-slate-600 font-semibold">
-          <span className="text-slate-700">APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-4 h-4 rounded-full bg-rose-600 text-white font-bold flex items-center justify-center text-[9px]">
-            33
-          </span>
-          <div className="flex items-center gap-1 bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full font-bold text-[10px]">
-            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[9px]">
-              A
-            </span>
-            <span>ADMIN2</span>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Scrollable Middle Section: Form Fields & History Table */}
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
-        <div className="space-y-1.5 text-[11px] max-w-4xl">
-        {/* Tanggal : */}
-        <div>
-          <label className="block text-slate-600 font-medium mb-0.5">Tanggal :</label>
-          <div className="w-full h-6 px-2 flex items-center border border-dashed border-slate-300 rounded bg-white text-slate-800 font-mono text-[11px]">
-            {opnameDate}
-          </div>
-        </div>
-
-        {/* Kode Akun : */}
-        <div>
-          <label className="block text-slate-600 font-medium mb-0.5">Kode Akun :</label>
-          <SearchableAccountSelect
-            accounts={accounts}
-            value={accountCode}
-            onChange={(val, item) => setAccountCode(item ? `${item.code || item.account_code} - ${item.name || item.account_name}` : val)}
-            placeholder="Select / Cari Kode Akun..."
-          />
-        </div>
-
-        {/* Gudang : */}
-        <div>
-          <label className="block text-slate-600 font-medium mb-0.5">Gudang :</label>
-          <select
-            value={warehouseId}
-            onChange={(e) => setWarehouseId(e.target.value)}
-            className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-sky-500 cursor-pointer"
-          >
-            {warehouses.map((w: any) => (
-              <option key={w.id} value={w.id}>
-                {w.code} - {w.name}
-              </option>
-            ))}
+    <Page
+      title="Stock Opname"
+      subtitle="Hitung fisik per batch, lalu ajukan. Stok dan jurnal baru berubah setelah selisihnya disetujui."
+      actions={can("Stok Opname", "create") && <button className={btn.primary} onClick={() => setShow(true)}><Plus className="w-4 h-4" /> Opname Baru</button>}
+    >
+      {msg && <Notice kind={msg.kind} text={msg.text} onClose={() => setMsg(null)} />}
+      {error && <Notice kind="err" text={errMsg(error)} onClose={() => {}} />}
+      <Card className="p-3 grid sm:grid-cols-3 gap-3">
+        <Field label="Cari"><input className={inputCls} placeholder="No. opname / catatan" value={f.search} onChange={(e) => setF({ ...f, search: e.target.value })} /></Field>
+        <Field label="Gudang">
+          <select className={inputCls} value={f.warehouse_id} onChange={(e) => setF({ ...f, warehouse_id: e.target.value })}>
+            <option value="all">Semua gudang</option>
+            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
+        </Field>
+        <Field label="Status">
+          <select className={inputCls} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+            <option value="all">Semua status</option>
+            {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}
+          </select>
+        </Field>
+      </Card>
+      <Card>
+        <Table head={["No. Opname", "Tanggal", "Gudang", "Cakupan", "Dihitung", "Selisih", "Nilai lebih", "Nilai kurang", "Dibuat oleh", "Status"]}
+          align={["left", "left", "left", "left", "right", "right", "right", "right", "left", "left"]}
+          empty={rows.length === 0} emptyText={isLoading ? "Memuat data…" : "Belum ada stock opname"}>
+          {rows.map((r) => (
+            <tr key={r.id} className="hover:bg-emerald-50/50 cursor-pointer" onClick={() => setOpenId(r.id)}>
+              <td className="px-3 py-2 font-semibold text-emerald-700">{r.opname_no}</td>
+              <td className="px-3 py-2">{dt(r.date)}</td>
+              <td className="px-3 py-2">{r.warehouse_name}</td>
+              <td className="px-3 py-2 text-xs">{r.scope || "-"}{r.notes ? <div className="text-slate-400">{r.notes}</div> : null}</td>
+              <td className="px-3 py-2 text-right">{num(r.counted_count)} / {num(r.line_count)}</td>
+              <td className="px-3 py-2 text-right">{num(r.diff_count)}</td>
+              <td className="px-3 py-2 text-right">{r.status === "COMPLETED" ? rp(r.gain_value) : "-"}</td>
+              <td className="px-3 py-2 text-right">{r.status === "COMPLETED" ? rp(r.loss_value) : "-"}</td>
+              <td className="px-3 py-2">{r.created_by_name}</td>
+              <td className="px-3 py-2"><StatusBadge s={r.status} /></td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+      {show && <NewOpname warehouses={warehouses} onClose={() => setShow(false)} onSaved={(id) => { setShow(false); setOpenId(id); }} />}
+    </Page>
+  );
+}
+
+function NewOpname({ warehouses, onClose, onSaved }: { warehouses: { id: string; name: string }[]; onClose: () => void; onSaved: (id: string) => void }) {
+  const [h, setH] = useState({ warehouse_id: "", date: today(), category_id: "", rack: "", notes: "" });
+  const [products, setProducts] = useState<ProductLite[]>([]);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!h.warehouse_id && warehouses.length) setH((p) => ({ ...p, warehouse_id: warehouses[0].id }));
+  }, [warehouses, h.warehouse_id]);
+  const { data: cats = [] } = useQuery<any[]>({ queryKey: ["categories"], queryFn: async () => (await api.get("/categories")).data?.data || [] });
+  const save = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await api.post("/inventory/opname", { ...h, category_id: h.category_id || null, product_ids: products.map((p) => p.id) });
+      onSaved(res.data.data.id);
+    } catch (e) {
+      setErr(errMsg(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Opname Baru" onClose={onClose}>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Gudang">
+            <select className={inputCls} value={h.warehouse_id} onChange={(e) => setH({ ...h, warehouse_id: e.target.value })}>
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Tanggal"><input type="date" className={inputCls} value={h.date} onChange={(e) => setH({ ...h, date: e.target.value })} /></Field>
+          <Field label="Kategori">
+            <select className={inputCls} value={h.category_id} onChange={(e) => setH({ ...h, category_id: e.target.value })}>
+              <option value="">Semua kategori</option>
+              {cats.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Rak"><input className={inputCls} value={h.rack} placeholder="Semua rak" onChange={(e) => setH({ ...h, rack: e.target.value })} /></Field>
         </div>
-
-        {/* Kode Item & Barcode (Side-by-Side matching Screenshot 1) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          <div>
-            <label className="block text-slate-600 font-medium mb-0.5">Kode Item :</label>
-            <div className="flex gap-1">
-              <input
-                type="text"
-                value={itemCode}
-                onChange={(e) => setItemCode(e.target.value)}
-                placeholder="Pilih atau cari kode item..."
-                className="flex-1 h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-sky-500 font-mono"
-              />
-              <button
-                type="button"
-                onClick={() => setIsItemModalOpen(true)}
-                className="h-6 w-6 border border-slate-300 rounded bg-white hover:bg-slate-100 flex items-center justify-center text-slate-600 shrink-0"
-                title="Cari Item"
-              >
-                <Search className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-slate-600 font-medium mb-0.5">Barcode :</label>
-            <input
-              type="text"
-              value={barcode}
-              onChange={(e) => setBarcode(e.target.value)}
-              onKeyDown={handleBarcodeKeyDown}
-              placeholder="Scan barcode lalu tekan Enter..."
-              className="w-full h-6 px-2 border border-dashed border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-sky-500 font-mono"
-            />
-          </div>
-        </div>
-
-        {/* Nama Item : */}
-        <div>
-          <label className="block text-slate-600 font-medium mb-0.5">Nama Item :</label>
-          <div className="w-full h-6 px-2 flex items-center border border-dashed border-slate-300 rounded bg-white text-slate-800 text-[11px]">
-            {itemName || "-"}
-          </div>
-        </div>
-
-        {/* Satuan : */}
-        <div>
-          <label className="block text-slate-600 font-medium mb-0.5">Satuan :</label>
-          <div className="w-full h-6 px-2 flex items-center border border-dashed border-slate-300 rounded bg-white text-slate-800 text-[11px]">
-            {itemUnit || "-"}
-          </div>
-        </div>
-
-        {/* Buku : */}
-        <div>
-          <label className="block text-slate-600 font-medium mb-0.5">Buku :</label>
-          <div className="w-full h-6 px-2 flex items-center justify-end border border-dashed border-slate-300 rounded bg-white text-slate-800 font-mono text-[11px]">
-            {bookQty.toFixed(2)}
-          </div>
-        </div>
-
-        {/* Fisik : */}
-        <div>
-          <label className="block text-slate-600 font-medium mb-0.5">Fisik :</label>
-          <input
-            type="number"
-            step="any"
-            value={physicalQty}
-            onChange={(e) => setPhysicalQty(parseFloat(e.target.value) || 0)}
-            className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white text-right font-mono font-bold text-slate-900 focus:outline-none focus:border-sky-500"
-          />
-        </div>
-
-        {/* Selisih : */}
-        <div>
-          <label className="block text-slate-600 font-medium mb-0.5">Selisih :</label>
-          <div
-            className={`w-full h-6 px-2 flex items-center justify-end border border-dashed border-slate-300 rounded bg-white font-mono font-bold text-[11px] ${
-              diffQty > 0
-                ? "text-emerald-700"
-                : diffQty < 0
-                ? "text-rose-600"
-                : "text-slate-700"
-            }`}
-          >
-            {diffQty.toFixed(2)}
-          </div>
-        </div>
-
-        {/* 4. Optional Table (Shown when [Tampil] is clicked) */}
-        {showHistoryTable && (
-          <div className="mt-2 border border-slate-300 rounded overflow-hidden flex flex-col bg-white">
-            <div className="bg-slate-100 px-2 py-1 font-bold text-slate-700 border-b border-slate-200 flex justify-between items-center text-[11px]">
-              <span>Histori Transaksi Stock Opname Gudang</span>
-              <button
-                onClick={() => setShowHistoryTable(false)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="overflow-x-auto max-h-56">
-              <table className="w-full text-left text-[10.5px] border-collapse whitespace-nowrap">
-                <thead className="bg-[#f8fafc] text-slate-700 font-bold border-b border-slate-200 sticky top-0 h-6">
-                  <tr>
-                    <th className="py-0.5 px-2 border-r border-slate-200">No</th>
-                    <th className="py-0.5 px-2 border-r border-slate-200">No Referensi</th>
-                    <th className="py-0.5 px-2 border-r border-slate-200">Tanggal</th>
-                    <th className="py-0.5 px-2 border-r border-slate-200">Item</th>
-                    <th className="py-0.5 px-2 border-r border-slate-200 text-right">Mutasi Qty</th>
-                    <th className="py-0.5 px-2">Keterangan</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {opnameHistory.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-6 text-center text-slate-400">
-                        Belum ada riwayat stock opname.
-                      </td>
-                    </tr>
-                  ) : (
-                    opnameHistory.map((m: any, idx: number) => (
-                      <tr key={idx} className="h-6 hover:bg-slate-50">
-                        <td className="py-0.5 px-2 border-r border-slate-200 text-slate-500">
-                          {idx + 1}
-                        </td>
-                        <td className="py-0.5 px-2 font-mono border-r border-slate-200 text-emerald-700">
-                          {m.reference_no}
-                        </td>
-                        <td className="py-0.5 px-2 border-r border-slate-200">
-                          {formatDate(m.date)}
-                        </td>
-                        <td className="py-0.5 px-2 border-r border-slate-200 font-semibold text-slate-800">
-                          {m.product?.name || "-"}
-                        </td>
-                        <td
-                          className={`py-0.5 px-2 text-right font-mono font-bold border-r border-slate-200 ${
-                            m.qty > 0
-                              ? "text-emerald-700"
-                              : m.qty < 0
-                              ? "text-rose-600"
-                              : "text-slate-700"
-                          }`}
-                        >
-                          {m.qty > 0 ? `+${m.qty.toFixed(2)}` : m.qty.toFixed(2)}
-                        </td>
-                        <td className="py-0.5 px-2 text-slate-600">{m.notes}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+        <Field label="Hanya obat tertentu (opsional)">
+          <ProductPicker onPick={(p) => setProducts((x) => (x.some((y) => y.id === p.id) ? x : [...x, p]))} />
+        </Field>
+        {products.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {products.map((p) => <button key={p.id} className="px-2 py-1 rounded bg-slate-100 text-xs hover:bg-rose-100" title="Hapus dari pilihan" onClick={() => setProducts((x) => x.filter((y) => y.id !== p.id))}>{p.name} ×</button>)}
           </div>
         )}
+        <Field label="Catatan"><input className={inputCls} value={h.notes} onChange={(e) => setH({ ...h, notes: e.target.value })} /></Field>
+        {err && <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">{err}</div>}
+        <div className="flex justify-end gap-2">
+          <button className={btn.ghost} onClick={onClose}>Batal</button>
+          <button className={btn.primary} disabled={busy || !h.warehouse_id} onClick={save}>{busy ? "Membuat…" : "Buat Lembar"}</button>
         </div>
       </div>
+    </Modal>
+  );
+}
 
-      {/* 3. Bottom Action Buttons matching Screenshot 1 */}
-      {/* [💾 Simpan] [Data Serial] [📥 Import Data Excel] [🔍 Tampil] */}
-      <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-200 shrink-0">
-        <button
-          type="button"
-          onClick={() => saveMutation.mutate()}
-          disabled={!selectedProduct || saveMutation.isPending}
-          className={`h-6 px-3 rounded text-[11px] font-semibold inline-flex items-center gap-1 shadow-2xs transition active:scale-95 border ${
-            selectedProduct
-              ? "bg-[#00c875] hover:bg-[#00b066] text-white border-transparent"
-              : "bg-white text-slate-400 border-slate-300 cursor-not-allowed"
-          }`}
-          title="Simpan Hasil Opname"
-        >
-          <Save className="w-3 h-3" />
-          <span>{saveMutation.isPending ? "Menyimpan..." : "Simpan"}</span>
-        </button>
+const PAGE = 50;
 
-        <button
-          type="button"
-          onClick={() => setIsSerialModalOpen(true)}
-          disabled={!selectedProduct}
-          className="h-6 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded text-[11px] font-medium inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-40"
-          title="Isi Data Serial & Batch"
-        >
-          <span>Data Serial</span>
-        </button>
+function Sheet({ id, onBack }: { id: string; onBack: () => void }) {
+  const { can } = useAccess();
+  const qc = useQueryClient();
+  const file = useRef<HTMLInputElement>(null);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(0);
+  const [edit, setEdit] = useState<Record<string, { qty: string; notes: string }>>({});
+  const [busy, setBusy] = useState(false);
+  const [modal, setModal] = useState<"" | "cancel" | "add" | "submit" | "approve" | "reject">("");
+  const { data, error } = useQuery<{ opname: any; rows: Row[] }>({ queryKey: ["opname", id], queryFn: async () => (await api.get(`/inventory/opname/${id}`)).data.data });
 
-        <button
-          type="button"
-          onClick={() => setIsImportModalOpen(true)}
-          className="h-6 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded text-[11px] font-medium inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95"
-          title="Import Data Opname dari Excel"
-        >
-          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Import Data Excel</span>
-        </button>
+  const rows = data?.rows || [];
+  const op = data?.opname;
+  const draft = op?.status === "DRAFT" && can("Stok Opname", "edit");
+  const sum = useMemo(() => {
+    const c = rows.filter((r) => !r.uncounted);
+    return {
+      counted: c.length, recount: rows.filter((r) => r.needs_recount).length, diff: c.filter((r) => r.difference_qty !== 0).length,
+      gain: c.reduce((s, r) => s + Math.max(r.total_variance, 0), 0), loss: c.reduce((s, r) => s + Math.max(-r.total_variance, 0), 0),
+    };
+  }, [rows]);
+  const list = rows.filter((r) => {
+    if (filter === "uncounted" && !r.uncounted) return false;
+    if (filter === "diff" && (r.uncounted || r.difference_qty === 0)) return false;
+    if (filter === "recount" && !r.needs_recount) return false;
+    const t = q.trim().toLowerCase();
+    return !t || [r.product_name, r.product_code, r.batch_number, r.rack].some((x) => (x || "").toLowerCase().includes(t));
+  });
+  const pages = Math.max(1, Math.ceil(list.length / PAGE));
+  const shown = list.slice(Math.min(page, pages - 1) * PAGE, (Math.min(page, pages - 1) + 1) * PAGE);
+  const dirty = Object.keys(edit).length;
 
-        <button
-          type="button"
-          onClick={() => setShowHistoryTable((prev) => !prev)}
-          className={`h-6 px-2.5 border rounded text-[11px] font-medium inline-flex items-center gap-1 shadow-2xs transition ${
-            showHistoryTable
-              ? "bg-sky-50 text-sky-800 border-sky-400 font-bold"
-              : "bg-white hover:bg-slate-50 text-slate-700 border-slate-300"
-          }`}
-          title="Tampilkan Riwayat Opname"
-        >
-          <Search className="w-3 h-3 text-sky-600" />
-          <span>Tampil</span>
-        </button>
+  if (!op) return <Page title="Stock Opname" actions={<button className={btn.ghost} onClick={onBack}><ArrowLeft className="w-4 h-4" /> Kembali</button>}>{error ? <Notice kind="err" text={errMsg(error)} onClose={onBack} /> : <div className="text-slate-500">Memuat…</div>}</Page>;
+
+  const val = (r: Row) => edit[r.id] || { qty: r.uncounted ? "" : String(r.physical_qty), notes: r.notes };
+  const upd = (r: Row, patch: Partial<{ qty: string; notes: string }>) => setEdit((p) => ({ ...p, [r.id]: { ...val(r), ...patch } }));
+  const run = async (fn: () => Promise<any>, keepEdits = false) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fn();
+      if (!keepEdits) setEdit({});
+      setMsg({ kind: "ok", text: res.data?.message || "Berhasil" });
+      setModal("");
+      await qc.invalidateQueries({ queryKey: ["opname", id] });
+      return true;
+    } catch (e) {
+      setMsg({ kind: "err", text: errMsg(e) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => {
+    const items = Object.entries(edit).map(([rid, v]) => ({ id: rid, physical_qty: v.qty.trim() === "" ? null : Number(v.qty), notes: v.notes }));
+    if (items.some((i) => i.physical_qty !== null && !(i.physical_qty >= 0))) return setMsg({ kind: "err", text: "Jumlah fisik harus angka 0 atau lebih" });
+    run(() => api.put(`/inventory/opname/${id}/items`, { items }));
+  };
+  const download = async () => {
+    try {
+      const res = await api.get(`/inventory/opname/${id}/excel`, { responseType: "blob" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(res.data);
+      a.download = `opname-${op.opname_no.replace(/\//g, "-")}.xlsx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch {
+      setMsg({ kind: "err", text: "Gagal mengunduh Excel" });
+    }
+  };
+  const upload = (f?: File) => {
+    if (!f) return;
+    const fd = new FormData();
+    fd.append("file", f);
+    run(() => api.post(`/inventory/opname/${id}/import`, fd, { headers: { "Content-Type": "multipart/form-data" } }));
+    if (file.current) file.current.value = "";
+  };
+  const print = () => {
+    const done = op.status === "COMPLETED" || op.status === "MENUNGGU_PERSETUJUAN";
+    const body = rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td>${esc(r.rack)}</td><td>${esc(r.product_code)}</td><td>${esc(r.product_name)}</td><td>${esc(r.batch_number || "Tanpa batch")}</td><td>${dt(r.expired_date)}</td><td>${esc(r.unit_name)}</td>
+      ${done ? `<td class="r">${num(r.system_qty, 4)}</td><td class="r">${r.uncounted ? "tidak dihitung" : num(r.physical_qty, 4)}</td><td class="r">${r.uncounted ? "-" : num(r.difference_qty, 4)}</td><td class="r">${r.uncounted ? "-" : rp(r.total_variance)}</td>` : `<td style="width:90px"></td>`}<td>${esc(r.notes)}</td></tr>`).join("");
+    printHTML("Opname " + op.opname_no, `<h3 class="c">${done ? "BERITA ACARA STOCK OPNAME" : "LEMBAR HITUNG STOCK OPNAME"}</h3>
+      <div>No: <b>${esc(op.opname_no)}</b> · Tanggal: ${dt(op.date)} · Gudang: ${esc(op.warehouse?.name)} · Cakupan: ${esc(op.scope)}</div><br/>
+      <table><tr><th>No</th><th>Rak</th><th>Kode</th><th>Obat</th><th>Batch</th><th>ED</th><th>Satuan</th>${done ? "<th>Sistem</th><th>Fisik</th><th>Selisih</th><th>Nilai</th>" : "<th>Fisik</th>"}<th>Catatan</th></tr>${body}</table>
+      ${done ? `<p>Nilai lebih: <b>${rp(sum.gain)}</b> · Nilai kurang: <b>${rp(sum.loss)}</b></p>` : ""}
+      <br/><table class="nb"><tr><td class="c">Penghitung<br/><br/><br/><br/>( ${esc(op.submitted_by_name || "....................")} )</td><td class="c">Saksi<br/><br/><br/><br/>( .................... )</td><td class="c">Penyetuju<br/><br/><br/><br/>( ${esc(op.approved_by_name || "....................")} )</td></tr></table>`);
+  };
+
+  const approver = op.status === "MENUNGGU_PERSETUJUAN" && can("Persetujuan Stok Opname", "edit");
+  return (
+    <Page
+      title={op.opname_no}
+      subtitle={`${op.warehouse?.name} · ${dt(op.date)} · ${op.scope}${op.notes ? " · " + op.notes : ""}`}
+      actions={<>
+        <button className={btn.ghost} onClick={() => (!dirty || confirm("Hitungan yang belum disimpan akan hilang. Kembali?")) && onBack()}><ArrowLeft className="w-4 h-4" /> Kembali</button>
+        <button className={btn.ghost} onClick={print}><Printer className="w-4 h-4" /> Cetak</button>
+        <button className={btn.ghost} onClick={download}><Download className="w-4 h-4" /> Unduh Excel</button>
+        {draft && <>
+          <button className={btn.ghost} disabled={busy || dirty > 0} title={dirty ? "Simpan hitungan dulu" : ""} onClick={() => file.current?.click()}><Upload className="w-4 h-4" /> Impor Excel</button>
+          <input ref={file} type="file" accept=".xlsx" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
+          <button className={btn.ghost} onClick={() => setModal("add")}><Plus className="w-4 h-4" /> Batch Lain</button>
+        </>}
+        {["DRAFT", "MENUNGGU_PERSETUJUAN"].includes(op.status) && can("Stok Opname", "delete") && <button className={btn.ghost} onClick={() => setModal("cancel")}><Ban className="w-4 h-4 text-rose-600" /> Batalkan</button>}
+        {draft && <button className={btn.primary} disabled={busy || dirty > 0 || sum.counted === 0} title={dirty ? "Simpan hitungan dulu" : ""} onClick={() => setModal("submit")}><Send className="w-4 h-4" /> Ajukan</button>}
+        {approver && <>
+          <button className={btn.ghost} onClick={() => setModal("reject")}><RotateCcw className="w-4 h-4" /> Kembalikan</button>
+          <button className={btn.primary} onClick={() => setModal("approve")}><Check className="w-4 h-4" /> Setujui Selisih</button>
+        </>}
+      </>}
+    >
+      {msg && <div className="whitespace-pre-line"><Notice kind={msg.kind} text={msg.text} onClose={() => setMsg(null)} /></div>}
+      {op.reject_note && op.status === "DRAFT" && <div className="px-4 py-2.5 rounded-lg text-sm border bg-amber-50 border-amber-200 text-amber-800">Dikembalikan penyetuju: {op.reject_note}</div>}
+      {op.status === "CANCELLED" && <div className="px-4 py-2.5 rounded-lg text-sm border bg-slate-100 border-slate-200 text-slate-700">Dibatalkan {dt(op.cancelled_at, true)} oleh {op.cancelled_by_name}: {op.cancel_reason}</div>}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <Stat label="Status" value={<StatusBadge s={op.status} />} />
+        <Stat label="Sudah dihitung" value={`${num(sum.counted)} / ${num(rows.length)}`} tone={sum.counted === rows.length ? "good" : "warn"} />
+        <Stat label="Baris selisih" value={num(sum.diff)} />
+        <Stat label="Nilai lebih" value={rp(sum.gain)} tone="good" />
+        <Stat label="Nilai kurang" value={rp(sum.loss)} tone="bad" />
       </div>
-
-      {/* 5. ITEM SEARCH MODAL */}
-      <ItemSearchModal
-        isOpen={isItemModalOpen}
-        onClose={() => setIsItemModalOpen(false)}
-        onSelect={(items: any[]) => {
-          if (items && items.length > 0) {
-            handleSelectItem(items[0]);
-          }
-          setIsItemModalOpen(false);
-        }}
-      />
-
-      {/* 6. IMPORT EXCEL MODAL */}
-      {isImportModalOpen && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden border border-slate-200">
-            <div className="flex items-center justify-between px-3 py-1.5 border-b bg-emerald-600 text-white font-bold text-xs">
-              <span>Import Data Opname dari Excel</span>
-              <button onClick={() => setIsImportModalOpen(false)}>
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 space-y-3 text-[11px]">
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded text-slate-600 space-y-1 text-[10.5px]">
-                <p className="font-semibold text-slate-800">Format Kolom Excel yang Didukung:</p>
-                <p>1. Kolom A: <strong>Kode Item</strong> / Barcode</p>
-                <p>2. Kolom B: <strong>Jumlah Fisik</strong> (Angka)</p>
-                <p>3. Kolom C: <strong>Keterangan / Alasan Selisih</strong> (Opsional)</p>
-              </div>
-
-              <div className="border-2 border-dashed border-slate-300 rounded p-6 text-center hover:border-emerald-500 transition cursor-pointer">
-                <Upload className="w-6 h-6 text-slate-400 mx-auto mb-1" />
-                <p className="text-slate-600 font-medium">Klik untuk memilih file .XLSX / .CSV</p>
-                <p className="text-slate-400 text-[10px]">Ukuran file maksimal 5 MB</p>
-                <input
-                  type="file"
-                  accept=".xlsx, .xls, .csv"
-                  className="hidden"
-                  id="excelFileInput"
-                  onChange={() => {
-                    alert("File Excel berhasil diunggah. Data opname siap disinkronkan.");
-                    setIsImportModalOpen(false);
-                  }}
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-1.5 px-3 py-2 border-t bg-slate-50">
-              <button
-                type="button"
-                onClick={() => setIsImportModalOpen(false)}
-                className="h-6 px-3 bg-white border border-slate-300 rounded text-slate-700 font-medium text-[11px]"
-              >
-                Tutup
-              </button>
-            </div>
+      <Card className="p-3 flex flex-wrap gap-3 items-center">
+        <input className={inputCls + " max-w-xs"} placeholder="Cari obat, kode, batch, rak…" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+        {([["all", "Semua"], ["uncounted", "Belum dihitung"], ["diff", "Selisih"], ["recount", `Hitung ulang (${sum.recount})`]] as const).map(([k, l]) => (
+          <button key={k} className={"px-3 py-1.5 rounded-lg text-sm font-medium " + (filter === k ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200")} onClick={() => { setFilter(k); setPage(0); }}>{l}</button>
+        ))}
+        {draft && <button className={btn.primary + " ml-auto"} disabled={busy || !dirty} onClick={save}>{busy ? "Menyimpan…" : `Simpan Hitungan${dirty ? ` (${dirty})` : ""}`}</button>}
+      </Card>
+      <Card>
+        <Table head={["Rak", "Obat", "Batch", "ED", "Sistem", "Fisik", "Selisih", "Nilai", "Catatan"]} align={["left", "left", "left", "left", "right", "right", "right", "right", "left"]} empty={!shown.length}>
+          {shown.map((r) => {
+            const v = val(r);
+            return (
+              <tr key={r.id} className={r.needs_recount ? "bg-amber-50" : edit[r.id] ? "bg-sky-50" : r.uncounted ? "" : r.difference_qty !== 0 ? "bg-rose-50/60" : "bg-emerald-50/40"}>
+                <td className="px-3 py-1.5">{r.rack || "-"}</td>
+                <td className="px-3 py-1.5">{r.product_name}<div className="text-[11px] text-slate-400">{r.product_code}</div></td>
+                <td className="px-3 py-1.5">{r.batch_number || <span className="text-purple-700">Tanpa batch</span>}</td>
+                <td className="px-3 py-1.5 whitespace-nowrap">{dt(r.expired_date)}</td>
+                <td className="px-3 py-1.5 text-right whitespace-nowrap">{num(r.system_qty, 4)} {r.unit_name}
+                  {r.picked_qty > 0 && op.status === "DRAFT" && <div className="text-[11px] text-amber-700">{num(r.picked_qty, 4)} sudah diambil Picker, ikut dihitung</div>}
+                  {r.needs_recount && <div className="text-[11px] text-amber-700">Stok bergerak, hitung ulang</div>}
+                </td>
+                <td className="px-3 py-1.5 text-right w-28">{draft ? <input type="number" min={0} step="any" className={inputCls + " text-right !py-1"} value={v.qty} placeholder="-" onChange={(e) => upd(r, { qty: e.target.value })} onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  if (!edit[r.id] && v.qty !== "") upd(r, {}); // Enter = hitungan sama, catat ulang
+                  const all = Array.from(document.querySelectorAll<HTMLInputElement>("input[data-fisik]"));
+                  all[all.indexOf(e.currentTarget) + 1]?.focus();
+                }} data-fisik /> : r.uncounted ? <span className="text-slate-400">tidak dihitung</span> : num(r.physical_qty, 4)}</td>
+                <td className={"px-3 py-1.5 text-right font-semibold " + (r.difference_qty < 0 ? "text-rose-700" : r.difference_qty > 0 ? "text-emerald-700" : "text-slate-400")}>{r.uncounted || edit[r.id] ? "-" : (r.difference_qty > 0 ? "+" : "") + num(r.difference_qty, 4)}</td>
+                <td className="px-3 py-1.5 text-right whitespace-nowrap">{r.uncounted || edit[r.id] ? "-" : rp(r.total_variance)}</td>
+                <td className="px-3 py-1.5">{draft ? <input className={inputCls + " !py-1"} maxLength={200} value={v.notes} onChange={(e) => upd(r, { notes: e.target.value })} /> : r.notes || "-"}</td>
+              </tr>
+            );
+          })}
+        </Table>
+        {pages > 1 && (
+          <div className="flex items-center justify-end gap-2 p-3 text-sm">
+            <button className={btn.ghost} disabled={page <= 0} onClick={() => setPage(page - 1)}>Sebelumnya</button>
+            <span>{Math.min(page, pages - 1) + 1} / {pages}</span>
+            <button className={btn.ghost} disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Berikutnya</button>
           </div>
-        </div>
+        )}
+      </Card>
+      {modal === "cancel" && <CancelDocModal title={"Batalkan " + op.opname_no} text="Stok tidak berubah. Lembar tetap tersimpan dengan status Dibatalkan." url={`/inventory/opname/${id}`} onClose={() => setModal("")}
+        onDone={(text) => { setModal(""); setEdit({}); setMsg({ kind: "ok", text }); qc.invalidateQueries({ queryKey: ["opname", id] }); }} />}
+      {modal === "add" && <AddBatch onClose={() => setModal("")} busy={busy} error={msg?.kind === "err" ? msg.text : ""} onSave={(item) => run(() => api.put(`/inventory/opname/${id}/items`, { items: [item] }), true)} />}
+      {modal === "submit" && (
+        <Confirm title="Ajukan Persetujuan" ok="Ajukan" busy={busy} error={msg?.kind === "err" ? msg.text : ""} onClose={() => setModal("")} onOk={() => run(() => api.post(`/inventory/opname/${id}/submit`))}>
+          {num(sum.counted)} baris dihitung, {num(sum.diff)} selisih.
+          {rows.length > sum.counted && <div className="mt-2 text-amber-700">{num(rows.length - sum.counted)} baris belum dihitung dan stoknya tidak akan diubah. Isi 0 bila barangnya memang habis.</div>}
+        </Confirm>
       )}
+      {modal === "approve" && (
+        <Confirm title="Setujui Selisih" ok="Setujui & Sesuaikan Stok" busy={busy} error={msg?.kind === "err" ? msg.text : ""} onClose={() => setModal("")} onOk={() => run(() => api.post(`/inventory/opname/${id}/approve`))}>
+          {num(sum.diff)} batch disesuaikan. Nilai lebih {rp(sum.gain)}, nilai kurang {rp(sum.loss)}. Stok dan jurnal langsung berubah dan tidak bisa dibatalkan; koreksi berikutnya lewat opname baru.
+        </Confirm>
+      )}
+      {modal === "reject" && <Reject busy={busy} error={msg?.kind === "err" ? msg.text : ""} onClose={() => setModal("")} onOk={(note) => run(() => api.post(`/inventory/opname/${id}/reject`, { note }))} />}
+    </Page>
+  );
+}
 
-      {/* 7. DATA SERIAL MODAL */}
-      {isSerialModalOpen && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-sm overflow-hidden border border-slate-200">
-            <div className="flex items-center justify-between px-3 py-1.5 border-b bg-emerald-600 text-white font-bold text-xs">
-              <span>Data Serial & Batch Item</span>
-              <button onClick={() => setIsSerialModalOpen(false)}>
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-3 space-y-2 text-[11px]">
-              <div>
-                <label className="block text-slate-600 font-medium mb-0.5">No Batch / Serial :</label>
-                <input
-                  type="text"
-                  value={serialBatchNo}
-                  onChange={(e) => setSerialBatchNo(e.target.value)}
-                  placeholder="Contoh: BCH-2026-001"
-                  className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-600 font-medium mb-0.5">Tanggal Kadaluarsa (ED) :</label>
-                <input
-                  type="date"
-                  value={expiredDate}
-                  onChange={(e) => setExpiredDate(e.target.value)}
-                  className="w-full h-6 px-2 border border-slate-300 rounded text-[11px]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-1.5 px-3 py-2 border-t bg-slate-50">
-              <button
-                type="button"
-                onClick={() => setIsSerialModalOpen(false)}
-                className="h-6 px-3 bg-[#00c875] text-white rounded font-bold text-[11px]"
-              >
-                Simpan Serial
-              </button>
-            </div>
-          </div>
+const ErrBox = ({ text }: { text: string }) => (text ? <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 whitespace-pre-line">{text}</div> : null);
+
+function Confirm({ title, ok, busy, error, onClose, onOk, children }: { title: string; ok: string; busy: boolean; error: string; onClose: () => void; onOk: () => void; children: React.ReactNode }) {
+  return (
+    <Modal title={title} onClose={onClose}>
+      <div className="space-y-4 text-sm text-slate-700">
+        <div>{children}</div>
+        <ErrBox text={error} />
+        <div className="flex justify-end gap-2"><button className={btn.ghost} onClick={onClose}>Kembali</button><button className={btn.primary} disabled={busy} onClick={onOk}>{busy ? "Memproses…" : ok}</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function Reject({ busy, error, onClose, onOk }: { busy: boolean; error: string; onClose: () => void; onOk: (note: string) => void }) {
+  const [note, setNote] = useState("");
+  return (
+    <Modal title="Kembalikan untuk Dihitung Ulang" onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <Field label="Alasan *"><input autoFocus className={inputCls} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Minimal 5 huruf" /></Field>
+        <ErrBox text={error} />
+        <div className="flex justify-end gap-2"><button className={btn.ghost} onClick={onClose}>Batal</button><button className={btn.primary} disabled={busy || note.trim().length < 5} onClick={() => onOk(note)}>Kembalikan</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function AddBatch({ busy, error, onClose, onSave }: { busy: boolean; error: string; onClose: () => void; onSave: (item: any) => void }) {
+  const [p, setP] = useState<ProductLite | null>(null);
+  const [f, setF] = useState({ batch_number: "", expired_date: "", qty: "", notes: "" });
+  return (
+    <Modal title="Batch yang Tidak Ada di Lembar" onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <p className="text-slate-600">Untuk batch yang ditemukan di rak tetapi tidak tercatat di sistem.</p>
+        <ProductPicker onPick={setP} />
+        {p && <div className="font-semibold text-emerald-700">{p.name} ({p.base_unit?.name || "satuan terkecil"})</div>}
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="No. Batch *"><input className={inputCls} value={f.batch_number} onChange={(e) => setF({ ...f, batch_number: e.target.value })} /></Field>
+          <Field label="Tanggal ED *"><input type="date" className={inputCls} value={f.expired_date} onChange={(e) => setF({ ...f, expired_date: e.target.value })} /></Field>
+          <Field label="Fisik *"><input type="number" min={0} step="any" className={inputCls} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} /></Field>
         </div>
-      )}
-    </div>
+        <Field label="Catatan"><input className={inputCls} maxLength={200} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+        <ErrBox text={error} />
+        <div className="flex justify-end gap-2">
+          <button className={btn.ghost} onClick={onClose}>Batal</button>
+          <button className={btn.primary} disabled={busy || !p || !f.batch_number.trim() || !f.expired_date || f.qty === ""} onClick={() => onSave({ product_id: p!.id, batch_number: f.batch_number, expired_date: f.expired_date, physical_qty: Number(f.qty), notes: f.notes })}>Tambahkan</button>
+        </div>
+      </div>
+    </Modal>
   );
 }

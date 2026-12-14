@@ -22,6 +22,7 @@ export default function NewTransferPage() {
   const queryClient = useQueryClient();
 
   const [dateStr, setDateStr] = useState(() => new Date().toLocaleDateString("en-CA"));
+  const [receiveNow, setReceiveNow] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [selectedOrderNo, setSelectedOrderNo] = useState("");
   const [fromWarehouseId, setFromWarehouseId] = useState("");
@@ -116,6 +117,9 @@ export default function NewTransferPage() {
     setItems(newItems);
   };
 
+  const branchOf = (id: string) => warehouses.find((w: any) => w.id === id)?.branch_id;
+  const sameBranch = !!fromWarehouseId && branchOf(fromWarehouseId) === branchOf(toWarehouseId);
+
   const updateItemRow = (idx: number, field: string, val: any) => {
     const updated = [...items];
     updated[idx] = { ...updated[idx], [field]: val };
@@ -145,6 +149,7 @@ export default function NewTransferPage() {
       from_warehouse_id: fromWarehouseId,
       to_warehouse_id: toWarehouseId,
       date: dateStr,
+      receive_now: sameBranch && receiveNow,
       notes,
       items: items.map((it) => ({
         product_id: it.product_id,
@@ -261,6 +266,10 @@ export default function NewTransferPage() {
                 </button>
               </div>
             </div>
+            <label className={`flex items-center gap-1.5 h-6 ${sameBranch ? "text-slate-700" : "text-slate-400"}`}>
+              <input type="checkbox" disabled={!sameBranch} checked={sameBranch && receiveNow} onChange={(e) => setReceiveNow(e.target.checked)} />
+              {sameBranch ? "Langsung diterima (gudang satu lokasi)" : "Cabang lain: diterima oleh gudang tujuan"}
+            </label>
           </div>
         </div>
       </div>

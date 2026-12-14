@@ -143,9 +143,11 @@ const MODULE_SCHEMA: Record<string, ModuleSchema> = {
   "Pesanan Transfer Item": { canOpen: true, canCreate: true, canEdit: true, canDelete: true, lockTx: true, lockDate: true },
   "Transfer Item": { canOpen: true, canCreate: true, canEdit: true, canDelete: true, lockTx: true, lockDate: true },
   "Saldo Awal Item": { canOpen: true, canCreate: true, canEdit: true, canDelete: true },
-  "Stok Opname": { canOpen: true, lockDate: true },
+  "Stok Opname": { canOpen: true, canCreate: true, canEdit: true, canDelete: true, lockDate: true },
+  "Persetujuan Stok Opname": { canOpen: true, canEdit: true },
+  "Karantina Stok": { canOpen: true, canCreate: true, canEdit: true },
   "Tampil Harga Pokok pada Item Masuk": { canOpen: true },
-  "Koreksi Nilai Persediaan": { canOpen: true, lockDate: true },
+  "Koreksi Nilai Persediaan": { canOpen: true, canCreate: true, lockDate: true },
 
   // 6. Akuntansi
   "Perkiraan": { canOpen: true, canCreate: true, canEdit: true, canDelete: true, lockTx: true, lockDate: true },
@@ -438,7 +440,7 @@ export default function RolesPage() {
   const isTransactionTab = ["Pembelian", "Penjualan", "Perakitan", "Persediaan", "Akuntansi"].includes(activeTab);
   const isOnlyOpenTab = activeTab === "Laporan" || activeTab === "Tampilan Menu" || activeTab === "Notifikasi";
 
-  const displayName = user?.full_name?.split(" ")[0] || user?.username || "ADMIN2";
+  const displayName = user?.full_name?.split(" ")[0] || user?.username || "-";
   const companyTitle = user?.company?.name ? `${user.company.name.toUpperCase()} [UTAMA]` : "APOTEK BERKAT PURNAMA [UTAMA]";
 
   return (

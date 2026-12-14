@@ -1,137 +1,78 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  ChevronLeft as BackIcon,
-  Settings as ProcessIcon,
-  Lightbulb,
-  CheckCircle2,
-} from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
+import { useAccess } from "@/lib/access";
+import { btn, Card, errMsg, Field, inputCls, Notice, num, Page, Table, useWarehouses } from "@/components/pharma-ui";
 
 export default function FixBalancePage() {
-  const router = useRouter();
-  const queryClient = useQueryClient();
-
-  const [warehouseId, setWarehouseId] = useState("");
-  const [isSuccess, setIsSuccess] = useState(false);
-
-  const { data: warehouses = [] } = useQuery({
-    queryKey: ["warehouses"],
-    queryFn: async () => {
-      const res = await api.get("/warehouses");
-      return res.data?.data || [];
-    },
+  const qc = useQueryClient();
+  const { can } = useAccess();
+  const warehouses = useWarehouses();
+  const [warehouseId, setWarehouseId] = useState("all");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const { data: rows = [], isFetching, error, refetch } = useQuery<any[]>({
+    queryKey: ["balance-check", warehouseId],
+    queryFn: async () => (await api.get("/inventory/balance-check", { params: { warehouse_id: warehouseId } })).data?.data || [],
   });
-
-  React.useEffect(() => {
-    if (warehouses.length > 0 && !warehouseId) {
-      setWarehouseId(warehouses[0].id);
+  const fixable = rows.filter((r) => r.card_diff);
+  const ids = picked.filter((id) => fixable.some((r) => r.id === id));
+  const fix = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post("/inventory/fix-balances", { ids, reason });
+      setMsg({ kind: "ok", text: res.data.message });
+      setPicked([]);
+      setReason("");
+      qc.invalidateQueries({ queryKey: ["balance-check"] });
+    } catch (e) {
+      setMsg({ kind: "err", text: errMsg(e) });
+    } finally {
+      setBusy(false);
     }
-  }, [warehouses, warehouseId]);
-
-  const fixMutation = useMutation({
-    mutationFn: async () => {
-      return await api.post("/inventory/fix-balances", {
-        warehouse_id: warehouseId || undefined,
-      });
-    },
-    onSuccess: () => {
-      setIsSuccess(true);
-      queryClient.invalidateQueries({ queryKey: ["inventory-balances"] });
-      queryClient.invalidateQueries({ queryKey: ["products"] });
-      alert("Proses perbaikan saldo persediaan berhasil dijalankan.");
-    },
-    onError: (err: any) => {
-      alert("Gagal melakukan perbaikan saldo: " + (err.response?.data?.message || err.message));
-    },
-  });
-
+  };
   return (
-    <div className="flex flex-col h-full min-h-0 space-y-1 text-xs select-none">
-      {/* 1. Header */}
-      <div className="shrink-0 flex items-center justify-between border-b border-slate-200 pb-1">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => router.back()}
-            className="text-slate-600 hover:text-slate-900"
-            title="Kembali"
-          >
-            <BackIcon className="w-4 h-4" />
-          </button>
-          <h1 className="text-sm font-bold text-slate-800">
-            Proses Perbaikan Saldo
-          </h1>
-        </div>
-        <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-          <span>APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-4 h-4 bg-red-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            33
-          </span>
-          <span className="w-5 h-5 bg-emerald-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-            A
-          </span>
-          <span>ADMIN2</span>
-        </div>
-      </div>
-
-      {/* 2. Petunjuk & Informasi Penjelasan */}
-      <div className="shrink-0 bg-slate-50 border border-slate-300 rounded p-2.5 text-[11px] space-y-1 text-slate-700 shadow-2xs">
-        <div className="flex items-center gap-1.5 font-bold text-slate-800">
-          <Lightbulb className="w-4 h-4 text-amber-500 shrink-0" />
-          <span>KETERANGAN :</span>
-        </div>
-        <ol className="list-decimal list-inside space-y-0.5 text-slate-600 pl-1 leading-relaxed text-[10.5px]">
-          <li>
-            Proses Perbaikan Saldo adalah proses perhitungan ulang data persediaan secara menyeluruh berdasarkan mutasi transaksi.
-          </li>
-          <li>
-            Apabila terdapat perbedaan antara kartu stok dan saldo fisik, jalankan proses ini agar saldo stok sinkron kembali. Disarankan dilakukan saat aktivitas transaksi sedang tidak padat.
-          </li>
-        </ol>
-      </div>
-
-      {/* 3. Form Input Kode Kantor */}
-      <div className="bg-white p-2.5 rounded border border-slate-300 space-y-2 shadow-2xs">
-        <div className="max-w-md">
-          <label className="block text-slate-600 font-semibold mb-0.5 text-[11px]">
-            Kode Kantor :
-          </label>
-          <select
-            value={warehouseId}
-            onChange={(e) => setWarehouseId(e.target.value)}
-            className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-sky-500"
-          >
-            {warehouses.map((w: any) => (
-              <option key={w.id} value={w.id}>
-                {w.code} - {w.name}
-              </option>
-            ))}
+    <Page title="Pemeriksaan & Perbaikan Saldo" subtitle="Mencari obat yang saldo stok, kartu stok, dan jumlah batch-nya tidak sama."
+      actions={<button className={btn.ghost} onClick={() => refetch()}><RefreshCw className={"w-4 h-4 " + (isFetching ? "animate-spin" : "")} /> Periksa Ulang</button>}>
+      {msg && <Notice kind={msg.kind} text={msg.text} onClose={() => setMsg(null)} />}
+      {error && <Notice kind="err" text={errMsg(error)} onClose={() => {}} />}
+      <Card className="p-4 text-sm text-slate-600 space-y-1">
+        <div><b>Kartu stok tidak lengkap:</b> pilih lalu tekan Lengkapi Kartu Stok. Satu baris penyesuaian ditambahkan ke kartu; jumlah stok dan jurnal tidak berubah.</div>
+        <div><b>Jumlah stoknya yang salah</b> atau <b>batch melebihi saldo:</b> hitung fisik lewat Stock Opname.</div>
+      </Card>
+      <Card className="p-3 flex flex-wrap items-end gap-3">
+        <Field label="Gudang">
+          <select className={inputCls} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+            <option value="all">Semua gudang</option>
+            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
-        </div>
-
-        <div>
-          <button
-            type="button"
-            onClick={() => fixMutation.mutate()}
-            disabled={fixMutation.isPending}
-            className="h-6 px-3 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50"
-          >
-            <ProcessIcon className="w-3 h-3" />
-            <span>{fixMutation.isPending ? "Sedang Memproses..." : "Proses"}</span>
-          </button>
-        </div>
-      </div>
-
-      {isSuccess && (
-        <div className="p-2 bg-emerald-50 border border-emerald-300 rounded flex items-center gap-2 text-[11px] text-emerald-800 font-semibold">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          <span>Proses kalkulasi ulang saldo persediaan selesai. Semua saldo buku dan mutasi telah disinkronkan.</span>
-        </div>
-      )}
-    </div>
+        </Field>
+        {can("Proses Perbaikan Saldo") && fixable.length > 0 && <>
+          <Field label="Alasan *" className="flex-1 max-w-md"><input className={inputCls} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Minimal 5 huruf" /></Field>
+          <button className={btn.primary} disabled={busy || !ids.length || reason.trim().length < 5} onClick={fix}>{busy ? "Memproses…" : `Lengkapi Kartu Stok (${ids.length})`}</button>
+        </>}
+      </Card>
+      <Card>
+        <Table head={[<input key="a" type="checkbox" checked={fixable.length > 0 && ids.length === fixable.length} onChange={(e) => setPicked(e.target.checked ? fixable.map((r) => r.id) : [])} />, "Obat", "Gudang", "Saldo stok", "Menurut kartu", "Jumlah batch", "Keterangan"]}
+          align={["left", "left", "left", "right", "right", "right", "left"]} empty={!rows.length} emptyText={isFetching ? "Memeriksa…" : "Semua saldo cocok"}>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td className="px-3 py-2">{r.card_diff && <input type="checkbox" checked={ids.includes(r.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, r.id] : p.filter((x) => x !== r.id)))} />}</td>
+              <td className="px-3 py-2">{r.product_name}<div className="text-[11px] text-slate-400">{r.product_code}</div></td>
+              <td className="px-3 py-2">{r.warehouse_name}</td>
+              <td className="px-3 py-2 text-right font-semibold">{num(r.balance, 4)}</td>
+              <td className={"px-3 py-2 text-right " + (r.card_diff ? "text-rose-700 font-semibold" : "")}>{num(r.card, 4)}</td>
+              <td className={"px-3 py-2 text-right " + (r.batch_over ? "text-rose-700 font-semibold" : "")}>{num(r.batched, 4)}</td>
+              <td className="px-3 py-2 text-xs">{[r.card_diff && "Kartu stok tidak lengkap", r.batch_over && "Batch melebihi saldo, perlu Stock Opname"].filter(Boolean).join(". ")}</td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+    </Page>
   );
 }

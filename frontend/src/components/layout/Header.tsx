@@ -125,6 +125,21 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   } else if (pathname.includes("/purchasing/suggestions")) {
     pageTitle = "Usulan Pembelian";
     pageCategory = "Pembelian";
+  } else if (pathname.startsWith("/inventory/quarantine")) {
+    pageTitle = "Karantina Stok";
+    pageCategory = "Persediaan";
+  } else if (pathname.startsWith("/inventory/minimum-stock")) {
+    pageTitle = "Stok Minimum";
+    pageCategory = "Persediaan";
+  } else if (pathname.startsWith("/inventory/cost-correction")) {
+    pageTitle = "Koreksi Nilai Persediaan";
+    pageCategory = "Persediaan";
+  } else if (pathname.startsWith("/inventory/fix-balance")) {
+    pageTitle = "Pemeriksaan Saldo";
+    pageCategory = "Persediaan";
+  } else if (pathname.startsWith("/inventory/serial-history")) {
+    pageTitle = "Riwayat Batch";
+    pageCategory = "Persediaan";
   } else if (pathname.startsWith("/inventory/initial-stock")) {
     pageTitle = "Saldo Awal";
     pageCategory = "Persediaan";

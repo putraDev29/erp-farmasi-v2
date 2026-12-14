@@ -191,9 +191,9 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	for i := range products {
 		expIDs = append(expIDs, products[i].ID)
 	}
-	expRows, err := services.ExpiredStock(database.DB, expIDs)
+	expRows, err := services.BlockedStock(database.DB, expIDs)
 	if err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok kedaluwarsa", err.Error())
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok kedaluwarsa/karantina", err.Error())
 		return
 	}
 	for _, r := range expRows {
@@ -296,9 +296,9 @@ func (h *MasterHandler) GetProductByID(c *gin.Context) {
 			}
 		}
 	}
-	expRows, err := services.ExpiredStock(database.DB, []uuid.UUID{product.ID})
+	expRows, err := services.BlockedStock(database.DB, []uuid.UUID{product.ID})
 	if err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok kedaluwarsa", err.Error())
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok kedaluwarsa/karantina", err.Error())
 		return
 	}
 	for _, r := range expRows {

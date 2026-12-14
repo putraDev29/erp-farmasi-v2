@@ -36,6 +36,7 @@ interface ExpiredDrugItem {
   batch_number: string;
   warehouse_name: string;
   no_batch: boolean;
+  quarantine_qty: number;
   expired_date: string | null;
   expired_date_str: string;
   days_remaining: number;
@@ -568,7 +569,7 @@ export default function ExpiredDrugsPage() {
                       </td>
                       <td className="py-2.5 px-3">
                         <span className="font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold border border-slate-200 text-[11px]">
-                          {item.batch_number || "TANPA BATCH"}
+                          {item.batch_number || "TANPA BATCH"}{item.quarantine_qty > 0 && <div className="text-amber-700">karantina {item.quarantine_qty}</div>}
                         </span>
                       </td>
                       <td className="py-2.5 px-3">

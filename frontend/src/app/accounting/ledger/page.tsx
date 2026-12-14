@@ -130,16 +130,6 @@ export default function GeneralLedgerPage() {
             </button>
             <h1 className="text-sm font-bold text-slate-800">Buku Besar</h1>
           </div>
-          <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-            <span>APOTEK BERKAT PURNAMA [UTAMA]</span>
-            <span className="w-4 h-4 bg-red-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-              33
-            </span>
-            <span className="w-5 h-5 bg-emerald-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-              A
-            </span>
-            <span>ADMIN2</span>
-          </div>
         </div>
 
         {/* Filter Bar */}

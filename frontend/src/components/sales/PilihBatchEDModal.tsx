@@ -175,7 +175,8 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                   ) : (
                     batches.map((b: any, idx: number) => {
                       const edStatus = getEdStatus(b.expired_date);
-                      const expired = isExpiredED(b.expired_date); // ditolak server
+                      const held = b.quarantine_qty > 0 && b.current_qty - b.quarantine_qty <= 0; // seluruhnya dikarantina
+                      const expired = isExpiredED(b.expired_date) || held; // ditolak server
                       const isCurrent =
                         currentBatchNumber && currentBatchNumber === b.batch_number;
                       const isSelected = selectedBatchKey === b.batch_number;
@@ -225,7 +226,7 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                             <button
                               type="button"
                               disabled={expired}
-                              title={expired ? "Obat kedaluwarsa tidak boleh dijual" : undefined}
+                              title={expired ? (held ? "Batch sedang dikarantina" : "Obat kedaluwarsa tidak boleh dijual") : undefined}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onSelect({

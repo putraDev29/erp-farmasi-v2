@@ -77,7 +77,7 @@ func stockShortMsg(tx *gorm.DB, warehouseID, exceptSaleID uuid.UUID, need, befor
 		if err != nil {
 			return "", err
 		}
-		expired, err := services.ExpiredQty(tx, warehouseID, p.ID)
+		expired, err := services.BlockedQty(tx, warehouseID, p.ID)
 		if err != nil {
 			return "", err
 		}
@@ -103,7 +103,7 @@ func attachStock(p *models.Product, warehouseID, exceptSaleID uuid.UUID) {
 	var qty float64
 	database.DB.Raw("SELECT COALESCE(SUM(qty), 0) FROM stock_balances WHERE warehouse_id = ? AND product_id = ?", warehouseID, p.ID).Scan(&qty)
 	held, _ := services.HeldQty(database.DB, warehouseID, p.ID, exceptSaleID)
-	p.ExpiredStock, _ = services.ExpiredQty(database.DB, warehouseID, p.ID)
+	p.ExpiredStock, _ = services.BlockedQty(database.DB, warehouseID, p.ID)
 	p.Stock, p.TotalStock, p.HeldStock, p.AvailableStock = qty, qty, held, max(qty-held-p.ExpiredStock, 0)
 }
 

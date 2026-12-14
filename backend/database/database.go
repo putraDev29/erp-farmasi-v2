@@ -128,6 +128,8 @@ func MigrateDB(db *gorm.DB) error {
 		&models.StockOpname{},
 		&models.StockOpnameItem{},
 		&models.WarehouseTransfer{},
+		&models.StockQuarantineLog{},
+		&models.CostCorrection{},
 		&models.WarehouseTransferItem{},
 		&models.ItemEntry{},
 		&models.ItemEntryItem{},

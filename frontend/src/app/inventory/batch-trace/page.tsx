@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Printer, Search } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
+import { useAccess } from "@/lib/access";
+import { HoldModal } from "@/components/inventory/HoldModal";
 import { btn, Card, dt, errMsg, esc, Field, inputCls, Notice, num, Page, printHTML, ProductLite, ProductPicker, Stat, Table } from "@/components/pharma-ui";
 
 export default function BatchTracePage() {
@@ -28,13 +31,27 @@ export default function BatchTracePage() {
     }
   };
 
-  const trace = async () => {
-    if (!product || !batch.trim()) return;
+  const { can } = useAccess();
+  const sp = useSearchParams();
+  const [hold, setHold] = useState(false);
+  const [ok, setOk] = useState("");
+  // Dibuka dari Riwayat Batch (?product_id=&batch=)
+  useEffect(() => {
+    const id = sp.get("product_id"), b = sp.get("batch");
+    if (!id || !b) return;
+    setBatch(b);
+    trace(id, b);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const trace = async (id = product?.id, no = batch.trim()) => {
+    if (!id || !no) return;
     setBusy(true);
     setErr("");
     try {
-      const res = await api.get(`/inventory/batch-trace?product_id=${product.id}&batch=${encodeURIComponent(batch.trim())}`);
+      const res = await api.get(`/inventory/batch-trace?product_id=${id}&batch=${encodeURIComponent(no)}`);
       setData(res.data.data);
+      setProduct(res.data.data.product);
     } catch (e) {
       setErr(errMsg(e));
     } finally {
@@ -64,10 +81,16 @@ export default function BatchTracePage() {
           <datalist id="batch-list">{batches.map((b) => <option key={b} value={b} />)}</datalist>
         </Field>
         <div className="flex gap-2">
-          <button className={btn.primary} disabled={!product || !batch || busy} onClick={trace}><Search className="w-4 h-4" /> Telusuri</button>
+          <button className={btn.primary} disabled={!product || !batch || busy} onClick={() => trace()}><Search className="w-4 h-4" /> Telusuri</button>
+          {data?.stocks?.some((s: any) => s.current_qty > s.quarantine_qty) && can("Karantina Stok", "create") && <button className={btn.danger} onClick={() => setHold(true)}>Karantina semua sisa</button>}
           {data && <button className={btn.ghost} onClick={print}><Printer className="w-4 h-4" /> Cetak daftar recall</button>}
         </div>
       </Card>
+      {ok && <Notice kind="ok" text={ok} onClose={() => setOk("")} />}
+      {hold && data && (
+        <HoldModal reason="RECALL" batches={data.stocks.filter((s: any) => s.current_qty > s.quarantine_qty).map((s: any) => ({ id: s.id, label: `${s.warehouse} · ED ${dt(s.expired_date)}`, free: s.current_qty - s.quarantine_qty }))}
+          onClose={() => setHold(false)} onDone={(m) => { setHold(false); setOk(m); trace(data.product.id, data.batch); }} />
+      )}
       {err && <Notice kind="err" text={err} onClose={() => setErr("")} />}
       {data && (
         <>
@@ -106,12 +129,12 @@ export default function BatchTracePage() {
             </Card>
             <Card>
               <div className="px-4 pt-3 font-semibold text-slate-700">Sisa stok batch</div>
-              <Table head={["Gudang", "ED", "Sisa"]} empty={!data.stocks?.length}>
+              <Table head={["Gudang", "ED", "Karantina", "Sisa"]} empty={!data.stocks?.length}>
                 {(data.stocks || []).map((s: any, i: number) => (
-                  <tr key={i}><td className="px-3 py-2">{s.warehouse}</td><td className="px-3 py-2">{dt(s.expired_date)}</td><td className="px-3 py-2 text-right font-semibold">{num(s.current_qty, 2)}</td></tr>
+                  <tr key={i}><td className="px-3 py-2">{s.warehouse}</td><td className="px-3 py-2">{dt(s.expired_date)}</td><td className="px-3 py-2 text-amber-700">{num(s.quarantine_qty, 2)}</td><td className="px-3 py-2 text-right font-semibold">{num(s.current_qty, 2)}</td></tr>
                 ))}
               </Table>
-              {data.total_stock > 0 && <div className="px-4 pb-3 text-xs text-rose-700">Pisahkan sisa stok ke area karantina dan jangan dijual. Setelah dikembalikan ke industri / dimusnahkan, catat lewat Retur Pembelian atau Pemusnahan.</div>}
+              {data.total_stock > 0 && <div className="px-4 pb-3 text-xs text-rose-700">Pisahkan fisiknya, lalu tekan Karantina semua sisa supaya tidak bisa dijual. Setelah dikembalikan ke industri / dimusnahkan, catat lewat Retur Pembelian atau Pemusnahan.</div>}
             </Card>
           </div>
         </>

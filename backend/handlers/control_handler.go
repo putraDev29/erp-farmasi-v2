@@ -251,12 +251,14 @@ func (h *ControlHandler) BatchTrace(c *gin.Context) {
 		ORDER BY sm.created_at`, companyID, pid, batch).Scan(&sources)
 
 	type stock struct {
-		Warehouse   string    `json:"warehouse"`
-		CurrentQty  float64   `json:"current_qty"`
-		ExpiredDate time.Time `json:"expired_date"`
+		ID            uuid.UUID `json:"id"`
+		QuarantineQty float64   `json:"quarantine_qty"`
+		Warehouse     string    `json:"warehouse"`
+		CurrentQty    float64   `json:"current_qty"`
+		ExpiredDate   time.Time `json:"expired_date"`
 	}
 	var stocks []stock
-	database.DB.Raw(`SELECT w.name AS warehouse, pb.current_qty, pb.expired_date FROM product_batches pb JOIN warehouses w ON w.id = pb.warehouse_id
+	database.DB.Raw(`SELECT pb.id, pb.quarantine_qty, w.name AS warehouse, pb.current_qty, pb.expired_date FROM product_batches pb JOIN warehouses w ON w.id = pb.warehouse_id
 		WHERE pb.company_id = ? AND pb.product_id = ? AND pb.batch_number = ? AND pb.deleted_at IS NULL`, companyID, pid, batch).Scan(&stocks)
 
 	var totalOut, totalStock float64

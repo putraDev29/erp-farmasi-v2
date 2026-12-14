@@ -864,6 +864,12 @@ func (h *SalesHandler) ScanFulfillment(c *gin.Context) {
 		return
 	}
 
+	if req.Stage == "CHECK" && batch.QuarantineQty > qtyEps && batch.CurrentQty-batch.QuarantineQty+qtyEps < ffReservedBase(tx, sale.WarehouseID, line.ProductID, batch.BatchNumber) {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Batch %s sedang DIKARANTINA. Jangan dikirim, tolak item ini supaya diambil batch lain.", batch.BatchNumber), nil)
+		return
+	}
+
 	userName := ffUserName(userID)
 	warning := ""
 	done, target := line.PickedQty, line.Qty
@@ -893,11 +899,11 @@ func (h *SalesHandler) ScanFulfillment(c *gin.Context) {
 	addQty := math.Min(1, ffBatchOpen(line, req.Stage, batch.BatchNumber))
 
 	if req.Stage == "PICK" {
-		availBase := batch.CurrentQty - ffReservedBase(tx, sale.WarehouseID, line.ProductID, batch.BatchNumber)
+		availBase := batch.CurrentQty - batch.QuarantineQty - ffReservedBase(tx, sale.WarehouseID, line.ProductID, batch.BatchNumber)
 		avail := math.Floor(availBase/line.Multiplier*10000+qtyEps) / 10000
 		if avail+qtyEps < addQty {
 			tx.Rollback()
-			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Stok batch %s sudah habis / sudah diambil nota lain. Ambil batch lain.", batch.BatchNumber), nil)
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Stok batch %s sudah habis, dikarantina, atau sudah diambil nota lain. Ambil batch lain.", batch.BatchNumber), nil)
 			return
 		}
 		if left := target - done - addQty; left > qtyEps && avail-addQty <= qtyEps {
@@ -916,7 +922,7 @@ func (h *SalesHandler) ScanFulfillment(c *gin.Context) {
 				if services.IsExpired(b.ExpiredDate) {
 					continue
 				}
-				if b.CurrentQty-ffReservedBase(tx, sale.WarehouseID, line.ProductID, b.BatchNumber) > qtyEps {
+				if b.CurrentQty-b.QuarantineQty-ffReservedBase(tx, sale.WarehouseID, line.ProductID, b.BatchNumber) > qtyEps {
 					w := fmt.Sprintf("FEFO: ada batch %s dengan ED lebih dekat (%s).", b.BatchNumber, b.ExpiredDate.Format("02/01/2006"))
 					warning = strings.TrimSpace(w + " " + warning)
 					break

@@ -129,7 +129,7 @@ func customerProducts(companyID, warehouseID uuid.UUID, retail bool, where strin
 	var rows []customerProduct
 	err := database.DB.Raw(`SELECT p.id, p.code, p.name, COALESCE(p.barcode, '') AS barcode, p.base_unit_id AS unit_id, COALESCE(u.name, 'Pcs') AS unit_name, p.selling_price,
 			GREATEST(0, COALESCE((SELECT SUM(sb.qty - sb.reserved_qty) FROM stock_balances sb WHERE sb.product_id = p.id AND sb.warehouse_id = ?), 0)
-			- `+services.HeldStockSQL("p.id", " AND hs.warehouse_id = ?")+` - `+services.ExpiredStockSQL("p.id", " AND xb.warehouse_id = ?")+`) AS stock,
+			- `+services.HeldStockSQL("p.id", " AND hs.warehouse_id = ?")+` - `+services.BlockedStockSQL("p.id", " AND xb.warehouse_id = ?")+`) AS stock,
 			COALESCE(b.name, '') AS brand_name, COALESCE(cat.name, '') AS category_name, UPPER(COALESCE(p.drug_classification, '')) AS drug_class,
 			COALESCE((SELECT pi.image_url FROM product_images pi WHERE pi.product_id = p.id AND pi.deleted_at IS NULL ORDER BY pi.order_index LIMIT 1), '') AS image_url
 		FROM products p LEFT JOIN units u ON u.id = p.base_unit_id LEFT JOIN categories cat ON cat.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id

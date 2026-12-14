@@ -166,7 +166,7 @@ func (h *SalesHandler) SalesAppProducts(c *gin.Context) {
 	q := `SELECT p.id, p.code, p.name, p.base_unit_id AS unit_id, COALESCE(u.name, 'Pcs') AS unit_name, p.selling_price AS price, p.weight,
 			COALESCE(b.name, '') AS brand, COALESCE(p.rack, '') AS rack, ROUND(p.purchase_price * ?::numeric, 2) AS min_price,
 			GREATEST(0, COALESCE((SELECT SUM(sb.qty - sb.reserved_qty) FROM stock_balances sb WHERE sb.product_id = p.id` + whStock + `), 0)
-			- ` + services.HeldStockSQL("p.id", whHeld) + ` - ` + services.ExpiredStockSQL("p.id", whExp) + `) AS stock,
+			- ` + services.HeldStockSQL("p.id", whHeld) + ` - ` + services.BlockedStockSQL("p.id", whExp) + `) AS stock,
 			COALESCE(cat.name, '') AS category, COALESCE(p.drug_classification, '') AS drug_class
 		FROM products p LEFT JOIN units u ON u.id = p.base_unit_id LEFT JOIN categories cat ON cat.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id
 		WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.is_active = true AND p.base_unit_id IS NOT NULL

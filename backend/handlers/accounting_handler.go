@@ -164,7 +164,7 @@ func (h *AccountingHandler) GetJournals(c *gin.Context) {
 		case "perakitan":
 			query = query.Where("ref_type IN ('ASSEMBLY', 'ASSEMBLY_PROCESS', 'ASSEMBLY_FINISHED')")
 		case "persediaan":
-			query = query.Where("ref_type IN ('ITEM_IN', 'ITEM_OUT', 'OPNAME', 'TRANSFER')")
+			query = query.Where("ref_type IN ('ITEM_IN', 'ITEM_OUT', 'OPNAME', 'TRANSFER', 'TRANSFER_LOSS', 'COST_CORRECTION')")
 		case "kas":
 			query = query.Where("ref_type IN ('CASH_IN', 'CASH_OUT', 'CASH_TRANSFER', 'CASH_TRX')")
 		case "aset":

@@ -712,7 +712,7 @@ func (h *PharmacyHandler) CreateDestruction(c *gin.Context) {
 		_, batches, err := services.MutateStockWithBatches(tx, services.StockMutationParams{
 			CompanyID: companyID, BranchID: wh.BranchID, WarehouseID: wh.ID, ProductID: it.ProductID,
 			DocType: "ITEM_OUT", DocNo: exitNo, MovementType: "OUT", Qty: it.Qty, UnitCost: bal.AvgCost,
-			BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate, StrictBatch: known > 0,
+			BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate, StrictBatch: known > 0, FromQuarantine: true,
 			Notes: fmt.Sprintf("Pemusnahan %s (%s)", docNo, reason), CreatedBy: userID,
 		})
 		if err != nil {
