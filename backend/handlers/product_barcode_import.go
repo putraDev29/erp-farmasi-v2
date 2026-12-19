@@ -239,7 +239,9 @@ func (h *MasterHandler) ImportProductBarcodes(c *gin.Context) {
 			return
 		}
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, fmt.Sprintf("%d barcode berhasil disimpan (%d baris error dilewati)", changed, errs),
 		gin.H{"rows": out, "changed": changed, "errors": errs})
 }

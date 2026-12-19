@@ -1544,7 +1544,9 @@ func (h *SalesHandler) ReviseFulfillment(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan revisi", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	if nextStatus == ffPicking {
 		pushFulfillment(id, "returned", userID, "Qty direvisi Admin")
 	} else {

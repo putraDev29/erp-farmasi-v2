@@ -207,6 +207,7 @@ func MigrateDB(db *gorm.DB) error {
 		&models.JournalEntry{},
 		&models.FixedAsset{},
 		&models.AssetDepreciation{},
+		&models.AssetDepreciationRun{},
 		&models.AccountingPeriod{},
 		&models.CashTransaction{},
 		&models.CashTransactionItem{},
@@ -226,6 +227,8 @@ func MigrateDB(db *gorm.DB) error {
 	}
 
 	migrateCompanyScopedUniques(db)
+	migrateAssets(db)
+	migrateClosedYearLock(db)
 	if err := models.FillMissingWeights(db); err != nil {
 		log.Printf("[Database] gagal melengkapi berat transaksi: %v", err)
 	}
@@ -270,6 +273,55 @@ var companyUniques = []struct {
 	{"customer_payments", "idx_customer_payments_payment_no", []string{"payment_no"}},
 	{"sales_commission_payments", "idx_sales_commission_payments_payment_no", []string{"payment_no"}},
 	{"sales_deliveries", "idx_sales_deliveries_delivery_no", []string{"delivery_no"}},
+	{"asset_depreciation_runs", "idx_asset_depreciation_runs_doc_no", []string{"doc_no"}},
+}
+
+// migrateAssets: aset tanpa penyusutan tidak perlu akun beban/akumulasi, dan satu aset hanya boleh disusutkan sekali per bulan.
+func migrateAssets(db *gorm.DB) {
+	for _, q := range []string{
+		"ALTER TABLE fixed_assets ALTER COLUMN deprec_account_id DROP NOT NULL",
+		"ALTER TABLE fixed_assets ALTER COLUMN accum_deprec_acc_id DROP NOT NULL",
+		"UPDATE fixed_assets SET deprec_start = to_char(acquisition_date AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM') WHERE deprec_start = '' AND useful_life_months > 0",
+		"UPDATE asset_depreciations SET period = to_char(period_date AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM') WHERE period = ''",
+		"CREATE UNIQUE INDEX IF NOT EXISTS uq_asset_depreciations_asset_period ON asset_depreciations (fixed_asset_id, period) WHERE deleted_at IS NULL",
+	} {
+		if err := db.Exec(q).Error; err != nil {
+			log.Printf("[Database] aset tetap: %v", err)
+		}
+	}
+}
+
+// migrateClosedYearLock: jurnal di tahun buku yang sudah ditutup tidak bisa ditambah, diubah, atau dihapus lewat jalur mana pun.
+func migrateClosedYearLock(db *gorm.DB) {
+	for _, q := range []string{
+		`CREATE OR REPLACE FUNCTION assert_period_open(co uuid, d timestamptz) RETURNS void LANGUAGE plpgsql AS $f$
+		BEGIN
+			IF EXISTS (SELECT 1 FROM accounting_periods WHERE company_id = co AND is_closed AND deleted_at IS NULL
+				AND year = EXTRACT(YEAR FROM d AT TIME ZONE 'Asia/Jakarta') AND (month = 12 OR month = EXTRACT(MONTH FROM d AT TIME ZONE 'Asia/Jakarta'))) THEN
+				RAISE EXCEPTION 'Tahun buku % sudah ditutup, jurnalnya tidak bisa diubah', EXTRACT(YEAR FROM d AT TIME ZONE 'Asia/Jakarta');
+			END IF;
+		END $f$`,
+		`CREATE OR REPLACE FUNCTION trg_journal_closed() RETURNS trigger LANGUAGE plpgsql AS $f$
+		BEGIN
+			IF TG_OP <> 'INSERT' THEN PERFORM assert_period_open(OLD.company_id, OLD.date); END IF;
+			IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+			PERFORM assert_period_open(NEW.company_id, NEW.date);
+			RETURN NEW;
+		END $f$`,
+		`CREATE OR REPLACE FUNCTION trg_journal_entry_closed() RETURNS trigger LANGUAGE plpgsql AS $f$
+		BEGIN
+			IF TG_OP <> 'INSERT' THEN PERFORM assert_period_open(j.company_id, j.date) FROM journals j WHERE j.id = OLD.journal_id; END IF;
+			IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+			PERFORM assert_period_open(j.company_id, j.date) FROM journals j WHERE j.id = NEW.journal_id;
+			RETURN NEW;
+		END $f$`,
+		"CREATE OR REPLACE TRIGGER journal_closed_lock BEFORE INSERT OR UPDATE OR DELETE ON journals FOR EACH ROW EXECUTE FUNCTION trg_journal_closed()",
+		"CREATE OR REPLACE TRIGGER journal_entry_closed_lock BEFORE INSERT OR UPDATE OR DELETE ON journal_entries FOR EACH ROW EXECUTE FUNCTION trg_journal_entry_closed()",
+	} {
+		if err := db.Exec(q).Error; err != nil {
+			log.Printf("[Database] kunci tahun buku: %v", err)
+		}
+	}
 }
 
 func migrateCompanyScopedUniques(db *gorm.DB) {

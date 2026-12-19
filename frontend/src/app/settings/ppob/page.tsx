@@ -65,23 +65,6 @@ export default function PPOBPage() {
             </span>
           </button>
         </div>
-        <div className="flex items-center gap-4 text-xs text-slate-600">
-          <span className="font-medium">APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-[10px] font-bold">
-            33
-          </span>
-          <div className="flex items-center gap-1 text-emerald-600 font-semibold">
-            <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px]">
-              A
-            </span>
-            <span>ADMIN2</span>
-          </div>
-          {/* IAK Logo */}
-          <div className="flex flex-col items-end border-l border-slate-200 pl-3">
-            <span className="font-black text-sm text-[#0066b2] tracking-tighter">IAK</span>
-            <span className="text-[7px] text-slate-500 leading-none">Indobest Artha Kreasi</span>
-          </div>
-        </div>
       </div>
 
       {/* CONTENT */}

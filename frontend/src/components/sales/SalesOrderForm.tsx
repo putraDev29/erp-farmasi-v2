@@ -10,30 +10,8 @@ import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  ChevronLeft,
-  Search,
-  Plus,
-  Pencil,
-  Trash2,
-  Info,
-  DollarSign,
-  AlertTriangle,
-  Save,
-  Printer,
-  CreditCard,
-  Building,
-  Calendar,
-  Check,
-  X,
-  Bell,
-  User,
-  Package,
-  Calculator,
-  Undo2,
-  FileText,
-  Truck,
-} from "lucide-react";
+import { ChevronLeft, Search, Plus, Pencil, Trash2, Info, DollarSign, AlertTriangle, Save, Printer, CreditCard, Building, Calendar, Check, X, User, Package, Calculator, Undo2, FileText, Truck } from "lucide-react";
+import { CustomerLicenseNotice } from "@/components/common/LicenseNotice";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { printSalesOrderDocument } from "./printSalesOrder";
 import { useAuthStore } from "@/lib/auth-store";
@@ -200,8 +178,6 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   const [spType, setSpType] = useState("REGULER");
   const { data: spTypeList } = useSPTypes();
   const [spNumber, setSpNumber] = useState("");
-  const [apjName, setApjName] = useState("apt. Rahmat Hidayat, S.Farm.");
-  const [apjSipaNo, setApjSipaNo] = useState("19920101/SIPA_61.71/2022/2048");
   const [pbfOriginInvoiceNo, setPbfOriginInvoiceNo] = useState("");
 
   // Items table
@@ -892,7 +868,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   const formDraft = useFormDraft({
     key: `so:${isEdit && orderId ? orderId : "new"}`,
     label: "Pesanan Penjualan",
-    data: { dpAmount, cashAccountId, bayarTunai, bayarDeposit, bayarKredit, orderDate, selectedCustomer, mergeOrderIds, warehouseId, salesRepId, ppnType, spType, spNumber, apjName, apjSipaNo, pbfOriginInvoiceNo, items, deliveryDate, notes, deliveryMethod, taxPercent, taxCheckbox, nominalDiscount, discountPercent, notaDiscountPercent, extraFee, extraFeeCheckbox },
+    data: { dpAmount, cashAccountId, bayarTunai, bayarDeposit, bayarKredit, orderDate, selectedCustomer, mergeOrderIds, warehouseId, salesRepId, ppnType, spType, spNumber, pbfOriginInvoiceNo, items, deliveryDate, notes, deliveryMethod, taxPercent, taxCheckbox, nominalDiscount, discountPercent, notaDiscountPercent, extraFee, extraFeeCheckbox },
     apply: (d: any) => {
       if ("dpAmount" in d) setDpAmount(d.dpAmount as any);
       if ("cashAccountId" in d) setCashAccountId(d.cashAccountId as any);
@@ -907,8 +883,6 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
       if ("ppnType" in d) setPpnType(d.ppnType as any);
       if ("spType" in d) setSpType(d.spType as any);
       if ("spNumber" in d) setSpNumber(d.spNumber as any);
-      if ("apjName" in d) setApjName(d.apjName as any);
-      if ("apjSipaNo" in d) setApjSipaNo(d.apjSipaNo as any);
       if ("pbfOriginInvoiceNo" in d) setPbfOriginInvoiceNo(d.pbfOriginInvoiceNo as any);
       if ("items" in d) setItems(d.items as any);
       if ("deliveryDate" in d) setDeliveryDate(d.deliveryDate as any);
@@ -945,24 +919,6 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
           </h1>
         </div>
 
-        {/* User Info Bar matching screenshot */}
-        <div className="flex items-center gap-2 text-slate-700 text-[11px] font-semibold">
-          <span className="hidden sm:inline-block tracking-wide text-slate-600 text-[10.5px]">
-            APOTEK BERKAT PURNAMA [UTAMA]
-          </span>
-          <div className="relative cursor-pointer">
-            <Bell className="w-3.5 h-3.5 text-slate-600" />
-            <span className="absolute -top-1 -right-1.5 bg-rose-600 text-white text-[8px] font-bold px-1 rounded-full">
-              33
-            </span>
-          </div>
-          <div className="flex items-center gap-1 pl-1.5 border-l border-slate-200">
-            <div className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[9px] font-bold">
-              A
-            </div>
-            <span className="text-[10px] text-slate-600">ADMIN2</span>
-          </div>
-        </div>
       </div>
 
       {/* Locked Status Banner */}
@@ -1042,6 +998,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                 <Search className="w-3 h-3" />
               </button>
             </div>
+            <CustomerLicenseNotice customer={selectedCustomer} />
           </div>
 
           {/* Status Pesanan */}
@@ -1198,13 +1155,15 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
           {/* Apoteker Penanggung Jawab (APJ) */}
           <div className="md:col-span-3">
             <label className="block text-slate-600 font-semibold text-[10px] mb-0.5 leading-none">
-              Apoteker Penanggung Jawab (APJ) :
+              Apoteker Pelanggan (APJ) :
             </label>
             <input
               type="text"
-              value={apjName}
-              onChange={(e) => setApjName(e.target.value)}
-              className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white focus:outline-none focus:border-sky-500"
+              value={selectedCustomer?.apj_name || ""}
+              readOnly
+              title="Diambil dari master pelanggan"
+              placeholder="Belum diisi di master pelanggan"
+              className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-slate-50 focus:outline-none focus:border-sky-500"
             />
           </div>
 
@@ -1215,9 +1174,11 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             </label>
             <input
               type="text"
-              value={apjSipaNo}
-              onChange={(e) => setApjSipaNo(e.target.value)}
-              className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-white focus:outline-none focus:border-sky-500 font-mono text-[10px]"
+              value={selectedCustomer?.apj_sipa_number || ""}
+              readOnly
+              title="Diambil dari master pelanggan"
+              placeholder="Belum diisi di master pelanggan"
+              className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 bg-slate-50 focus:outline-none focus:border-sky-500 font-mono text-[10px]"
             />
           </div>
 
@@ -1449,9 +1410,6 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
             )}
           </div>
 
-          <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 text-right">
-            Apotek Berkat Purnama
-          </div>
         </div>
       </div>
 

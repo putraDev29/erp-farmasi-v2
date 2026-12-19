@@ -126,12 +126,12 @@ func (h *PharmacyHandler) GetDoctors(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	type doc struct {
 		DoctorName    string `json:"doctor_name"`
-		DoctorSIP     string `json:"doctor_sip"`
+		DoctorSIP     string `gorm:"column:doctor_sip" json:"doctor_sip"`
 		DoctorAddress string `json:"doctor_address"`
 		Count         int    `json:"count"`
 	}
 	var rows []doc
-	database.DB.Raw(`SELECT doctor_name, MAX(doctor_sip) AS doctor_sip, MAX(doctor_address) AS doctor_address, COUNT(*) AS count
+	database.DB.Raw(`SELECT doctor_name, MAX(doctor_s_ip) AS doctor_sip, MAX(doctor_address) AS doctor_address, COUNT(*) AS count
 		FROM prescriptions WHERE company_id = ? AND deleted_at IS NULL GROUP BY doctor_name ORDER BY count DESC LIMIT 300`, companyID).Scan(&rows)
 	utils.SendSuccess(c, "Daftar dokter", rows)
 }
@@ -453,7 +453,9 @@ func (h *PharmacyHandler) OpenShift(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuka shift", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendCreated(c, "Shift kasir dibuka", s)
 }
 

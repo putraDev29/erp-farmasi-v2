@@ -91,7 +91,9 @@ func (h *AssemblyHandler) CreateBOM(c *gin.Context) {
 		tx.Create(&item)
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendCreated(c, "Formula BOM berhasil dibuat", bom)
 }
 
@@ -155,7 +157,7 @@ func (h *AssemblyHandler) CreateAssemblyOrder(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	var req struct {
@@ -257,7 +259,9 @@ func (h *AssemblyHandler) CreateAssemblyOrder(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendCreated(c, "Pesanan perakitan berhasil dibuat", order)
 }
 
@@ -266,7 +270,7 @@ func (h *AssemblyHandler) UpdateAssemblyOrder(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	orderID, err := uuid.Parse(c.Param("id"))
@@ -361,7 +365,9 @@ func (h *AssemblyHandler) DeleteAssemblyOrder(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, "Pesanan perakitan berhasil dihapus", nil)
 }
 
@@ -417,7 +423,7 @@ func (h *AssemblyHandler) CreateAssemblyProcess(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	var req struct {
@@ -518,7 +524,9 @@ func (h *AssemblyHandler) CreateAssemblyProcess(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendCreated(c, "Proses perakitan berhasil dibuat", process)
 }
 
@@ -527,7 +535,7 @@ func (h *AssemblyHandler) UpdateAssemblyProcess(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	id, err := uuid.Parse(c.Param("id"))
@@ -657,7 +665,7 @@ func (h *AssemblyHandler) CreateAssemblyFinished(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	var req struct {
@@ -771,7 +779,9 @@ func (h *AssemblyHandler) CreateAssemblyFinished(c *gin.Context) {
 		})
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendCreated(c, "Proses jadi berhasil dibuat", finished)
 }
 
@@ -780,7 +790,7 @@ func (h *AssemblyHandler) UpdateAssemblyFinished(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	id, err := uuid.Parse(c.Param("id"))

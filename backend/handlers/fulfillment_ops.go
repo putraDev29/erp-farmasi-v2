@@ -88,7 +88,9 @@ func (h *SalesHandler) ffMarkItem(c *gin.Context, reject bool) {
 		tx.Model(&item).Updates(map[string]interface{}{"check_status": "", "check_note": ""})
 		ffLog(tx, companyID, id, &item.ID, "CHECK", "UNREJECT_ITEM", pname, "", 0, "Tanda tolak dibatalkan", userID)
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	d, _, _ := loadFulfillmentDetail(database.DB, companyID, id, false)
 	msg := "Item ditandai DITOLAK. Tekan Kirim Revisi untuk mengembalikan ke picker."
 	if !reject {
@@ -610,7 +612,9 @@ func (h *SalesHandler) ReturnCancelledToRack(c *gin.Context) {
 	}
 	tx.Model(&rec).Updates(upd)
 	ffLog(tx, companyID, rec.SaleID, &rec.SaleItemID, "PICK", "RETURN_RACK", rec.ProductName, b.Batch, b.Qty, "Dikembalikan ke rak", userID)
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	if allBack {
 		pushFulfillmentWeb(rec.SaleID, "return_rack", fmt.Sprintf("%s sudah dikembalikan ke rak oleh %s", rec.ProductName, who))
 	}
@@ -657,7 +661,9 @@ func (h *SalesHandler) RemoveFromShipGroup(c *gin.Context) {
 		tx.Model(&models.Sale{}).Where("ship_group_id = ?", gid).Update("ship_group_id", nil)
 		tx.Model(&models.ShipGroup{}).Where("id = ?", gid).Update("status", "BATAL")
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, "Invoice dikeluarkan dari grup kirim", nil)
 }
 

@@ -13,7 +13,6 @@ import {
   BookOpen,
   PieChart,
   Settings,
-  Globe,
   ChevronDown,
   ChevronRight,
   Scale,
@@ -181,6 +180,7 @@ const menuItems: MenuItem[] = [
       { title: "Pesanan Perakitan", href: "/assembly/orders" },
       { title: "Proses Perakitan", href: "/assembly/process" },
       { title: "Proses Jadi", href: "/assembly/finished" },
+      { title: "Resep Perakitan (BOM)", href: "/assembly/boms" },
     ],
   },
   {
@@ -198,6 +198,7 @@ const menuItems: MenuItem[] = [
           { title: "Item Transfer", href: "/inventory/transfers" },
         ],
       },
+      { title: "Saldo Stok", href: "/inventory/balances" },
       { title: "Saldo Awal", href: "/inventory/initial-stock" },
       { title: "Stock Opname", href: "/inventory/opname" },
       { title: "Stock Minimum", href: "/inventory/minimum-stock" },
@@ -221,7 +222,9 @@ const menuItems: MenuItem[] = [
       { title: "Kas Keluar", href: "/accounting/cash-out" },
       { title: "Kas Transfer", href: "/accounting/cash-transfer" },
       { title: "Jurnal", href: "/accounting/journals" },
+      { title: "Jurnal Manual", href: "/accounting/manual-journal" },
       { title: "Buku Besar", href: "/accounting/ledger" },
+      { title: "Neraca Saldo", href: "/accounting/trial-balance" },
       { title: "Laba Rugi", href: "/accounting/profit-and-loss" },
       { title: "Neraca", href: "/accounting/balance-sheet" },
       {
@@ -283,14 +286,9 @@ const menuItems: MenuItem[] = [
           { title: "Daftar User", href: "/settings/users" },
         ],
       },
-      { title: "Pengaturan Tema", href: "/settings/theme" },
       { title: "Pengaturan Umum", href: "/settings/general" },
       { title: "Pengaturan Perusahaan", href: "/settings/company" },
       { title: "Unit Usaha & Cabang", href: "/settings/business-units" },
-      { title: "Integrasi PPOB", href: "/settings/ppob" },
-      { title: "Integrasi Marketplace", href: "/settings/marketplace" },
-      { title: "Integrasi Payment Gateway", href: "/settings/payment-gateway" },
-      { title: "Mini Printer", href: "/settings/printer" },
       {
         title: "Setting Nomor",
         href: "/settings/numbering/master",
@@ -302,39 +300,21 @@ const menuItems: MenuItem[] = [
       { title: "Log Aktivitas", href: "/settings/audit-logs" },
       { title: "Aktivitas Login", href: "/settings/login-activity" },
       { title: "Persetujuan & WhatsApp", href: "/settings/whatsapp" },
-      { title: "Daftar Modul Terbuka", href: "/settings/open-modules" },
       {
         title: "Import Data",
         href: "/settings/import/supplier",
         children: [
-          { title: "Import Data Supplier", href: "/settings/import/supplier" },
-          { title: "Import Data Pelanggan", href: "/settings/import/customer" },
-          { title: "Import Data Sales", href: "/settings/import/sales" },
-          { title: "Import Data Item Satu Harga", href: "/settings/import/item-single-price" },
-          { title: "Import Data Item Satuan", href: "/settings/import/item-units" },
-          { title: "Import Data Item Jumlah", href: "/settings/import/item-quantity" },
-          { title: "Import Data Item Level", href: "/settings/import/item-level" },
-          {
-            title: "Import Data Item Varian",
-            href: "/settings/import/variant-quantity",
-            children: [
-              { title: "Import Varian Jumlah", href: "/settings/import/variant-quantity" },
-              { title: "Import Varian Level", href: "/settings/import/variant-level" },
-            ],
-          },
+          { title: "Import Supplier", href: "/settings/import/supplier" },
+          { title: "Import Pelanggan", href: "/settings/import/customer" },
+          { title: "Import Sales", href: "/settings/import/sales" },
+          { title: "Import Item Satu Harga", href: "/settings/import/item-single-price" },
+          { title: "Import Item Satuan", href: "/settings/import/item-units" },
+          { title: "Import Item Jumlah", href: "/settings/import/item-quantity" },
+          { title: "Import Item Level", href: "/settings/import/item-level" },
         ],
       },
       { title: "Pengaturan Database", href: "/settings/database" },
       { title: "Informasi Sistem", href: "/settings/system-info" },
-    ],
-  },
-  {
-    title: "E-commerce",
-    icon: Globe,
-    iconColor: "text-sky-500",
-    subItems: [
-      { title: "Integrasi Marketplace", href: "/ecommerce/marketplace" },
-      { title: "Pesanan Online", href: "/ecommerce/orders" },
     ],
   },
 ];
@@ -411,7 +391,6 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
     Akuntansi: pathname.startsWith("/accounting"),
     Laporan: pathname.startsWith("/reports"),
     Pengaturan: pathname.startsWith("/settings"),
-    "E-commerce": pathname.startsWith("/ecommerce"),
   });
 
   // Automatically keep current section expanded if navigating between routes
@@ -471,7 +450,6 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
     "Data User": pathname.startsWith("/settings/roles") || pathname.startsWith("/settings/users"),
     "Setting Nomor": pathname.startsWith("/settings/numbering"),
     "Import Data": pathname.startsWith("/settings/import"),
-    "Import Data Item Varian": pathname.includes("/settings/import/variant"),
   });
 
   const toggleGroup = (title: string) => {

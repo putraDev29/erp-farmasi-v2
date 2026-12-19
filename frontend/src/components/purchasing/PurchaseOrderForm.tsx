@@ -7,34 +7,8 @@ import { SelectedItemImage } from "@/components/common/SelectedItemImage";
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  ChevronLeft,
-  Search,
-  Plus,
-  Pencil,
-  Trash2,
-  Info,
-  DollarSign,
-  AlertTriangle,
-  Save,
-  Printer,
-  CreditCard,
-  Building,
-  Calendar,
-  Check,
-  X,
-  Bell,
-  User,
-  Calculator,
-  Undo2,
-  PackageCheck,
-  Users,
-  FileText,
-  FileCheck,
-  CheckCircle2,
-  CheckSquare,
-  ShoppingCart,
-} from "lucide-react";
+import { ChevronLeft, Search, Plus, Pencil, Trash2, Info, DollarSign, AlertTriangle, Save, Printer, CreditCard, Building, Calendar, Check, X, User, Calculator, Undo2, PackageCheck, Users, FileText, FileCheck, CheckCircle2, CheckSquare, ShoppingCart } from "lucide-react";
+import { SupplierLicenseNotice } from "@/components/common/LicenseNotice";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { CurrencyInput } from "@/components/common/CurrencyInput";
 import { CariSupplierModal } from "./CariSupplierModal";
@@ -136,8 +110,9 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
   const [spType, setSpType] = useState("REGULER");
   const { data: spTypeList } = useSPTypes();
   const [spNumber, setSpNumber] = useState("");
-  const [apjName, setApjName] = useState("apt. Rahmat Hidayat, S.Farm.");
-  const [apjSipaNo, setApjSipaNo] = useState("19920101/SIPA_61.71/2022/2048");
+  // Kosong = server mengisi dari Pengaturan Perusahaan
+  const [apjName, setApjName] = useState("");
+  const [apjSipaNo, setApjSipaNo] = useState("");
   const [isPbfDocModalOpen, setIsPbfDocModalOpen] = useState(false);
   const [pbfDocCount, setPbfDocCount] = useState(0);
 
@@ -1207,7 +1182,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
   const formDraft = useFormDraft({
     key: `po:${isEdit && orderId ? orderId : "new"}`,
     label: "Pesanan Pembelian",
-    data: { includeBiayaData, orderDate, selectedSupplier, warehouseId, ppnType, spType, spNumber, apjName, apjSipaNo, items, expectedDate, notes, deliveryMethod, taxPercent, taxCheckbox, discountPercent, notaDiscountPercent, nominalDiscount, extraFee, extraFeeCheckbox, dpAmount, cashAccountId, bayarTunai, bayarDeposit, bayarKredit, notaModeChoice },
+    data: { includeBiayaData, orderDate, selectedSupplier, warehouseId, ppnType, spType, spNumber, items, expectedDate, notes, deliveryMethod, taxPercent, taxCheckbox, discountPercent, notaDiscountPercent, nominalDiscount, extraFee, extraFeeCheckbox, dpAmount, cashAccountId, bayarTunai, bayarDeposit, bayarKredit, notaModeChoice },
     apply: (d: any) => {
       if ("includeBiayaData" in d) setIncludeBiayaData(d.includeBiayaData as any);
       if ("orderDate" in d) setOrderDate(d.orderDate as any);
@@ -1216,8 +1191,6 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       if ("ppnType" in d) setPpnType(d.ppnType as any);
       if ("spType" in d) setSpType(d.spType as any);
       if ("spNumber" in d) setSpNumber(d.spNumber as any);
-      if ("apjName" in d) setApjName(d.apjName as any);
-      if ("apjSipaNo" in d) setApjSipaNo(d.apjSipaNo as any);
       if ("items" in d) setItems(d.items as any);
       if ("expectedDate" in d) setExpectedDate(d.expectedDate as any);
       if ("notes" in d) setNotes(d.notes as any);
@@ -1259,24 +1232,6 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
           </h1>
         </div>
 
-        {/* User Info Bar matching screenshot */}
-        <div className="flex items-center gap-2 text-slate-700 text-[11px] font-semibold">
-          <span className="hidden sm:inline-block tracking-wide text-slate-600 text-[10.5px]">
-            APOTEK BERKAT PURNAMA [UTAMA]
-          </span>
-          <div className="relative cursor-pointer">
-            <Bell className="w-3.5 h-3.5 text-slate-600" />
-            <span className="absolute -top-1 -right-1.5 bg-rose-600 text-white text-[8px] font-bold px-1 rounded-full">
-              33
-            </span>
-          </div>
-          <div className="flex items-center gap-1 pl-1.5 border-l border-slate-200">
-            <div className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[9px] font-bold">
-              A
-            </div>
-            <span className="text-[10px] text-slate-600">ADMIN2</span>
-          </div>
-        </div>
       </div>
 
       {/* Locked Status Banner */}
@@ -1348,6 +1303,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                 <Search className="w-3 h-3" />
               </button>
             </div>
+            <SupplierLicenseNotice supplier={selectedSupplier} />
           </div>
 
           {/* Status Pesanan */}
@@ -1756,9 +1712,6 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
             )}
           </div>
 
-          <div className="pt-1 border-t border-slate-200 text-[9px] text-slate-400">
-            Apotek Berkat Purnama
-          </div>
         </div>
       </div>
 
@@ -2795,7 +2748,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
         poData={{
           id: orderId || draftOrderId,
           order_no: orderNo,
-          date: new Date(),
+          date: existingPO?.date || new Date(),
           sp_number: spNumber,
           sp_type: spType,
           apj_name: apjName,

@@ -264,12 +264,6 @@ export default function TransactionNotesPage() {
           </button>
           <h1 className="text-sm font-semibold text-slate-800">Catatan Transaksi</h1>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
-          <span className="font-medium">APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="bg-red-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">33</span>
-          <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-[10px]">A</span>
-          <span className="font-semibold text-slate-700">ADMIN2</span>
-        </div>
       </div>
 
       {/* 2. Filter Bar: Kata Kunci + Cari */}

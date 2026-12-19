@@ -2,14 +2,14 @@
 
 import React, { useRef } from "react";
 import { Printer, FileText } from "lucide-react";
+import { useUnitProfile } from "@/lib/unitProfile";
 import { SingleSPSheet } from "@/components/purchasing/DokumenSPModal";
 
 interface DokumenSPSalesViewerProps {
   sale: any;
-  company?: any;
 }
 
-export function DokumenSPSalesViewer({ sale, company }: DokumenSPSalesViewerProps) {
+export function DokumenSPSalesViewer({ sale }: DokumenSPSalesViewerProps) {
   const printRef = useRef<HTMLDivElement>(null);
 
   // 1. Resolve SP Number identical to SP Pembelian format (SP/YYYY/MM/XXXXX)
@@ -43,17 +43,7 @@ export function DokumenSPSalesViewer({ sale, company }: DokumenSPSalesViewerProp
     (sale?.customer_id ? "Pelanggan Farmasi" : "Pelanggan Umum (Tunai)");
 
   // 4. Resolve APJ & Signature Details
-  const apjName =
-    company?.apj_name ||
-    "apt. Rahmat Hidayat, S.Farm.";
-  const apjSipaNo =
-    company?.apj_sipa ||
-    "19920101/SIPA_61.71/2022/2048";
-  const apjPhone =
-    company?.apj_phone ||
-    "08124984426";
-  const stampUrl = company?.stamp_url;
-  const signatureUrl = company?.signature_url;
+  const { apjName, apjSipa: apjSipaNo, apjPhone, stampUrl, signatureUrl } = useUnitProfile(sale?.branch_id);
 
   // 5. Items mapping
   const items = (sale?.items || []).map((it: any) => ({
@@ -160,6 +150,7 @@ export function DokumenSPSalesViewer({ sale, company }: DokumenSPSalesViewerProp
             signatureUrl={signatureUrl}
             sheetIndex={1}
             totalSheets={1}
+            branchId={sale?.branch_id}
           />
         </div>
       </div>

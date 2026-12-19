@@ -132,6 +132,7 @@ type Sale struct {
 	PaidAmount          float64    `gorm:"type:numeric(15,2);default:0" json:"paid_amount"`
 	ChangeAmount        float64    `gorm:"type:numeric(15,2);default:0" json:"change_amount"`
 	RemainingAmount     float64    `gorm:"type:numeric(15,2);default:0" json:"remaining_amount"`
+	IsOpening           bool       `gorm:"default:false;not null" json:"is_opening"` // saldo awal piutang, bukan penjualan (opening_debt.go)
 	Notes               string     `gorm:"type:text" json:"notes"`
 	// Promosi & Point Pelanggan (sudah termasuk di dalam Discount)
 	PromoCode      string  `gorm:"size:50" json:"promo_code"`                           // kode Diskon Periode yang dipakai
@@ -473,7 +474,7 @@ type SalesDelivery struct {
 	DeliveryNo   string    `gorm:"size:50;index;not null" json:"delivery_no"`
 	TrackingNo   string    `gorm:"size:100;index" json:"tracking_no"`
 	Courier      string    `gorm:"size:100;default:'JNE'" json:"courier"`
-	Sender       string    `gorm:"size:100;default:'APOTEK BERKAT PURNAMA'" json:"sender"`
+	Sender       string    `gorm:"size:100" json:"sender"`
 	Recipient    string    `gorm:"size:100;not null" json:"recipient"`
 	TotalOrder   float64   `gorm:"type:numeric(15,2);default:0" json:"total_order"`
 	ActualWeight float64   `gorm:"type:numeric(15,2);not null;default:0" json:"actual_weight"` // hasil timbang satu surat jalan (gram), 0 = tidak ditimbang

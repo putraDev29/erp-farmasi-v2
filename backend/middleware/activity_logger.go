@@ -81,10 +81,13 @@ var auditResources = []auditRes{
 	{"/accounting/cash-transactions", "AKUNTANSI", "KAS", "Transaksi Kas", "cash_transactions", "trx_no"},
 	{"/accounting/deposits", "AKUNTANSI", "DEPOSIT", "Deposit", "deposit_records", "doc_no"},
 	{"/accounting/fixed-assets", "AKUNTANSI", "ASET TETAP", "Aset Tetap", "fixed_assets", "name"},
-	{"/accounting/assets", "AKUNTANSI", "ASET TETAP", "Kelompok Aset / Penyusutan", "asset_groups", "code"},
+	{"/accounting/assets/depreciate/runs", "AKUNTANSI", "PENYUSUTAN ASET", "Penyusutan Aset", "asset_depreciation_runs", "doc_no"},
+	{"/accounting/assets/depreciate", "AKUNTANSI", "PENYUSUTAN ASET", "Proses Penyusutan Aset", "", ""},
+	{"/accounting/assets", "AKUNTANSI", "ASET TETAP", "Grup Aset", "asset_groups", "code"},
 	{"/accounting/account-settings", "AKUNTANSI", "PENGATURAN AKUNTANSI", "Pengaturan Akun", "", ""},
 	{"/accounting/audit-notes", "AKUNTANSI", "CATATAN AUDIT", "Catatan Audit", "audit_notes", "doc_no"},
 	{"/accounting/initial-balances", "AKUNTANSI", "SALDO AWAL", "Saldo Awal", "initial_balance_entries", "invoice_no"},
+	{"/accounting/yearly-closing/reopen", "AKUNTANSI", "TUTUP BUKU", "Pembukaan Kembali Tahun Buku", "", ""},
 	{"/accounting/yearly-closing", "AKUNTANSI", "TUTUP BUKU", "Tutup Buku Tahunan", "", ""},
 	{"/accounting", "AKUNTANSI", "AKUNTANSI", "Akuntansi", "", ""},
 	// Master
@@ -119,6 +122,7 @@ var auditResources = []auditRes{
 	{"/branches", "SISTEM", "CABANG", "Cabang", "branches", "name"},
 	{"/approvals", "SISTEM", "PERSETUJUAN", "Permohonan Persetujuan", "approval_requests", "doc_no"},
 	{"/whatsapp", "SISTEM", "WHATSAPP", "Pengaturan Persetujuan & WhatsApp", "", ""},
+	{"/settings/import", "MASTER", "IMPOR DATA", "Master", "", ""},
 	{"/settings", "SISTEM", "PENGATURAN", "Pengaturan", "", ""},
 }
 

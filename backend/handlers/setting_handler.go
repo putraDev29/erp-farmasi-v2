@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -235,6 +236,12 @@ func (h *SettingHandler) GetGroupSettings(c *gin.Context) {
 	utils.SendSuccess(c, "Pengaturan "+group, res)
 }
 
+func groupSetting(companyID uuid.UUID, key string) string {
+	var v string
+	database.DB.Raw(`SELECT value FROM settings WHERE company_id = ? AND "group" = 'GENERAL' AND key = ? AND deleted_at IS NULL LIMIT 1`, companyID, key).Scan(&v)
+	return v
+}
+
 func (h *SettingHandler) UpdateGroupSettings(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	group := strings.ToUpper(c.Param("group"))
@@ -245,10 +252,14 @@ func (h *SettingHandler) UpdateGroupSettings(c *gin.Context) {
 		return
 	}
 
+	marginChanged := false
 	tx := database.DB.Begin()
 	for k, v := range payload {
 		var s models.Setting
 		err := tx.Where("company_id = ? AND \"group\" = ? AND key = ?", companyID, group, k).First(&s).Error
+		if k == "min_profit_percent" {
+			marginChanged = strings.TrimSpace(s.Value) != strings.TrimSpace(v)
+		}
 		if err == nil {
 			s.Value = v
 			tx.Save(&s)
@@ -262,10 +273,13 @@ func (h *SettingHandler) UpdateGroupSettings(c *gin.Context) {
 			tx.Create(&s)
 		}
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	// Otomatis update harga jual obat sesuai margin jika grup GENERAL dan min_profit_percent diatur
-	if group == "GENERAL" {
+	// (hanya bila marginnya memang berubah dan pembaruan otomatis tidak dimatikan)
+	if group == "GENERAL" && marginChanged && groupSetting(companyID, "auto_update_selling_price_from_margin") != "false" {
 		if valStr, ok := payload["min_profit_percent"]; ok {
 			if marginVal, err := strconv.ParseFloat(strings.TrimSpace(valStr), 64); err == nil && marginVal > 0 {
 				database.DB.Model(&models.Product{}).
@@ -425,49 +439,71 @@ func (h *SettingHandler) GetDatabaseStats(c *gin.Context) {
 	database.DB.Raw("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'").Scan(&totalTables)
 	database.DB.Raw("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()").Scan(&activeConnections)
 
+	name, engine := databaseIdentity()
 	data := gin.H{
-		"database_name":      "erp-frmasi",
-		"engine":             "PostgreSQL 18.x",
+		"database_name":      name,
+		"engine":             engine,
 		"size":               dbSize,
 		"total_tables":       totalTables,
 		"active_connections": activeConnections,
-		"status":             "Online (Optimal)",
-		"last_backup":        time.Now().Add(-24 * time.Hour).Format("02 Jan 2006 15:04"),
 	}
 
 	utils.SendSuccess(c, "Statistik Database", data)
 }
 
+// VACUUM biasa tidak mengunci tabel dan tidak mengubah data.
 func (h *SettingHandler) VacuumDatabase(c *gin.Context) {
-	// Execute VACUUM or ANALYZE safely
-	go func() {
-		database.DB.Exec("ANALYZE;")
-	}()
-	utils.SendSuccess(c, "Optimasi dan peremajaan indeks database (ANALYZE) berhasil dijalankan", nil)
+	if err := database.DB.Exec("VACUUM (ANALYZE)").Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal merawat database", err.Error())
+		return
+	}
+	utils.SendSuccess(c, "Perawatan database selesai", nil)
+}
+
+func databaseIdentity() (name, engine string) {
+	database.DB.Raw("SELECT current_database()").Scan(&name)
+	database.DB.Raw("SELECT 'PostgreSQL ' || current_setting('server_version')").Scan(&engine)
+	return
+}
+
+// companyName: nama unit usaha untuk catatan transaksi (mis. pengirim surat jalan).
+func companyName(id uuid.UUID) string {
+	var name string
+	database.DB.Model(&models.Company{}).Where("id = ?", id).Pluck("name", &name)
+	return truncRunes(name, 100)
 }
 
 // ==========================================
 // Informasi Sistem
 // ==========================================
 
+var serverStartedAt = time.Now()
+
 func (h *SettingHandler) GetSystemInfo(c *gin.Context) {
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-
-	info := gin.H{
-		"app_name":         "ApotekPro ERP Farmasi & POS",
-		"version":          "2.4.0-PRO",
-		"build_date":       "2026-11-19",
-		"go_version":       runtime.Version(),
-		"os_arch":          fmt.Sprintf("%s / %s", runtime.GOOS, runtime.GOARCH),
-		"goroutines":       runtime.NumGoroutine(),
-		"memory_allocated": fmt.Sprintf("%.2f MB", float64(m.Alloc)/1024/1024),
-		"database_engine":  "PostgreSQL 18 (Port 5432, erp-frmasi)",
-		"pharmacy_name":    "Apotek Berkat Purnama",
-		"branch":           "Apotek Berkat Purnama [Utama]",
-		"license_status":   "Aktif (Enterprise Unlimited)",
-		"bpom_compliance":  "Tersertifikasi CDOB & Standar BPOM e-Farmasi",
+	version, built := "", ""
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range bi.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				version = s.Value[:min(7, len(s.Value))]
+			case "vcs.time":
+				if t, err := time.Parse(time.RFC3339, s.Value); err == nil {
+					built = t.Local().Format("02-01-2006 15:04")
+				}
+			case "vcs.modified":
+				if s.Value == "true" && version != "" {
+					version += " (ada perubahan belum di-commit)"
+				}
+			}
+		}
 	}
-
-	utils.SendSuccess(c, "Informasi Sistem", info)
+	name, engine := databaseIdentity()
+	utils.SendSuccess(c, "Informasi Sistem", gin.H{
+		"version":         version,
+		"build_date":      built,
+		"started_at":      serverStartedAt.Format("02-01-2006 15:04"),
+		"os_arch":         fmt.Sprintf("%s / %s", runtime.GOOS, runtime.GOARCH),
+		"database_name":   name,
+		"database_engine": engine,
+	})
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
+import { splitAssetAccounts } from "@/lib/assets";
 
 export default function AssetGroupsPage() {
   const router = useRouter();
@@ -33,6 +34,8 @@ export default function AssetGroupsPage() {
   const [namaGrup, setNamaGrup] = useState("");
   const [akunAsetId, setAkunAsetId] = useState("");
   const [akunPenyusutanId, setAkunPenyusutanId] = useState("");
+  const [akunAkumulasiId, setAkunAkumulasiId] = useState("");
+  const [umurTahun, setUmurTahun] = useState(4);
 
   const { data: accounts = [] } = useQuery({
     queryKey: ["accounts"],
@@ -42,8 +45,7 @@ export default function AssetGroupsPage() {
     },
   });
 
-  const assetAccounts = accounts.filter((a: any) => !a.is_header && (a.code.startsWith("1-5") || a.code.startsWith("1-")));
-  const deprecAccounts = accounts.filter((a: any) => !a.is_header && (a.code.startsWith("6-3") || a.code.startsWith("6-") || a.code.startsWith("1-52")));
+  const { assetAccounts, expenseAccounts, accumAccounts } = useMemo(() => splitAssetAccounts(accounts), [accounts]);
 
   const { data: groups = [], isLoading } = useQuery({
     queryKey: ["asset-groups"],
@@ -61,15 +63,15 @@ export default function AssetGroupsPage() {
       if (!kodeGrup.trim() || !namaGrup.trim()) {
         throw new Error("Kode Grup dan Nama wajib diisi");
       }
-      return await api.post("/accounting/assets/groups", {
+      const payload = {
         code: kodeGrup.trim(),
         name: namaGrup.trim(),
-        useful_life_year: 4,
-        deprec_rate: 25,
-        method: "GARIS_LURUS",
+        useful_life_year: umurTahun,
         asset_acc_id: akunAsetId || null,
         deprec_acc_id: akunPenyusutanId || null,
-      });
+        accum_acc_id: akunAkumulasiId || null,
+      };
+      return editingId ? await api.put(`/accounting/assets/groups/${editingId}`, payload) : await api.post("/accounting/assets/groups", payload);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["asset-groups"] });
@@ -100,8 +102,10 @@ export default function AssetGroupsPage() {
     setEditingId(null);
     setKodeGrup("");
     setNamaGrup("");
-    setAkunAsetId(assetAccounts[0]?.id || "");
-    setAkunPenyusutanId(deprecAccounts[0]?.id || "");
+    setAkunAsetId("");
+    setAkunPenyusutanId("");
+    setAkunAkumulasiId("");
+    setUmurTahun(4);
   };
 
   const handleOpenCreate = () => {
@@ -117,6 +121,8 @@ export default function AssetGroupsPage() {
     setNamaGrup(item.name);
     setAkunAsetId(item.asset_acc_id || "");
     setAkunPenyusutanId(item.deprec_acc_id || "");
+    setAkunAkumulasiId(item.accum_acc_id || "");
+    setUmurTahun(item.useful_life_year || 4);
     setModalOpen(true);
   };
 
@@ -205,20 +211,24 @@ export default function AssetGroupsPage() {
           <thead className="sticky top-0 z-10 bg-[#f8fafc] text-slate-700 font-bold border-b border-slate-300 h-6 shadow-2xs">
             <tr>
               <th className="py-0.5 px-2 border-r border-slate-200 w-10 text-center"></th>
-              <th className="py-0.5 px-3 border-r border-slate-200 w-72">Kode</th>
-              <th className="py-0.5 px-3">Grup</th>
+              <th className="py-0.5 px-3 border-r border-slate-200 w-40">Kode</th>
+              <th className="py-0.5 px-3 border-r border-slate-200">Grup</th>
+              <th className="py-0.5 px-3 border-r border-slate-200 text-center">Umur (Tahun)</th>
+              <th className="py-0.5 px-3 border-r border-slate-200">Akun Aset</th>
+              <th className="py-0.5 px-3 border-r border-slate-200">Akun Beban Penyusutan</th>
+              <th className="py-0.5 px-3">Akun Akumulasi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white text-slate-800">
             {isLoading ? (
               <tr>
-                <td colSpan={3} className="py-16 text-center text-slate-400">
+                <td colSpan={7} className="py-16 text-center text-slate-400">
                   Memuat daftar grup aset...
                 </td>
               </tr>
             ) : paginated.length === 0 ? (
               <tr>
-                <td colSpan={3} className="py-20 text-center text-slate-400 font-normal">
+                <td colSpan={7} className="py-20 text-center text-slate-400 font-normal">
                   No data
                 </td>
               </tr>
@@ -249,9 +259,11 @@ export default function AssetGroupsPage() {
                     <td className="py-0.5 px-3 font-semibold border-r border-slate-200">
                       {g.code}
                     </td>
-                    <td className="py-0.5 px-3">
-                      {g.name}
-                    </td>
+                    <td className="py-0.5 px-3 border-r border-slate-200">{g.name}</td>
+                    <td className="py-0.5 px-3 border-r border-slate-200 text-center">{g.useful_life_year}</td>
+                    {[g.asset_acc, g.deprec_acc, g.accum_acc].map((a: any, i: number) => (
+                      <td key={i} className="py-0.5 px-3 border-r border-slate-200 last:border-r-0">{a ? `${a.code} ${a.name}` : "-"}</td>
+                    ))}
                   </tr>
                 );
               })
@@ -266,7 +278,7 @@ export default function AssetGroupsPage() {
       {/* MODAL TAMBAH GRUP ASET (Screenshot 5) */}
       {modalOpen && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3 select-none">
-          <div className="bg-white rounded shadow-xl w-full max-w-sm overflow-hidden border border-slate-300">
+          <div className="bg-white rounded shadow-xl w-full max-w-sm border border-slate-300">
             <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-200 bg-slate-50 font-bold text-xs text-slate-800">
               <span>{editingId ? "Ubah Grup Aset" : "Tambah Grup Aset"}</span>
               <button
@@ -302,7 +314,7 @@ export default function AssetGroupsPage() {
               </div>
 
               <div>
-                <label className="block text-slate-600 font-semibold mb-0.5">Kode Akun Aset :</label>
+                <label className="block text-slate-600 font-semibold mb-0.5">Akun Aset :</label>
                 <SearchableAccountSelect
                   accounts={assetAccounts}
                   value={akunAsetId}
@@ -312,13 +324,26 @@ export default function AssetGroupsPage() {
               </div>
 
               <div>
-                <label className="block text-slate-600 font-semibold mb-0.5">Kode Akun Penyusutan :</label>
+                <label className="block text-slate-600 font-semibold mb-0.5">Akun Beban Penyusutan :</label>
                 <SearchableAccountSelect
-                  accounts={deprecAccounts}
+                  accounts={expenseAccounts}
                   value={akunPenyusutanId}
                   onChange={(val) => setAkunPenyusutanId(val)}
-                  placeholder="Select / Cari Akun Penyusutan..."
+                  placeholder="Pilih akun beban..."
                 />
+              </div>
+
+              <div>
+                <label className="block text-slate-600 font-semibold mb-0.5">Akun Akumulasi Penyusutan :</label>
+                <SearchableAccountSelect accounts={accumAccounts} value={akunAkumulasiId} onChange={(val) => setAkunAkumulasiId(val)} placeholder="Pilih akun akumulasi..." />
+                {accumAccounts.length === 0 && (
+                  <p className="mt-0.5 text-amber-700">Belum ada akun akumulasi. Buat di Data Perkiraan, centang Akumulasi Penyusutan.</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-slate-600 font-semibold mb-0.5">Umur Ekonomis (Tahun) :</label>
+                <input type="number" min={1} max={100} value={umurTahun || ""} onChange={(e) => setUmurTahun(parseInt(e.target.value) || 0)} className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] text-right focus:outline-none focus:border-sky-500" />
               </div>
             </div>
 

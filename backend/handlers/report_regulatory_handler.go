@@ -659,7 +659,7 @@ func buildBranchReport(rc *regCtx) regReport {
 			Total     float64
 			Remaining float64
 		}
-		database.DB.Table("sales").Select("COUNT(*) AS n, COALESCE(SUM(total_amount),0) AS total, COALESCE(SUM(remaining_amount),0) AS remaining").
+		database.DB.Table("sales").Select("COUNT(*) FILTER (WHERE NOT is_opening) AS n, COALESCE(SUM(total_amount) FILTER (WHERE NOT is_opening),0) AS total, COALESCE(SUM(remaining_amount),0) AS remaining").
 			Where("company_id = ? AND branch_id = ? AND deleted_at IS NULL AND status NOT IN ('DRAFT','CANCELLED') AND date >= ? AND date < ?", rc.companyID, b.ID, rc.start, rc.end).
 			Scan(&s)
 		var ret float64
@@ -670,7 +670,7 @@ func buildBranchReport(rc *regCtx) regReport {
 			Total     float64
 			Remaining float64
 		}
-		database.DB.Table("purchases").Select("COALESCE(SUM(total_amount),0) AS total, COALESCE(SUM(remaining_amount),0) AS remaining").
+		database.DB.Table("purchases").Select("COALESCE(SUM(total_amount) FILTER (WHERE NOT is_opening),0) AS total, COALESCE(SUM(remaining_amount),0) AS remaining").
 			Where("company_id = ? AND branch_id = ? AND deleted_at IS NULL AND status NOT IN ('DRAFT','CANCELLED') AND date >= ? AND date < ?", rc.companyID, b.ID, rc.start, rc.end).
 			Scan(&p)
 		var stock float64

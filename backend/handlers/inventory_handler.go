@@ -422,7 +422,7 @@ func (h *InventoryHandler) CreateItemEntry(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	var req struct {
@@ -534,7 +534,9 @@ func (h *InventoryHandler) CreateItemEntry(c *gin.Context) {
 	}
 
 	// Stok & jurnal BELUM dibukukan: menunggu verifikasi Admin (isi No. Batch & ED).
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendCreated(c, "Barang masuk "+entry.DocNo+" disimpan dan menunggu verifikasi Admin (isi No. Batch & ED). Stok bertambah setelah diverifikasi.", entry)
 }
 
@@ -665,7 +667,9 @@ func (h *InventoryHandler) VerifyItemEntry(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui status barang masuk", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, "Barang masuk "+entry.DocNo+" terverifikasi. Stok per batch & jurnal telah dibukukan.", gin.H{"id": entry.ID, "status": "POSTED"})
 }
 
@@ -687,7 +691,7 @@ func (h *InventoryHandler) UpdateItemEntry(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	id, err := uuid.Parse(c.Param("id"))
@@ -755,7 +759,9 @@ func (h *InventoryHandler) DeleteItemEntry(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, "Item masuk berhasil dihapus", nil)
 }
 
@@ -825,7 +831,7 @@ func (h *InventoryHandler) UpdateItemExit(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	id, err := uuid.Parse(c.Param("id"))
@@ -943,7 +949,7 @@ func (h *InventoryHandler) CreateTransferOrder(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	var req struct {
@@ -1050,7 +1056,9 @@ func (h *InventoryHandler) CreateTransferOrder(c *gin.Context) {
 		tx.Create(&orderItems[i])
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendCreated(c, "Pesanan transfer berhasil dibuat", order)
 }
 
@@ -1059,7 +1067,7 @@ func (h *InventoryHandler) UpdateTransferOrder(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	id, err := uuid.Parse(c.Param("id"))
@@ -1121,7 +1129,9 @@ func (h *InventoryHandler) DeleteTransferOrder(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, "Pesanan transfer berhasil dihapus", nil)
 }
 
@@ -1197,7 +1207,7 @@ func (h *InventoryHandler) UpdateTransfer(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 	userName := c.GetString("username")
 	if userName == "" {
-		userName = "ADMIN2"
+		userName = "-"
 	}
 
 	id, err := uuid.Parse(c.Param("id"))

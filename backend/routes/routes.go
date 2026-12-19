@@ -87,6 +87,8 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 		// Sales / SPV / Manager hanya melihat pelanggan & penjualan sendiri dan bawahannya
 		protected.Use(handlers.SalesDataGuard())
 		// Ubah / hapus / batal transaksi memerlukan kode dari owner (menu Persetujuan & WhatsApp)
+		protected.Use(handlers.ClosedYearGuard())
+		protected.Use(handlers.OpeningDocGuard())
 		protected.Use(handlers.RequireApproval())
 		{
 			// Auth Profile
@@ -633,12 +635,18 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 			// Assets Groups & Depreciation
 			protected.GET("/accounting/assets/groups", accountingHandler.GetAssetGroups)
-			protected.POST("/accounting/assets/groups", accountingHandler.CreateAssetGroup)
+			protected.POST("/accounting/assets/groups", accountingHandler.SaveAssetGroup)
+			protected.PUT("/accounting/assets/groups/:id", accountingHandler.SaveAssetGroup)
 			protected.DELETE("/accounting/assets/groups/:id", accountingHandler.DeleteAssetGroup)
+			protected.GET("/accounting/assets/depreciate", accountingHandler.GetDepreciationPreview)
 			protected.POST("/accounting/assets/depreciate", accountingHandler.ProcessAssetDepreciation)
+			protected.GET("/accounting/assets/depreciate/runs", accountingHandler.GetDepreciationRuns)
+			protected.POST("/accounting/assets/depreciate/runs/:id/cancel", accountingHandler.CancelDepreciationRun)
 
 			// Yearly Closing
+			protected.GET("/accounting/yearly-closing", accountingHandler.GetYearlyClosing)
 			protected.POST("/accounting/yearly-closing", accountingHandler.YearlyClosing)
+			protected.POST("/accounting/yearly-closing/reopen", accountingHandler.ReopenYear)
 
 			// Account Settings & Audit Notes
 			protected.GET("/accounting/account-settings", accountingHandler.GetAccountSettings)
@@ -654,8 +662,15 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.POST("/accounting/initial-balances", accountingHandler.CreateInitialBalance)
 			protected.POST("/accounting/initial-balances/batch-accounts", accountingHandler.BatchSaveAccountInitialBalances)
 			protected.DELETE("/accounting/initial-balances/:id", accountingHandler.DeleteInitialBalance)
+			protected.GET("/accounting/initial-balances/summary", accountingHandler.GetOpeningDebtSummary)
+			protected.GET("/accounting/initial-balances/import/:kind", masterHandler.GetImportInfo)
+			protected.GET("/accounting/initial-balances/import/:kind/template", masterHandler.GetImportTemplate)
+			protected.POST("/accounting/initial-balances/import/:kind/parse", masterHandler.PreviewImport)
+			protected.POST("/accounting/initial-balances/import/:kind", masterHandler.ApplyImport)
 
 			// Reports & Exports
+			protected.GET("/reports/menu", reportHandler.GetReportMenu)
+			protected.GET("/reports/menu/:id", reportHandler.GetReportMenuData)
 			protected.GET("/reports/sales/excel", reportHandler.ExportSalesReportExcel)
 			protected.GET("/reports/inventory/excel", reportHandler.ExportInventoryReportExcel)
 			// Laporan regulasi: e-Report PBF, e-WAS BPOM, SIPNAP, NPP/OOT, mutasi, per golongan, per cabang
@@ -670,6 +685,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/prescriptions/doctors", pharmacyHandler.GetDoctors)
 			protected.GET("/prescriptions/:id", pharmacyHandler.GetPrescription)
 			protected.POST("/prescriptions", pharmacyHandler.CreatePrescription)
+			protected.POST("/prescriptions/:id/cancel", pharmacyHandler.CancelPrescription)
 
 			// Shift kasir
 			protected.GET("/cashier-shifts", pharmacyHandler.GetShifts)
@@ -705,6 +721,10 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/settings/database/stats", settingHandler.GetDatabaseStats)
 			protected.POST("/settings/database/vacuum", handlers.RequireSystemAdmin(), settingHandler.VacuumDatabase)
 			protected.GET("/settings/system-info", settingHandler.GetSystemInfo)
+			protected.GET("/settings/import/:kind", masterHandler.GetImportInfo)
+			protected.GET("/settings/import/:kind/template", masterHandler.GetImportTemplate)
+			protected.POST("/settings/import/:kind/parse", masterHandler.PreviewImport)
+			protected.POST("/settings/import/:kind", masterHandler.ApplyImport)
 
 			// Document & PBF Compliance Attachments (Dual Mode Upload, Approval Workflow & Edit)
 			protected.POST("/documents/upload", documentHandler.UploadDocument)

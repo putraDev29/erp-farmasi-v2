@@ -94,6 +94,7 @@ var approvalRules = map[string]approvalRule{
 	"PUT /sales/:id":                              {scope: "sales", action: "Ubah Faktur Penjualan", table: "sales", doc: "invoice_no", items: "sale_items", itemFK: "sale_id", party: "customers"},
 	"DELETE /sales/:id":                           {scope: "sales", action: "Hapus Faktur Penjualan", table: "sales", doc: "invoice_no", party: "customers"},
 	"POST /fulfillment/:id/cancel-items":          {scope: "sales", action: "Batalkan Item Faktur Penjualan", table: "sales", doc: "invoice_no", items: "sale_items", itemFK: "sale_id", party: "customers"},
+	"POST /prescriptions/:id/cancel":              {scope: "sales", action: "Batalkan Resep", table: "prescriptions", doc: "prescription_no"},
 	"PUT /purchases/:id":                          {scope: "purchases", action: "Ubah Faktur Pembelian", table: "purchases", doc: "invoice_no", items: "purchase_items", itemFK: "purchase_id", party: "suppliers"},
 	"DELETE /purchases/:id":                       {scope: "purchases", action: "Hapus Faktur Pembelian", table: "purchases", doc: "invoice_no", party: "suppliers"},
 	"PUT /purchases/orders/:id":                   {scope: "purchases", action: "Ubah Pesanan Pembelian", table: "purchase_orders", doc: "order_no", items: "purchase_order_items", itemFK: "purchase_order_id", party: "suppliers"},
@@ -106,6 +107,9 @@ var approvalRules = map[string]approvalRule{
 	"DELETE /sales/payments/:id":                  {scope: "payments", action: "Hapus Pembayaran Piutang", table: "customer_payments", doc: "payment_no", party: "customers"},
 	"DELETE /purchases/payments/:id":              {scope: "payments", action: "Hapus Pembayaran Hutang", table: "supplier_payments", doc: "payment_no", party: "suppliers"},
 	"DELETE /sales/commissions/:id":               {scope: "payments", action: "Hapus Pembayaran Insentif Sales", table: "sales_commission_payments", doc: "payment_no", party: "sales_representatives"},
+	"DELETE /accounting/initial-balances/:id":     {scope: "payments", action: "Hapus Saldo Awal", table: "initial_balance_entries", doc: "invoice_no", party: "-"},
+	"DELETE /accounting/fixed-assets/:id":         {scope: "payments", action: "Hapus Aset Tetap", table: "fixed_assets", doc: "asset_code", party: "-"},
+	"POST /accounting/assets/depreciate/runs/:id/cancel": {scope: "payments", action: "Batalkan Penyusutan Aset", table: "asset_depreciation_runs", doc: "doc_no", party: "-"},
 	"PUT /sales/bg-checks/:id":                    {scope: "payments", action: "Batalkan BG/Cek Piutang", table: "customer_payments", doc: "payment_no", party: "customers", bgCancel: true},
 	"PUT /purchases/bg-checks/:id":                {scope: "payments", action: "Batalkan BG/Cek Hutang", table: "supplier_payments", doc: "payment_no", party: "suppliers", bgCancel: true},
 	"PUT /sales/commissions/bg-checks/:id":        {scope: "payments", action: "Batalkan BG/Cek Insentif Sales", table: "sales_commission_payments", doc: "payment_no", party: "sales_representatives", bgCancel: true},
@@ -147,6 +151,10 @@ func docLocked(table, method string, row map[string]interface{}) bool {
 			return false
 		}
 		return st == "POSTED" && method != http.MethodPost || st == "SELESAI" || st == "DIKIRIM" || isCancelledStatus(st)
+	case "prescriptions":
+		return st == rxCancelled
+	case "asset_depreciation_runs":
+		return st == "CANCELLED"
 	case "purchases":
 		v := strings.ToUpper(rowStr(row, "verification_status"))
 		return yes("is_verified") || st == "POSTED" || v == "APPROVED" || v == "SELESAI"
@@ -270,7 +278,7 @@ func RequireApproval() gin.HandlerFunc {
 		}
 		ap := models.ApprovalRequest{
 			CompanyID: companyID, RequestedBy: userID, Action: rule.action, EntityTable: rule.table, EntityID: id.String(), DocNo: docNo,
-			Party: partyName(rule.party, row), Amount: rowNum(row, "total_amount"), Reason: reason, Changes: describeChanges(c.Request.Method, rule, id, row, req),
+			Party: partyName(rule.party, row), Amount: rowNum(row, "total_amount") + rowNum(row, "acquisition_cost"), Reason: reason, Changes: describeChanges(c.Request.Method, rule, id, row, req),
 			BodyHash: hash, DocVersion: version, CodeEnc: enc, Status: apWaiting, ExpiresAt: time.Now().Add(approvalTTL),
 		}
 		err = database.DB.Transaction(func(tx *gorm.DB) error {
@@ -415,6 +423,12 @@ func logApproval(c *gin.Context, ap models.ApprovalRequest, action, desc, status
 }
 
 func partyName(table string, row map[string]interface{}) string {
+	if table == "" { // resep: pasien tidak ada di master pelanggan
+		return rowStr(row, "patient_name")
+	}
+	if table == "-" { // dokumen tanpa pihak luar
+		return "-"
+	}
 	col := map[string]string{"customers": "customer_id", "suppliers": "supplier_id", "sales_representatives": "sales_rep_id"}[table]
 	id := rowStr(row, col)
 	if id == "" {

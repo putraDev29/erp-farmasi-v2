@@ -246,7 +246,9 @@ func (h *AccountingHandler) CreateManualJournal(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendCreated(c, "Jurnal manual berhasil diposting", journal)
 }
 
@@ -552,7 +554,9 @@ func (h *AccountingHandler) SyncAccountBalances(c *gin.Context) {
 		utils.SendError(c, 500, "Gagal sinkronisasi saldo akun", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, "Saldo semua akun berhasil disinkronisasi dari jurnal", nil)
 }
 
@@ -562,9 +566,9 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
 
-	// Get all non-header accounts for REVENUE and EXPENSE
+	// Akun judul ikut diambil: transaksi yang terlanjur diposting ke sana tetap dihitung, sama seperti Neraca
 	var accounts []models.Account
-	if err := database.DB.Where("company_id = ? AND is_header = false AND type IN ('REVENUE', 'EXPENSE')", companyID).
+	if err := database.DB.Where("company_id = ? AND type IN ('REVENUE', 'EXPENSE')", companyID).
 		Order("code ASC").Find(&accounts).Error; err != nil {
 		utils.SendError(c, 500, "Gagal mengambil daftar akun", err.Error())
 		return
@@ -581,7 +585,7 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 	tx := database.DB.Table("journal_entries").
 		Select("journal_entries.account_id, COALESCE(SUM(journal_entries.debit), 0) as total_debit, COALESCE(SUM(journal_entries.credit), 0) as total_credit").
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
-		Scopes(branchScope(c, "journals.branch_id")).
+		Scopes(branchScope(c, "journals.branch_id")).Where(notClosingJournal("journals") + " AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL").
 		Where("journals.company_id = ? AND journals.status = 'POSTED'", companyID)
 
 	if startDate != "" {
@@ -624,7 +628,10 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 	var totalOtherExpense float64
 
 	for _, a := range accounts {
-		mv := movementMap[a.ID]
+		mv, moved := movementMap[a.ID]
+		if a.IsHeader && !moved {
+			continue
+		}
 		debit := mv.TotalDebit
 		credit := mv.TotalCredit
 
@@ -733,7 +740,7 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 				ROUND(COALESCE(SUM(CASE WHEN accounts.type = 'REVENUE' THEN (journal_entries.credit - journal_entries.debit) WHEN accounts.type = 'EXPENSE' THEN -(journal_entries.debit - journal_entries.credit) ELSE 0 END), 0)::numeric, 2) as net_profit`).
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id AND journals.status = 'POSTED'").
 		Joins("JOIN accounts ON accounts.id = journal_entries.account_id").
-		Scopes(branchScope(c, "journals.branch_id")).
+		Scopes(branchScope(c, "journals.branch_id")).Where(notClosingJournal("journals") + " AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL").
 		Where("journals.company_id = ?", companyID).
 		Group("to_char(journals.date, 'YYYY-MM'), to_char(journals.date, 'Mon YYYY')").
 		Having("COALESCE(SUM(CASE WHEN accounts.type IN ('REVENUE', 'EXPENSE') THEN ABS(journal_entries.debit) + ABS(journal_entries.credit) ELSE 0 END), 0) > 0").
@@ -754,7 +761,7 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 				ROUND(COALESCE(SUM(CASE WHEN accounts.type = 'REVENUE' THEN (journal_entries.credit - journal_entries.debit) WHEN accounts.type = 'EXPENSE' THEN -(journal_entries.debit - journal_entries.credit) ELSE 0 END), 0)::numeric, 2) as net_profit`).
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id AND journals.status = 'POSTED'").
 		Joins("JOIN accounts ON accounts.id = journal_entries.account_id").
-		Scopes(branchScope(c, "journals.branch_id")).
+		Scopes(branchScope(c, "journals.branch_id")).Where(notClosingJournal("journals") + " AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL").
 		Where("journals.company_id = ?", companyID)
 
 	if startDate != "" {
@@ -910,42 +917,6 @@ func (h *AccountingHandler) GetBalanceSheet(c *gin.Context) {
 		"difference":         difference,
 		"is_balanced":        math.Abs(difference) < 1.0,
 	})
-}
-
-// Fixed Assets (Aset Tetap)
-func (h *AccountingHandler) GetFixedAssets(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	var assets []models.FixedAsset
-	database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
-		Preload("AssetAccount").Preload("DeprecAccount").Preload("AccumDeprecAcc").
-		Find(&assets)
-
-	utils.SendSuccess(c, "Daftar aset tetap", assets)
-}
-
-func (h *AccountingHandler) CreateFixedAsset(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	branchID := c.MustGet("branch_id").(uuid.UUID)
-
-	var asset models.FixedAsset
-	if err := c.ShouldBindJSON(&asset); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data aset tetap tidak valid", err.Error())
-		return
-	}
-
-	asset.CompanyID = companyID
-	asset.BranchID = branchID
-	asset.BookValue = asset.AcquisitionCost
-	if asset.UsefulLifeMonths > 0 {
-		asset.MonthlyDeprecRate = (asset.AcquisitionCost - asset.SalvageValue) / float64(asset.UsefulLifeMonths)
-	}
-
-	if err := database.DB.Create(&asset).Error; err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Gagal menambahkan aset tetap", err.Error())
-		return
-	}
-
-	utils.SendCreated(c, "Aset tetap berhasil didaftarkan", asset)
 }
 
 // Cash Transactions (Kas Masuk, Kas Keluar, Kas Transfer)
@@ -1206,7 +1177,9 @@ func (h *AccountingHandler) CreateCashTransaction(c *gin.Context) {
 		}
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	// Reload with relations
 	database.DB.Preload("Account").Preload("OppositeAcc").Preload("TargetAccount").Preload("Items.Account").First(&cashTrx, "id = ?", cashTrx.ID)
@@ -1219,6 +1192,15 @@ func (h *AccountingHandler) DeleteCashTransaction(c *gin.Context) {
 	if err := database.DB.Preload("Items").First(&trx, "id = ?", id).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Transaksi kas tidak ditemukan", nil)
 		return
+	}
+
+	if trx.JournalID != nil {
+		var n int64
+		database.DB.Model(&models.FixedAsset{}).Where("acquisition_journal_id = ?", *trx.JournalID).Count(&n)
+		if n > 0 {
+			utils.SendError(c, http.StatusBadRequest, "Transaksi ini berasal dari pembelian aset. Hapus lewat Daftar Aset", nil)
+			return
+		}
 	}
 
 	tx := database.DB.Begin()
@@ -1256,7 +1238,9 @@ func (h *AccountingHandler) DeleteCashTransaction(c *gin.Context) {
 		tx.Where("id = ?", *trx.JournalID).Delete(&models.Journal{})
 	}
 	tx.Delete(&trx)
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Transaksi kas berhasil dihapus", nil)
 }
@@ -1381,7 +1365,9 @@ func (h *AccountingHandler) CreateDeposit(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").Preload("Customer").Preload("CashAccount").Preload("DepositAcc").Preload("Creator").Preload("Updater").First(&req, "id = ?", req.ID)
 	utils.SendCreated(c, "Deposit berhasil dicatat", req)
@@ -1410,130 +1396,11 @@ func (h *AccountingHandler) DeleteDeposit(c *gin.Context) {
 		tx.Where("id = ?", *dep.JournalID).Delete(&models.Journal{})
 	}
 	tx.Delete(&dep)
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Deposit berhasil dihapus", nil)
-}
-
-// Asset Groups
-func (h *AccountingHandler) GetAssetGroups(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	var groups []models.AssetGroup
-	database.DB.Where("company_id = ?", companyID).Preload("AssetAcc").Preload("DeprecAcc").Preload("AccumAcc").Find(&groups)
-	utils.SendSuccess(c, "Daftar grup aset", groups)
-}
-
-func (h *AccountingHandler) CreateAssetGroup(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	var group models.AssetGroup
-	if err := c.ShouldBindJSON(&group); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data grup aset tidak valid", err.Error())
-		return
-	}
-	group.CompanyID = companyID
-	if err := database.DB.Create(&group).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat grup aset", err.Error())
-		return
-	}
-	utils.SendCreated(c, "Grup aset berhasil dibuat", group)
-}
-
-// Asset Depreciation Process
-func (h *AccountingHandler) ProcessAssetDepreciation(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	branchID := c.MustGet("branch_id").(uuid.UUID)
-	userID := c.MustGet("user_id").(uuid.UUID)
-
-	var assets []models.FixedAsset
-	database.DB.Where("company_id = ? AND status = 'ACTIVE'", companyID).Find(&assets)
-
-	tx := database.DB.Begin()
-	deprecCount := 0
-	totalAmount := 0.0
-
-	for _, a := range assets {
-		if a.BookValue > a.SalvageValue && a.MonthlyDeprecRate > 0 {
-			depAmount := a.MonthlyDeprecRate
-			if a.BookValue-depAmount < a.SalvageValue {
-				depAmount = a.BookValue - a.SalvageValue
-			}
-
-			// Update asset
-			tx.Model(&a).Updates(map[string]interface{}{
-				"accumulated_deprec": gorm.Expr("accumulated_deprec + ?", depAmount),
-				"book_value":         gorm.Expr("book_value - ?", depAmount),
-			})
-
-			// Create Journal
-			jrn := models.Journal{
-				CompanyID:   companyID,
-				BranchID:    branchID,
-				DocNo:       fmt.Sprintf("JRN-DEP-%s-%s", a.AssetCode, time.Now().Format("200601")),
-				Date:        time.Now(),
-				RefType:     "DEPRECIATION",
-				RefNo:       a.AssetCode,
-				Description: fmt.Sprintf("Penyusutan Bulanan Aset %s (%s)", a.Name, a.AssetCode),
-				Status:      "POSTED",
-				TotalDebit:  depAmount,
-				TotalCredit: depAmount,
-				CreatedBy:   userID,
-			}
-			tx.Create(&jrn)
-
-			tx.Create(&models.JournalEntry{
-				JournalID:   jrn.ID,
-				AccountID:   a.DeprecAccountID,
-				Debit:       depAmount,
-				Description: "Beban Penyusutan Aset",
-			})
-			tx.Create(&models.JournalEntry{
-				JournalID:   jrn.ID,
-				AccountID:   a.AccumDeprecAccID,
-				Credit:      depAmount,
-				Description: "Akumulasi Penyusutan Aset",
-			})
-
-			tx.Create(&models.AssetDepreciation{
-				FixedAssetID: a.ID,
-				PeriodDate:   time.Now(),
-				Amount:       depAmount,
-				JournalID:    &jrn.ID,
-			})
-
-			deprecCount++
-			totalAmount += depAmount
-		}
-	}
-
-	tx.Commit()
-	utils.SendSuccess(c, "Proses penyusutan selesai", gin.H{
-		"assets_processed": deprecCount,
-		"total_amount":     totalAmount,
-	})
-}
-
-// Yearly Closing Process
-func (h *AccountingHandler) YearlyClosing(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	var req struct {
-		Year int `json:"year" binding:"required"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Tahun buku harus ditentukan", err.Error())
-		return
-	}
-
-	now := time.Now()
-	period := models.AccountingPeriod{
-		CompanyID: companyID,
-		Year:      req.Year,
-		Month:     12,
-		IsClosed:  true,
-		ClosedAt:  &now,
-	}
-	database.DB.Where("company_id = ? AND year = ?", companyID, req.Year).Assign(period).FirstOrCreate(&period)
-
-	utils.SendSuccess(c, fmt.Sprintf("Tutup buku tahunan periode %d berhasil diproses", req.Year), period)
 }
 
 // Account Settings
@@ -1596,7 +1463,9 @@ func (h *AccountingHandler) BatchUpdateAccountSettings(c *gin.Context) {
 			tx.Save(&setting)
 		}
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, "Semua setting perkiraan akun berhasil disimpan", nil)
 }
 
@@ -1711,7 +1580,9 @@ func (h *AccountingHandler) CreateAuditNote(c *gin.Context) {
 			tx.Create(&it)
 		}
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Items.Account").First(&note, note.ID)
 	utils.SendCreated(c, "Catatan transaksi berhasil dibuat", note)
@@ -1758,7 +1629,9 @@ func (h *AccountingHandler) UpdateAuditNote(c *gin.Context) {
 			tx.Create(&it)
 		}
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Items.Account").First(&existing, existing.ID)
 	utils.SendSuccess(c, "Catatan transaksi berhasil diperbarui", existing)
@@ -1776,76 +1649,6 @@ func (h *AccountingHandler) DeleteAuditNote(c *gin.Context) {
 		return
 	}
 	utils.SendSuccess(c, "Catatan transaksi berhasil dihapus", nil)
-}
-
-// UpdateFixedAsset
-func (h *AccountingHandler) UpdateFixedAsset(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		utils.SendError(c, http.StatusBadRequest, "ID aset tidak valid", err.Error())
-		return
-	}
-
-	var req models.FixedAsset
-	if err := c.ShouldBindJSON(&req); err != nil {
-		utils.SendError(c, http.StatusBadRequest, "Data aset tidak valid", err.Error())
-		return
-	}
-
-	var asset models.FixedAsset
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&asset).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Aset tidak ditemukan", err.Error())
-		return
-	}
-
-	asset.Name = req.Name
-	asset.AssetCode = req.AssetCode
-	asset.AcquisitionCost = req.AcquisitionCost
-	asset.SalvageValue = req.SalvageValue
-	asset.UsefulLifeMonths = req.UsefulLifeMonths
-	asset.AssetAccountID = req.AssetAccountID
-	asset.DeprecAccountID = req.DeprecAccountID
-	asset.AccumDeprecAccID = req.AccumDeprecAccID
-	asset.Status = req.Status
-	if asset.UsefulLifeMonths > 0 {
-		asset.MonthlyDeprecRate = (asset.AcquisitionCost - asset.SalvageValue) / float64(asset.UsefulLifeMonths)
-	}
-
-	database.DB.Save(&asset)
-	utils.SendSuccess(c, "Aset berhasil diperbarui", asset)
-}
-
-// DeleteFixedAsset
-func (h *AccountingHandler) DeleteFixedAsset(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		utils.SendError(c, http.StatusBadRequest, "ID aset tidak valid", err.Error())
-		return
-	}
-
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).Delete(&models.FixedAsset{}).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus aset", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Aset berhasil dihapus", nil)
-}
-
-// DeleteAssetGroup
-func (h *AccountingHandler) DeleteAssetGroup(c *gin.Context) {
-	companyID := c.MustGet("company_id").(uuid.UUID)
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		utils.SendError(c, http.StatusBadRequest, "ID grup tidak valid", err.Error())
-		return
-	}
-
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).Delete(&models.AssetGroup{}).Error; err != nil {
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus grup aset", err.Error())
-		return
-	}
-	utils.SendSuccess(c, "Grup aset berhasil dihapus", nil)
 }
 
 // GetDepositBalances
@@ -1924,6 +1727,7 @@ func (h *AccountingHandler) GetInitialBalances(c *gin.Context) {
 
 	var entries []models.InitialBalanceEntry
 	query.Preload("Account").Preload("Supplier").Preload("Customer").Order("created_at desc").Find(&entries)
+	fillOpeningPaid(entries)
 	utils.SendSuccess(c, "Daftar saldo awal", entries)
 }
 
@@ -1939,6 +1743,19 @@ func (h *AccountingHandler) CreateInitialBalance(c *gin.Context) {
 
 	entry.CompanyID = companyID
 	entry.BranchID = branchID
+	if entry.Type == openingPayable || entry.Type == openingReceivable {
+		tx := database.DB.Begin()
+		if err := createOpeningDebt(tx, &entry, c.MustGet("user_id").(uuid.UUID)); err != nil {
+			tx.Rollback()
+			sendAssetErr(c, "Gagal menyimpan saldo awal", err)
+			return
+		}
+		if !commitTx(c, tx) {
+			return
+		}
+		utils.SendCreated(c, "Saldo awal berhasil disimpan", entry)
+		return
+	}
 	if entry.Date.IsZero() {
 		entry.Date = time.Now()
 	}
@@ -2011,7 +1828,9 @@ func (h *AccountingHandler) BatchSaveAccountInitialBalances(c *gin.Context) {
 			})
 		}
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Seluruh saldo awal akun berhasil diperbarui", nil)
 }
@@ -2024,7 +1843,22 @@ func (h *AccountingHandler) DeleteInitialBalance(c *gin.Context) {
 		return
 	}
 
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).Delete(&models.InitialBalanceEntry{}).Error; err != nil {
+	var entry models.InitialBalanceEntry
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&entry).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Saldo awal tidak ditemukan", nil)
+		return
+	}
+	if entry.Type == openingPayable || entry.Type == openingReceivable {
+		tx := database.DB.Begin()
+		if err := deleteOpeningDebt(tx, &entry); err != nil {
+			tx.Rollback()
+			sendAssetErr(c, "Gagal menghapus saldo awal", err)
+			return
+		}
+		if !commitTx(c, tx) {
+			return
+		}
+	} else if err := database.DB.Delete(&entry).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus saldo awal", err.Error())
 		return
 	}

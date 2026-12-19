@@ -56,6 +56,7 @@ export default function AccountsPage() {
   const [codeSuffix, setCodeSuffix] = useState("");
   const [name, setName] = useState("");
   const [isCashBank, setIsCashBank] = useState(false);
+  const [isAccum, setIsAccum] = useState(false); // akumulasi penyusutan: akun aset bersaldo normal kredit
 
   const { data: accounts = [], isLoading } = useQuery({
     queryKey: ["accounts"],
@@ -146,6 +147,7 @@ export default function AccountsPage() {
     setCodeSuffix("");
     setName("");
     setIsCashBank(false);
+    setIsAccum(false);
   };
 
   const getCategoryPrefix = (cat: CategoryTab): string => {
@@ -186,6 +188,7 @@ export default function AccountsPage() {
     setCodeSuffix(parts[1] || "");
     setName(acc.name || "");
     setIsCashBank(acc.subtype === "CASH_BANK");
+    setIsAccum(acc.type === "ASSET" && acc.normal_balance === "CREDIT");
     setModalOpen(true);
   };
 
@@ -233,11 +236,23 @@ export default function AccountsPage() {
       normalBal = "DEBIT";
     }
 
+    let subtype = isCashBank ? "CASH_BANK" : "GENERAL";
+    const old = editingId ? accounts.find((a: any) => a.id === editingId) : null;
+    // Ubah nama tidak boleh mengubah jenis akun yang sudah ada (persediaan, piutang, aset tetap, dst.)
+    if (old && old.type === accType) {
+      if (accType !== "ASSET") normalBal = old.normal_balance || normalBal;
+      if (!isCashBank && old.subtype !== "CASH_BANK" && old.is_header === (accountLevel === "HEADER")) subtype = old.subtype || subtype;
+    }
+    if (codePrefix === "1" && isAccum && !isCashBank && accountLevel !== "HEADER") {
+      normalBal = "CREDIT";
+      if (subtype === "GENERAL") subtype = "FIXED_ASSET";
+    }
+
     const payload: any = {
       code: fullCode,
       name: name.trim().toUpperCase(),
       type: accType,
-      subtype: isCashBank ? "CASH_BANK" : "GENERAL",
+      subtype,
       normal_balance: normalBal,
       is_header: accountLevel === "HEADER",
       is_active: true,
@@ -551,6 +566,16 @@ export default function AccountsPage() {
                   />
                 </div>
               </div>
+
+              {codePrefix === "1" && accountLevel !== "HEADER" && !isCashBank && (
+                <div className="grid grid-cols-3 items-center gap-2">
+                  <label htmlFor="chkAccum" className="text-slate-600 font-semibold">Akumulasi Penyusutan :</label>
+                  <div className="col-span-2 flex items-center gap-2">
+                    <input id="chkAccum" type="checkbox" checked={isAccum} onChange={(e) => setIsAccum(e.target.checked)} className="w-4 h-4 accent-sky-600 cursor-pointer" />
+                    <span className="text-slate-500">pengurang nilai aset (saldo normal kredit)</span>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Footer Buttons (Screenshot 10: Simpan and Kembali) */}

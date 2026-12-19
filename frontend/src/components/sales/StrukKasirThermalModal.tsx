@@ -46,16 +46,10 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
     enabled: isOpen,
   });
 
-  const { data: apjSettings = {} } = useQuery<Record<string, string>>({
-    queryKey: ["settings-pharmacy-receipt"],
-    queryFn: async () => {
-      try {
-        const res = await api.get("/settings/groups/PHARMACY");
-        return res.data?.data || {};
-      } catch {
-        return {};
-      }
-    },
+  // Alamat, telepon, dan apoteker: Unit Usaha & Cabang, lalu Pengaturan Perusahaan
+  const { data: companies } = useQuery<any[]>({
+    queryKey: ["companies"],
+    queryFn: async () => (await api.get("/companies")).data?.data || [],
     enabled: isOpen,
   });
 
@@ -63,22 +57,15 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
 
   const sale = directSaleData || fetchedSale;
 
-  const pharmacyName =
-    generalSettings?.app_brand_name ||
-    sale?.company?.name ||
-    "APOTEK BERKAT PURNAMA";
-  const pharmacyAddress =
-    generalSettings?.company_address ||
-    "Jl. Karya Baru No. 43, Pontianak Selatan";
-  const pharmacyPhone = generalSettings?.company_phone || "0561-572028";
-  const apjName =
-    apjSettings?.apj_name ||
-    generalSettings?.apj_name ||
-    "apt. Rahmat Hidayat, S.Farm.";
-  const apjSipa =
-    apjSettings?.apj_sipa_no ||
-    generalSettings?.apj_sipa_no ||
-    "19920101/SIPA_61.71/2022/2048";
+  const company = companies?.find((c) => c.id === sale?.company_id) || companies?.[0];
+  const branch = company?.branches?.find((b: any) => b.id === sale?.branch_id);
+  const pharmacyName = company?.name || generalSettings?.app_brand_name || "";
+  const pharmacyAddress = branch?.address || company?.address || "";
+  const pharmacyPhone = branch?.phone || company?.phone || "";
+  // Nama dan SIPA harus dari orang yang sama
+  const [apjName, apjSipa] = branch?.pharmacist_name
+    ? [branch.pharmacist_name, branch.pharmacist_sipa]
+    : [company?.apj_name, company?.apj_sipa];
 
   const handlePrint = () => {
     if (!receiptRef.current) return;
@@ -189,13 +176,10 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
                 {pharmacyName}
               </h4>
               <p className="text-[10px] text-slate-600">{pharmacyAddress}</p>
-              <p className="text-[10px] text-slate-600">Telp: {pharmacyPhone}</p>
-              <p className="text-[9.5px] text-slate-500 pt-0.5">
-                APJ: {apjName}
-              </p>
-              <p className="text-[9px] text-slate-500 font-sans">
-                SIPA: {apjSipa}
-              </p>
+              {pharmacyPhone && <p className="text-[10px] text-slate-600">Telp: {pharmacyPhone}</p>}
+              {branch?.license_no && <p className="text-[9.5px] text-slate-500">SIA: {branch.license_no}</p>}
+              {apjName && <p className="text-[9.5px] text-slate-500 pt-0.5">APJ: {apjName}</p>}
+              {apjSipa && <p className="text-[9px] text-slate-500 font-sans">SIPA: {apjSipa}</p>}
             </div>
 
             <div className="border-t border-dashed border-slate-400 my-2" />
@@ -317,8 +301,8 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
 
         {/* Action Buttons */}
         <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
-          <span className="text-[11px] text-slate-500">
-            Format: Thermal Paper (58mm / 80mm)
+          <span className={`text-[11px] ${companies && !apjName ? "text-amber-700" : "text-slate-500"}`}>
+            {companies && !apjName ? "Data apoteker kosong. Isi di Unit Usaha & Cabang." : "Format: Thermal Paper (58mm / 80mm)"}
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -331,6 +315,7 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
             <button
               type="button"
               onClick={handlePrint}
+              disabled={!companies || !sale}
               className="px-4 py-1.5 bg-[#00c875] hover:bg-[#00b066] text-white font-bold rounded text-xs flex items-center gap-1.5 shadow-sm transition active:scale-95"
             >
               <Printer className="w-3.5 h-3.5" />

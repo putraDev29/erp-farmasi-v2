@@ -86,6 +86,9 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   } else if (pathname.includes("/master/customer-points")) {
     pageTitle = "Setting Point Pelanggan";
     pageCategory = "Diskon & Promosi";
+  } else if (pathname.startsWith("/assembly/boms")) {
+    pageTitle = "Resep Perakitan (BOM)";
+    pageCategory = "PERAKITAN";
   } else if (pathname.includes("/master/units")) {
     pageTitle = "Daftar Satuan (Units)";
     pageCategory = "Master Data Depo";

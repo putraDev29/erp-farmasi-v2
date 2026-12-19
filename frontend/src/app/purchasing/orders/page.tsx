@@ -26,6 +26,7 @@ import {
   Send,
   ShoppingCart,
 } from "lucide-react";
+import { useUnitProfile } from "@/lib/unitProfile";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { DocWeight } from "@/components/common/Weight";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
@@ -48,6 +49,7 @@ const formatUserWithRole = (u: any) => {
 };
 
 export default function PurchaseOrdersPage() {
+  const unit = useUnitProfile();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
@@ -1353,9 +1355,9 @@ export default function PurchaseOrdersPage() {
             <div className="border border-slate-200 p-6 rounded-xl bg-slate-50/50 space-y-4 text-xs font-sans">
               <div className="flex justify-between items-start border-b border-slate-200 pb-3">
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">APOTEK BERKAT PURNAMA</h2>
-                  <p className="text-[11px] text-slate-500">Jl. Farmasi Sehat No. 10, Jakarta Pusat</p>
-                  <p className="text-[11px] text-slate-500">Telp: (021) 555-8989 | Izin Apotek: 1982/APT/2026</p>
+                  <h2 className="text-base font-extrabold text-slate-900">{unit.name}</h2>
+                  <p className="text-[11px] text-slate-500">{unit.address}</p>
+                  <p className="text-[11px] text-slate-500">{[unit.phone && `Telp: ${unit.phone}`, unit.license].filter(Boolean).join(" | ")}</p>
                 </div>
                 <div className="text-right">
                   <h3 className="text-sm font-bold text-amber-600">SURAT PESANAN (PO)</h3>

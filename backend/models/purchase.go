@@ -104,6 +104,7 @@ type Purchase struct {
 	PaidAmount          float64    `gorm:"type:numeric(15,2);default:0" json:"paid_amount"`
 	DPAmount            float64    `gorm:"type:numeric(15,2);default:0" json:"dp_amount"`
 	RemainingAmount     float64    `gorm:"type:numeric(15,2);default:0" json:"remaining_amount"`
+	IsOpening           bool       `gorm:"default:false;not null" json:"is_opening"` // saldo awal hutang, bukan pembelian (opening_debt.go)
 	CashAccountID       *uuid.UUID `gorm:"type:uuid;index" json:"cash_account_id"`
 	DeliveryMethod      string     `gorm:"size:20;default:'DIKIRIM';not null" json:"delivery_method"` // DIKIRIM, DIAMBIL
 	Notes               string     `gorm:"type:text" json:"notes"`

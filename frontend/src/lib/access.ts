@@ -78,11 +78,13 @@ const PAGE_MODULES: [string, string][] = [
   ["/assembly/orders", "Pesanan Perakitan"],
   ["/assembly/process", "Perakitan"],
   ["/assembly/finished", "Proses Jadi"],
+  ["/assembly/boms", "Pesanan Perakitan"],
   // Persediaan
   ["/inventory/in", "Item Masuk"],
   ["/inventory/out", "Item Keluar"],
   ["/inventory/transfer-orders", "Pesanan Transfer Item"],
   ["/inventory/transfers", "Transfer Item"],
+  ["/inventory/balances", "Kartu Stok"],
   ["/inventory/initial-stock", "Saldo Awal Item"],
   ["/inventory/opname", "Stok Opname"],
   ["/inventory/minimum-stock", "Stok Minimum"],
@@ -100,6 +102,8 @@ const PAGE_MODULES: [string, string][] = [
   ["/accounting/cash-out", "Kas Keluar"],
   ["/accounting/cash-transfer", "Kas Transfer"],
   ["/accounting/journals", "Jurnal"],
+  ["/accounting/manual-journal", "Jurnal"],
+  ["/accounting/trial-balance", "Laporan Neraca Saldo"],
   ["/accounting/ledger", "Buku Besar"],
   ["/accounting/profit-and-loss", "Laporan Laba/Rugi"],
   ["/accounting/balance-sheet", "Laporan Neraca"],
@@ -142,7 +146,11 @@ const PAGE_MODULES: [string, string][] = [
 ].sort((a, b) => b[0].length - a[0].length) as [string, string][];
 
 // Halaman isian: butuh hak "Tambah", bukan hanya "Buka".
-const CREATE_PAGES = ["/sales/returns/new", "/sales/returns/mode1", "/sales/returns/mode2"];
+const CREATE_PAGES = ["/accounting/manual-journal", "/sales/returns/new", "/sales/returns/mode1", "/sales/returns/mode2"];
+
+// Halaman yang belum berfungsi: tidak ada di menu, dan alamatnya hanya menampilkan pemberitahuan.
+const UNAVAILABLE = ["/settings/ppob", "/settings/marketplace", "/settings/payment-gateway", "/settings/printer", "/settings/theme", "/settings/open-modules"];
+export const isUnavailablePath = (path: string) => UNAVAILABLE.some((x) => path === x || path.startsWith(x + "/"));
 
 export function moduleForPath(path: string): string | null {
   for (const [prefix, mod] of PAGE_MODULES) {

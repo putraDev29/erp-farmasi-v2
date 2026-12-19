@@ -2,6 +2,7 @@
 
 import React, { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { UnitLetterhead } from "@/components/common/UnitLetterhead";
 import { X, Printer, Receipt, CheckCircle, Clock, AlertTriangle } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 
@@ -11,18 +12,6 @@ interface BuktiPembayaranModalProps {
   orderId?: string | null;
   purchaseId?: string | null;
   paymentId?: string | null;
-}
-
-// Logo PT Berkat Jaya Pharma SVG Vector (identical to SP Kop)
-function LogoBerkatJayaPharma({ className = "w-12 h-12" }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="50" cy="50" r="46" stroke="#16a34a" strokeWidth="3" fill="#f0fdf4" />
-      <path d="M30 65C30 40 45 25 70 25C70 50 55 65 30 65Z" fill="#16a34a" />
-      <path d="M42 75C60 75 75 60 75 42C75 55 62 68 45 70C40 70.5 35 73 42 75Z" fill="#dc2626" />
-      <path d="M48 35H52V45H62V49H52V59H48V49H38V45H48V35Z" fill="white" />
-    </svg>
-  );
 }
 
 // Ordinal naming in Indonesian e.g. "Pembayaran pertama", "Pembayaran kedua"
@@ -197,26 +186,7 @@ export function BuktiPembayaranModal({
         >
           <div>
             {/* 1. KOP SURAT (IDENTICAL TO SP KOP as requested) */}
-            <div className="flex items-center gap-3 pb-3 border-b-2 border-slate-900">
-              <LogoBerkatJayaPharma className="w-14 h-14 shrink-0" />
-              <div className="text-center flex-1">
-                <h1 className="font-serif font-black text-base sm:text-lg tracking-wide text-slate-900 leading-tight">
-                  PT BERKAT JAYA PHARMA
-                </h1>
-                <p className="text-[10px] text-slate-800 font-medium leading-tight">
-                  Jl. Karya Baru No. 43 Pontianak Selatan
-                </p>
-                <p className="text-[9.5px] text-slate-700 leading-tight">
-                  Telp: 0561-572028/0561-8178650 Fax: 0561-572028
-                </p>
-                <p className="text-[9.5px] text-slate-700 leading-tight">
-                  NPWP: 83.957.195.7-701.000 Izin PBF: 81201151705760001
-                </p>
-                <p className="text-[9.5px] text-slate-700 leading-tight">
-                  E-mail: BerkatJP@gmail.com
-                </p>
-              </div>
-            </div>
+            <UnitLetterhead branchId={(poData?.order || purchaseData?.purchase || paymentData)?.branch_id} />
 
             {/* 2. Document Header & Status Badge matching Image 2 */}
             <div className="pt-4 pb-2">

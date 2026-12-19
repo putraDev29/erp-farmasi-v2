@@ -27,6 +27,7 @@ import {
   Barcode,
 } from "lucide-react";
 import ExpiryLabelPrintModal from "@/components/inventory/ExpiryLabelPrintModal";
+import { useUnitProfile } from "@/lib/unitProfile";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { DocWeight } from "@/components/common/Weight";
 import { SendWhatsAppButton } from "@/components/common/SendWhatsAppModal";
@@ -45,6 +46,7 @@ const formatUserWithRole = (u: any) => {
 };
 
 export default function PurchaseInvoicesPage() {
+  const unit = useUnitProfile();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
@@ -640,8 +642,8 @@ export default function PurchaseInvoicesPage() {
             <div className="p-4 space-y-3 overflow-y-auto flex-1 font-sans text-slate-800">
               <div className="border-b pb-2 flex justify-between items-start">
                 <div>
-                  <h2 className="font-bold text-sm text-slate-900">APOTEK BERKAT PURNAMA</h2>
-                  <p className="text-[10px] text-slate-500">Jl. Farmasi Raya No. 128, Jakarta Pusat</p>
+                  <h2 className="font-bold text-sm text-slate-900">{unit.name}</h2>
+                  <p className="text-[10px] text-slate-500">{unit.address}</p>
                 </div>
                 <div className="text-right">
                   <div className="font-bold text-emerald-700">FAKTUR PEMBELIAN</div>

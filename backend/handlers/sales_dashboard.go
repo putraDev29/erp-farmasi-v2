@@ -60,6 +60,7 @@ func salesDashboard(c *gin.Context, s *salesScope) {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	const saleFrom = ` FROM sales x LEFT JOIN customers cu ON cu.id = x.customer_id
 		WHERE x.company_id = ? AND x.branch_id IN ? AND x.deleted_at IS NULL AND UPPER(COALESCE(x.status, '')) NOT IN ` + salesStatusExcluded + ` AND ? `
+	const soldFrom = saleFrom + "AND NOT x.is_opening " // penjualan sungguhan, tanpa saldo awal piutang
 
 	out := gin.H{"mode": "SALES", "period": period, "scope": "team", "has_team": false, "rep": nil, "achievement": nil, "team_achievement": nil, "incentive": nil, "members": []dashMember{}}
 	if c.Query("scope") == "me" {
@@ -72,7 +73,7 @@ func salesDashboard(c *gin.Context, s *salesScope) {
 		Count  int     `json:"count"`
 	}
 	var sales, prevSales, orders sum
-	sumSQL := "SELECT COALESCE(SUM(x.total_amount), 0) AS amount, COUNT(*) AS count" + saleFrom + "AND x.date >= ? AND x.date < ?"
+	sumSQL := "SELECT COALESCE(SUM(x.total_amount), 0) AS amount, COUNT(*) AS count" + soldFrom + "AND x.date >= ? AND x.date < ?"
 	db.Raw(sumSQL, s.companyID, branches, s.sale("x"), start, end).Scan(&sales)
 	db.Raw(sumSQL, s.companyID, branches, s.sale("x"), start.AddDate(0, -1, 0), start).Scan(&prevSales)
 	db.Raw(`SELECT COALESCE(SUM(x.total_amount), 0) AS amount, COUNT(*) AS count FROM sales_orders x
@@ -121,7 +122,7 @@ func salesDashboard(c *gin.Context, s *salesScope) {
 	// Pelanggan
 	var custTotal, custActive int64
 	db.Raw("SELECT COUNT(*) FROM customers x WHERE x.company_id = ? AND x.deleted_at IS NULL AND x.is_active = true AND ?", s.companyID, s.customer("x")).Scan(&custTotal)
-	db.Raw("SELECT COUNT(DISTINCT x.customer_id)"+saleFrom+"AND x.date >= ? AND x.date < ?", s.companyID, branches, s.sale("x"), start, end).Scan(&custActive)
+	db.Raw("SELECT COUNT(DISTINCT x.customer_id)"+soldFrom+"AND x.date >= ? AND x.date < ?", s.companyID, branches, s.sale("x"), start, end).Scan(&custActive)
 	out["customers"] = gin.H{"total": custTotal, "active": custActive}
 
 	// Terlaris bulan ini
@@ -131,7 +132,7 @@ func salesDashboard(c *gin.Context, s *salesScope) {
 		Amount float64 `json:"amount"`
 	}
 	topCust, topProd := []top{}, []top{}
-	db.Raw("SELECT COALESCE(cu.name, '-') AS name, COUNT(*) AS qty, SUM(x.total_amount) AS amount"+saleFrom+"AND x.date >= ? AND x.date < ? GROUP BY cu.id, cu.name ORDER BY amount DESC LIMIT 5",
+	db.Raw("SELECT COALESCE(cu.name, '-') AS name, COUNT(*) AS qty, SUM(x.total_amount) AS amount"+soldFrom+"AND x.date >= ? AND x.date < ? GROUP BY cu.id, cu.name ORDER BY amount DESC LIMIT 5",
 		s.companyID, branches, s.sale("x"), start, end).Scan(&topCust)
 	db.Raw(`SELECT p.name, SUM(si.qty) AS qty, SUM(si.total_amount) AS amount FROM sale_items si JOIN products p ON p.id = si.product_id JOIN sales x ON x.id = si.sale_id
 		WHERE si.deleted_at IS NULL AND x.company_id = ? AND x.branch_id IN ? AND x.deleted_at IS NULL AND UPPER(COALESCE(x.status, '')) NOT IN `+salesStatusExcluded+`
@@ -151,7 +152,7 @@ func salesDashboard(c *gin.Context, s *salesScope) {
 	}
 	recents := []recent{}
 	db.Raw(`SELECT x.id, x.invoice_no, x.date, COALESCE(cu.name, '') AS customer_name, x.total_amount, x.status, COALESCE(x.payment_status, '') AS payment_status,
-			COALESCE((SELECT r.name FROM sales_representatives r WHERE r.id = COALESCE(x.sales_rep_id, cu.sales_rep_id)), '') AS sales_name`+saleFrom+
+			COALESCE((SELECT r.name FROM sales_representatives r WHERE r.id = COALESCE(x.sales_rep_id, cu.sales_rep_id)), '') AS sales_name`+soldFrom+
 		"ORDER BY x.date DESC, x.created_at DESC LIMIT 8", s.companyID, branches, s.sale("x")).Scan(&recents)
 	out["recent_sales"] = recents
 
@@ -166,7 +167,7 @@ func salesDashboard(c *gin.Context, s *salesScope) {
 		Period string
 		Amount float64
 	}
-	db.Raw("SELECT TO_CHAR(x.date, 'YYYY-MM') AS period, SUM(x.total_amount) AS amount"+saleFrom+"AND x.date >= ? AND x.date < ? GROUP BY 1",
+	db.Raw("SELECT TO_CHAR(x.date, 'YYYY-MM') AS period, SUM(x.total_amount) AS amount"+soldFrom+"AND x.date >= ? AND x.date < ? GROUP BY 1",
 		s.companyID, branches, s.sale("x"), from, end).Scan(&monthly)
 	sold, paid := map[string]float64{}, map[string]float64{}
 	for _, m := range monthly {

@@ -21,6 +21,7 @@ import (
 var guardedTables = map[string]string{
 	"/accounting/accounts":          "accounts",
 	"/accounting/assets/groups":     "asset_groups",
+	"/accounting/assets/depreciate/runs": "asset_depreciation_runs",
 	"/accounting/audit-notes":       "audit_notes",
 	"/accounting/cash-transactions": "cash_transactions",
 	"/accounting/deposits":          "deposit_records",

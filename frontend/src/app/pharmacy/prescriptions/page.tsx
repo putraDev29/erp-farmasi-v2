@@ -2,10 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Paperclip, Plus, Printer, Repeat, Search, Tag, Trash2 } from "lucide-react";
+import { Ban, FileText, Paperclip, Plus, Printer, Repeat, Search, Tag, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { withBusy } from "@/lib/busy";
 import { useAuthStore } from "@/lib/auth-store";
+import { useAccess } from "@/lib/access";
 import { isGolonganKetat, isObatKeras, newUUID, ResepFiles, ResepPanel, useResep } from "@/components/sales/ResepUpload";
 import {
   btn, Card, dt, errMsg, esc, Field, inputCls, Modal, monthStart, Notice, Page, printHTML, ProductLite, ProductPicker, rp, Table, today, useWarehouses,
@@ -63,6 +64,7 @@ const newKey = () => `k${++seq}`;
 export default function PrescriptionsPage() {
   const qc = useQueryClient();
   const { user } = useAuthStore();
+  const access = useAccess();
   const isApotek = user?.company?.business_type === "APOTEK";
   const [start, setStart] = useState(monthStart());
   const [end, setEnd] = useState(today());
@@ -70,6 +72,7 @@ export default function PrescriptionsPage() {
   const [showForm, setShowForm] = useState(false);
   const [iterFrom, setIterFrom] = useState<Prescription | null>(null);
   const [viewRx, setViewRx] = useState<Prescription | null>(null);
+  const [cancelRx, setCancelRx] = useState<Prescription | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const { data: rows = [], isLoading } = useQuery<Prescription[]>({
@@ -77,7 +80,8 @@ export default function PrescriptionsPage() {
     queryFn: async () => (await api.get(`/prescriptions?start_date=${start}&end_date=${end}&search=${encodeURIComponent(search)}`)).data?.data || [],
   });
 
-  const total = rows.reduce((s, r) => s + Number(r.total_amount || 0), 0);
+  const active = rows.filter((r) => r.status !== "BATAL");
+  const total = active.reduce((s, r) => s + Number(r.total_amount || 0), 0);
 
   const openPrint = async (id: string, kind: "copy" | "etiket" | "struk") => withBusy("Menyiapkan cetakan...", async () => {
     try {
@@ -122,15 +126,16 @@ export default function PrescriptionsPage() {
             <input className={inputCls + " pl-8"} placeholder="No. resep / pasien / dokter" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
         </Field>
-        <div className="text-sm text-slate-600 pb-2">{rows.length} resep · <b>{rp(total)}</b></div>
+        <div className="text-sm text-slate-600 pb-2">{active.length} resep · <b>{rp(total)}</b></div>
       </Card>
       <Card>
         <Table head={["No. Resep", "Tanggal", "Dokter", "Pasien", "Iter", "Bayar", "Total", "Faktur", ""]} empty={!isLoading && rows.length === 0}>
           {rows.map((r) => (
-            <tr key={r.id} className="hover:bg-slate-50">
+            <tr key={r.id} className={"hover:bg-slate-50" + (r.status === "BATAL" ? " opacity-60" : "")}>
               <td className="px-3 py-2 font-semibold text-slate-800 whitespace-nowrap">
                 {r.prescription_no}
                 {r.original_id && <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">ITER</span>}
+                {r.status === "BATAL" && <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">BATAL</span>}
               </td>
               <td className="px-3 py-2 whitespace-nowrap">{dt(r.date, true)}</td>
               <td className="px-3 py-2">{r.doctor_name}<div className="text-[11px] text-slate-400">{r.doctor_sip}</div></td>
@@ -145,8 +150,11 @@ export default function PrescriptionsPage() {
                   <button title="Etiket" className="p-1.5 rounded hover:bg-slate-100" onClick={() => openPrint(r.id, "etiket")}><Tag className="w-4 h-4 text-slate-600" /></button>
                   <button title="Copy resep" className="p-1.5 rounded hover:bg-slate-100" onClick={() => openPrint(r.id, "copy")}><FileText className="w-4 h-4 text-slate-600" /></button>
                   <button title="Struk / kuitansi" className="p-1.5 rounded hover:bg-slate-100" onClick={() => openPrint(r.id, "struk")}><Printer className="w-4 h-4 text-slate-600" /></button>
-                  {r.iter_count > r.iter_used && !r.original_id && (
+                  {r.status !== "BATAL" && r.iter_count > r.iter_used && !r.original_id && (
                     <button title="Tebus iter" className="p-1.5 rounded hover:bg-sky-50" onClick={() => startIter(r)}><Repeat className="w-4 h-4 text-sky-600" /></button>
+                  )}
+                  {r.status !== "BATAL" && access.can("Resep Dokter", "edit") && (
+                    <button title="Batalkan resep" className="p-1.5 rounded hover:bg-rose-50" onClick={() => setCancelRx(r)}><Ban className="w-4 h-4 text-rose-600" /></button>
                   )}
                 </div>
               </td>
@@ -158,6 +166,17 @@ export default function PrescriptionsPage() {
         <Modal title={`Berkas resep ${viewRx.prescription_no}`} onClose={() => setViewRx(null)}>
           <div className="text-sm"><ResepFiles type="prescription" id={viewRx.original_id || viewRx.id} /></div>
         </Modal>
+      )}
+      {cancelRx && (
+        <CancelModal
+          rx={cancelRx}
+          onClose={() => setCancelRx(null)}
+          onDone={(text) => {
+            setCancelRx(null);
+            setNotice({ kind: "ok", text });
+            qc.invalidateQueries({ queryKey: ["prescriptions"] });
+          }}
+        />
       )}
       {showForm && (
         <PrescriptionForm
@@ -172,6 +191,37 @@ export default function PrescriptionsPage() {
         />
       )}
     </Page>
+  );
+}
+
+function CancelModal({ rx, onClose, onDone }: { rx: Prescription; onClose: () => void; onDone: (msg: string) => void }) {
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setErr("");
+    setBusy(true);
+    try {
+      const res = await api.post(`/prescriptions/${rx.id}/cancel`, { reason: reason.trim() });
+      onDone(res.data?.message || "Resep dibatalkan");
+    } catch (e) {
+      setErr(errMsg(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`Batalkan resep ${rx.prescription_no}`} onClose={onClose}>
+      <div className="space-y-3 text-sm text-slate-700">
+        <p>{rx.patient_name} · <b>{rp(rx.total_amount)}</b>. Stok kembali, dan jurnal serta kas dibalik. Resep tetap tersimpan dengan status batal.</p>
+        <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">Obat yang sudah dibawa pasien jangan dijual lagi. Setelah dibatalkan, tahan batch-nya di menu Karantina Stok.</p>
+        <Field label="Alasan *"><input autoFocus className={inputCls} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Minimal 5 huruf" /></Field>
+        {err && <p className="text-xs text-rose-600">{err}</p>}
+        <div className="flex justify-end gap-2">
+          <button className={btn.ghost} onClick={onClose} disabled={busy}>Tutup</button>
+          <button className={btn.primary} onClick={submit} disabled={busy || reason.trim().length < 5}>{busy ? "Memproses..." : "Batalkan Resep"}</button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

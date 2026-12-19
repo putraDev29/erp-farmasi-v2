@@ -27,14 +27,14 @@ export default function CompanySettingsPage() {
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   // Form fields matching Screenshot 3 & Company profile
-  const [companyName, setCompanyName] = useState("PT BERKAT JAYA PHARMA");
-  const [address1, setAddress1] = useState("Jl. Karya Baru No. 43 Pontianak Selatan");
+  const [companyName, setCompanyName] = useState("");
+  const [address1, setAddress1] = useState("");
   const [address2, setAddress2] = useState("");
-  const [phone, setPhone] = useState("0561-572028");
-  const [fax, setFax] = useState("0561-572028");
-  const [whatsapp, setWhatsapp] = useState("08124984426");
-  const [email, setEmail] = useState("BerkatJP@gmail.com");
-  const [npwp, setNpwp] = useState("63.957.195.7.701.00");
+  const [phone, setPhone] = useState("");
+  const [fax, setFax] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [email, setEmail] = useState("");
+  const [npwp, setNpwp] = useState("");
   const [nitku, setNitku] = useState("");
   const [pkpDate, setPkpDate] = useState("2024-04-23");
   const [maxMonthlyOmset, setMaxMonthlyOmset] = useState("Rp. 0");
@@ -45,9 +45,9 @@ export default function CompanySettingsPage() {
   const [logoUrl, setLogoUrl] = useState<string>("");
   const [stampUrl, setStampUrl] = useState<string>("");
   const [signatureUrl, setSignatureUrl] = useState<string>("");
-  const [apjName, setApjName] = useState<string>("apt. Rahmat Hidayat, S.Farm.");
-  const [apjSipa, setApjSipa] = useState<string>("19920101/SIPA_61.71/2022/2048");
-  const [apjPhone, setApjPhone] = useState<string>("08124984426");
+  const [apjName, setApjName] = useState<string>("");
+  const [apjSipa, setApjSipa] = useState<string>("");
+  const [apjPhone, setApjPhone] = useState<string>("");
 
   const { data: companies = [] } = useQuery({
     queryKey: ["companies"],
@@ -156,18 +156,6 @@ export default function CompanySettingsPage() {
             <ChevronLeft className="w-4 h-4 mr-0.5" />
             <span className="font-semibold text-sm text-slate-800">Pengaturan Perusahaan</span>
           </button>
-        </div>
-        <div className="flex items-center gap-3 text-xs text-slate-600">
-          <span className="font-medium">{companyName} [UTAMA]</span>
-          <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-[10px] font-bold">
-            33
-          </span>
-          <div className="flex items-center gap-1 text-emerald-600 font-semibold">
-            <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px]">
-              A
-            </span>
-            <span>ADMIN2</span>
-          </div>
         </div>
       </div>
 
@@ -504,46 +492,32 @@ export default function CompanySettingsPage() {
                 {/* Watermark / Stamp Space */}
                 <div className="relative h-20 w-44 my-1 flex items-center justify-center">
                   {/* Stamp */}
-                  {stampUrl ? (
+                  {stampUrl && (
                     <img
                       src={resolveAssetUrl(stampUrl)}
                       alt="Stempel Apotek"
                       className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none opacity-85 rotate-[-5deg]"
                     />
-                  ) : (
-                    <div className="absolute inset-0 border-2 border-dashed border-red-500/30 rounded-lg flex flex-col items-center justify-center text-red-600/40 font-bold select-none rotate-[-6deg]">
-                      <span className="text-[9px] uppercase tracking-wider">PT. BERKAT JAYA PHARMA</span>
-                      <span className="text-[8px]">APOTEK & PBF</span>
-                    </div>
                   )}
 
                   {/* Signature */}
-                  {signatureUrl ? (
+                  {signatureUrl && (
                     <img
                       src={resolveAssetUrl(signatureUrl)}
                       alt="Tanda Tangan APJ"
                       className="relative z-10 w-full h-full object-contain pointer-events-none select-none"
                     />
-                  ) : (
-                    <svg className="w-36 h-14 text-blue-900 z-10" viewBox="0 0 150 60" fill="none">
-                      <path
-                        d="M20 45C35 25 45 10 55 25C65 40 45 55 70 30C90 10 105 20 120 40C125 45 130 35 140 25"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                      />
-                    </svg>
                   )}
                 </div>
 
                 <p className="font-bold underline text-slate-900 text-xs">
-                  {apjName || "apt. Rahmat Hidayat, S.Farm."}
+                  {apjName || "Nama apoteker belum diisi"}
                 </p>
                 <p className="text-[9.5px] text-slate-700 font-mono mt-0.5">
-                  SIPA: {apjSipa || "19920101/SIPA_61.71/2022/2048"}
+                  SIPA: {apjSipa || "-"}
                 </p>
                 <p className="text-[9.5px] text-slate-700 font-mono">
-                  WA: {apjPhone || "08124984426"}
+                  WA: {apjPhone || "-"}
                 </p>
               </div>
             </div>

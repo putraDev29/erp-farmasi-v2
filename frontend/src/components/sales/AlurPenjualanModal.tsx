@@ -1099,7 +1099,7 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
               <div className="flex-1 min-h-0 flex flex-col">
                 {docSubTab === "sp" && (
                   <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col flex-1 min-h-[500px]">
-                    <DokumenSPSalesViewer sale={sale} company={company} />
+                    <DokumenSPSalesViewer sale={sale} />
                   </div>
                 )}
                 {docSubTab === "pbf" && (

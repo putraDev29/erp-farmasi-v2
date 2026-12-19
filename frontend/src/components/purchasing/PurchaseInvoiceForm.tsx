@@ -1073,19 +1073,6 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
           </h1>
         </div>
 
-        {/* User context badge */}
-        <div className="flex items-center gap-2 text-[11px] text-slate-600">
-          <span className="font-semibold text-slate-700">APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-4 h-4 rounded-full bg-rose-600 text-white font-bold flex items-center justify-center text-[9px]">
-            33
-          </span>
-          <div className="flex items-center gap-1 bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full font-bold text-[10px]">
-            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[9px]">
-              A
-            </span>
-            <span>ADMIN2</span>
-          </div>
-        </div>
       </div>
 
       {/* Verification Status Banner */}
@@ -1529,9 +1516,6 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             )}
           </div>
 
-          <div className="text-[10px] text-slate-400 border-t border-slate-100 pt-1 text-center">
-            Apotek Berkat Purnama
-          </div>
         </div>
       </div>
 

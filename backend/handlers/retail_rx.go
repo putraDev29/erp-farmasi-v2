@@ -70,8 +70,8 @@ func checkRetailRx(tx *gorm.DB, companyID, customerID uuid.UUID, pos bool, items
 		if pos && (!p.IsSoldInPharmacy || p.DistributionChannel == "PBF_ONLY") {
 			return fmt.Sprintf("Obat '%s' tidak dijual eceran di kasir.", p.Name)
 		}
-		if pos && isStrictRx(p.DrugClassification) {
-			return fmt.Sprintf("Obat '%s' tergolong %s dan tidak boleh dijual di kasir. Gunakan menu Resep Dokter di unit Apotek.", p.Name, p.DrugClassification)
+		if isStrictRx(p.DrugClassification) {
+			return fmt.Sprintf("Obat '%s' tergolong %s dan tidak boleh dijual eceran. Gunakan menu Resep Dokter di unit Apotek.", p.Name, p.DrugClassification)
 		}
 		if needsRx(p.DrugClassification) && rx == "" {
 			rx = p.Name

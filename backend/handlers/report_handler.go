@@ -27,7 +27,7 @@ func (h *ReportHandler) ExportSalesReportExcel(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
 	var sales []models.Sale
-	q := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID)
+	q := database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ? AND NOT is_opening", companyID)
 	if sc := salesScopeOf(c); sc != nil {
 		q = q.Where(sc.sale("sales"))
 	}

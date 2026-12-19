@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Save, Check, ChevronLeft, Bell, User } from "lucide-react";
+import { Save, Check, ChevronLeft, User } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
@@ -116,18 +116,6 @@ export default function SettingNomorMasterPage() {
             <ChevronLeft className="w-4 h-4 mr-0.5" />
             <span className="font-semibold text-sm text-slate-800">Setting Nomor Master</span>
           </button>
-        </div>
-        <div className="flex items-center gap-3 text-xs text-slate-600">
-          <span className="font-medium">APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-[10px] font-bold">
-            33
-          </span>
-          <div className="flex items-center gap-1 text-emerald-600 font-semibold">
-            <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px]">
-              A
-            </span>
-            <span>ADMIN2</span>
-          </div>
         </div>
       </div>
 

@@ -1,141 +1,49 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
-import { ChevronLeft, Check, Lightbulb, Settings2, Loader2 } from "lucide-react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Database, Loader2, Settings2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { Notice, errMsg } from "@/components/pharma-ui";
 
 export default function DatabaseSettingsPage() {
-  const router = useRouter();
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-
-  const actionMutation = useMutation({
-    mutationFn: async (actionType: "vacuum_standard" | "vacuum_full" | "reindex") => {
-      return await api.post("/settings/database/vacuum", { action: actionType });
-    },
-    onSuccess: (_, actionType) => {
-      const label =
-        actionType === "vacuum_standard"
-          ? "Vacuum Standard"
-          : actionType === "vacuum_full"
-          ? "Vacuum Full"
-          : "Re Index";
-      setToastMsg(`Proses ${label} database berhasil diselesaikan!`);
-      setTimeout(() => setToastMsg(null), 3500);
-    },
-    onError: () => {
-      setToastMsg("Gagal menjalankan perintah pemeliharaan database.");
-      setTimeout(() => setToastMsg(null), 3500);
-    },
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const { data: stats } = useQuery<any>({
+    queryKey: ["database-stats"],
+    queryFn: async () => (await api.get("/settings/database/stats")).data?.data,
   });
-
-  const handleAction = (actionType: "vacuum_standard" | "vacuum_full" | "reindex") => {
-    const label =
-      actionType === "vacuum_standard"
-        ? "Vacuum Standard"
-        : actionType === "vacuum_full"
-        ? "Vacuum Full"
-        : "Re Index";
-    setToastMsg(`Sedang menjalankan proses ${label}...`);
-    actionMutation.mutate(actionType);
-  };
+  const run = useMutation({
+    mutationFn: async () => (await api.post("/settings/database/vacuum", {}, { timeout: 600000 })).data?.message,
+    onSuccess: (m) => setNotice({ kind: "ok", text: m }),
+    onError: (e) => setNotice({ kind: "err", text: errMsg(e) }),
+  });
+  const rows: [string, React.ReactNode][] = [
+    ["Nama database", stats?.database_name],
+    ["Mesin", stats?.engine],
+    ["Ukuran", stats?.size],
+    ["Jumlah tabel", stats?.total_tables],
+    ["Koneksi aktif", stats?.active_connections],
+  ];
 
   return (
-    <div className="flex flex-col h-full bg-white text-slate-800 text-xs select-none">
-      {toastMsg && (
-        <div className="fixed top-12 right-6 z-50 px-4 py-2 rounded shadow-md bg-emerald-600 text-white text-xs font-semibold flex items-center gap-2">
-          <Check className="w-4 h-4" />
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
-      {/* SUB-HEADER / TITLE BAR */}
-      <div className="h-10 px-4 border-b border-slate-200 flex items-center justify-between shrink-0 bg-white">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => router.back()}
-            className="text-slate-600 hover:text-slate-800 flex items-center text-xs"
-          >
-            <ChevronLeft className="w-4 h-4 mr-0.5" />
-            <span className="font-semibold text-sm text-slate-800">Pengaturan Database</span>
-          </button>
-        </div>
-        <div className="flex items-center gap-3 text-xs text-slate-600">
-          <span className="font-medium">APOTEK BERKAT PURNAMA [UTAMA]</span>
-          <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-[10px] font-bold">
-            33
-          </span>
-          <div className="flex items-center gap-1 text-emerald-600 font-semibold">
-            <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px]">
-              A
-            </span>
-            <span>ADMIN2</span>
-          </div>
-        </div>
+    <div className="h-full overflow-y-auto p-4 space-y-4 text-xs text-slate-800">
+      <h1 className="flex items-center gap-2 text-sm font-semibold"><Database className="w-4 h-4 text-emerald-600" /> Pengaturan Database</h1>
+      {notice && <Notice {...notice} onClose={() => setNotice(null)} />}
+      <div className="max-w-xl rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-4"><span className="text-slate-500">{k}</span><span className="font-semibold">{v ?? "-"}</span></div>
+        ))}
       </div>
-
-      {/* CONTENT */}
-      <div className="flex-1 p-6 overflow-y-auto">
-        <div className="p-4 bg-[#f0f5ff] border border-[#d6e4ff] rounded shadow-2xs space-y-4 max-w-6xl">
-          {/* INFORMASI HEADER */}
-          <div className="flex items-center gap-1.5 font-bold text-slate-900">
-            <Lightbulb className="w-4 h-4 text-amber-500 shrink-0" />
-            <span>INFORMASI :</span>
-          </div>
-
-          {/* EXPLANATIONS */}
-          <div className="space-y-1 text-[11px] text-slate-700 leading-relaxed pl-1">
-            <p>
-              <span className="font-semibold text-slate-800">Vacuum Standard :</span>{" "}
-              Merampingkan ukuran database, dengan menghapus hasil proses perhitungan database yang tidak berguna. Sehingga akan dapat mempercepat kinerja database.
-            </p>
-            <p>
-              <span className="font-semibold text-slate-800">Vacuum Full :</span>{" "}
-              Sama seperti vaccum standard, pada facuum full prosesnya lebih lama.
-            </p>
-            <p>
-              <span className="font-semibold text-slate-800">ReIndex :</span>{" "}
-              Membuat index ulang yaitu mengatur index data sehingga menunjang algoritma dari database agar lebih cepat dalam pencarian data.
-            </p>
-            <p className="pt-2 text-slate-600 font-medium">
-              Lakukan proses ini ketika sudah tidak ada transaksi yang sedang berlangsung atau saat tutup toko.
-            </p>
-          </div>
-
-          {/* BUTTONS ROW */}
-          <div className="flex items-center gap-3 pt-2">
-            <button
-              onClick={() => handleAction("vacuum_standard")}
-              disabled={actionMutation.isPending}
-              type="button"
-              className="h-8 px-4 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium rounded flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50"
-            >
-              <Settings2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Vacuum Standard</span>
-            </button>
-
-            <button
-              onClick={() => handleAction("vacuum_full")}
-              disabled={actionMutation.isPending}
-              type="button"
-              className="h-8 px-4 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium rounded flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50"
-            >
-              <Settings2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Vacuum Full</span>
-            </button>
-
-            <button
-              onClick={() => handleAction("reindex")}
-              disabled={actionMutation.isPending}
-              type="button"
-              className="h-8 px-4 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium rounded flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50"
-            >
-              <Settings2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Re Index</span>
-            </button>
-          </div>
-        </div>
+      <div className="max-w-xl rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <p className="text-slate-600">Membersihkan sisa ruang dan memperbarui statistik pencarian (VACUUM ANALYZE). Data tidak berubah dan aplikasi tetap bisa dipakai.</p>
+        <button
+          onClick={() => { setNotice(null); run.mutate(); }}
+          disabled={run.isPending}
+          className="h-8 px-4 rounded bg-emerald-600 text-white font-bold flex items-center gap-1.5 hover:bg-emerald-700 disabled:opacity-50"
+        >
+          {run.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Settings2 className="w-3.5 h-3.5" />}
+          {run.isPending ? "Memproses..." : "Rawat Database"}
+        </button>
       </div>
     </div>
   );

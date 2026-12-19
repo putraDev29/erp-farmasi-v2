@@ -4,8 +4,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { FolderOpen, X, FileText, Wallet, Printer } from "lucide-react";
+import { UnitLetterhead } from "@/components/common/UnitLetterhead";
 import { api, formatCurrency, formatDate } from "@/lib/api";
-import { LogoBerkatJayaPharma, DokumenSPViewer } from "@/components/purchasing/DokumenSPModal";
+import { DokumenSPViewer } from "@/components/purchasing/DokumenSPModal";
 import { UploadedDocumentsPanel, type DocumentEntityRef } from "@/components/common/PaymentDocumentsModal";
 import { printElement } from "@/components/common/printElement";
 
@@ -239,16 +240,7 @@ export function InvoicePaymentHistorySheet({ mode, invoiceId }: { mode: InvoiceD
   return (
     <div className="font-sans text-xs bg-white text-slate-900 select-text">
       {/* KOP */}
-      <div className="flex items-center gap-3 pb-3 border-b-2 border-slate-900">
-        <LogoBerkatJayaPharma className="w-14 h-14 shrink-0" />
-        <div className="text-center flex-1">
-          <h1 className="font-serif font-black text-base sm:text-lg tracking-wide text-slate-900 leading-tight">PT BERKAT JAYA PHARMA</h1>
-          <p className="text-[10px] text-slate-800 font-medium leading-tight">Jl. Karya Baru No. 43 Pontianak Selatan</p>
-          <p className="text-[9.5px] text-slate-700 leading-tight">Telp: 0561-572028/0561-8178650 Fax: 0561-572028</p>
-          <p className="text-[9.5px] text-slate-700 leading-tight">NPWP: 83.957.195.7-701.000 Izin PBF: 81201151705760001</p>
-          <p className="text-[9.5px] text-slate-700 leading-tight">E-mail: BerkatJP@gmail.com</p>
-        </div>
-      </div>
+      <UnitLetterhead branchId={inv?.branch_id} />
 
       {isLoading || !inv ? (
         <div className="py-16 text-center text-slate-400">{isLoading ? "Memuat riwayat pembayaran..." : "Data faktur tidak ditemukan."}</div>

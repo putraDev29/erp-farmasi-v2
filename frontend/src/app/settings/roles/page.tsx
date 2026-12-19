@@ -441,7 +441,7 @@ export default function RolesPage() {
   const isOnlyOpenTab = activeTab === "Laporan" || activeTab === "Tampilan Menu" || activeTab === "Notifikasi";
 
   const displayName = user?.full_name?.split(" ")[0] || user?.username || "-";
-  const companyTitle = user?.company?.name ? `${user.company.name.toUpperCase()} [UTAMA]` : "APOTEK BERKAT PURNAMA [UTAMA]";
+  const companyTitle = user?.company?.name ? `${user.company.name.toUpperCase()} [UTAMA]` : "";
 
   return (
     <div className="flex flex-col h-full bg-[#f8fafc] text-slate-800 text-xs select-none">

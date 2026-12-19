@@ -15,7 +15,7 @@ type Company struct {
 	StampURL     string `gorm:"type:text" json:"stamp_url"`
 	SignatureURL string `gorm:"type:text" json:"signature_url"`
 	APJName      string `gorm:"size:150" json:"apj_name"`
-	APJSIPA      string `gorm:"size:150" json:"apj_sipa"`
+	APJSIPA      string `gorm:"column:apj_sipa;size:150" json:"apj_sipa"`
 	APJPhone     string `gorm:"size:50" json:"apj_phone"`
 	// Jenis unit usaha: PBF atau APOTEK. Data tiap unit terpisah (company_id).
 	BusinessType string `gorm:"size:20;default:'PBF';not null" json:"business_type"`

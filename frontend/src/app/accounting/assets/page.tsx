@@ -15,7 +15,8 @@ import {
   Save,
   AlertTriangle,
 } from "lucide-react";
-import { api, formatCurrency, formatDate } from "@/lib/api";
+import { api, formatCurrency, formatDateOnly } from "@/lib/api";
+import { addMonths, periodLabel, splitAssetAccounts, todayStr } from "@/lib/assets";
 import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
 
 export default function FixedAssetsPage() {
@@ -39,11 +40,15 @@ export default function FixedAssetsPage() {
   const [namaAset, setNamaAset] = useState("");
   const [jumlahAset, setJumlahAset] = useState<number>(1);
   const [nilaiAset, setNilaiAset] = useState<number>(0);
-  const [umurTahun, setUmurTahun] = useState<number>(4);
-  const [tglPerolehan, setTglPerolehan] = useState("18/11/2026 00:00:00");
-  const [tglHabis, setTglHabis] = useState("18/11/2030 23:59:59");
+  const [umurBulan, setUmurBulan] = useState<number>(48);
+  const [nilaiSisa, setNilaiSisa] = useState<number>(0);
+  const [akumAwal, setAkumAwal] = useState<number>(0);
+  const [tglPerolehan, setTglPerolehan] = useState(todayStr);
+  const [bulanMulai, setBulanMulai] = useState(""); // kosong = bulan perolehan
+  const [akunAsetId, setAkunAsetId] = useState("");
+  const [akunBebanId, setAkunBebanId] = useState("");
+  const [akunAkumId, setAkunAkumId] = useState("");
   const [grupAsetId, setGrupAsetId] = useState("");
-  const [metodeAset, setMetodeAset] = useState("Garis Lurus");
   const [nonDepresiasi, setNonDepresiasi] = useState(false);
   const [nonJurnal, setNonJurnal] = useState(false);
   const [kreditAkunId, setKreditAkunId] = useState("");
@@ -73,10 +78,27 @@ export default function FixedAssetsPage() {
     },
   });
 
-  // Credit accounts (Kas/Bank or Hutang)
-  const creditAccounts = useMemo(() => {
-    return accounts.filter((a: any) => !a.is_header && (a.code.startsWith("1-11") || a.code.startsWith("2-11")));
-  }, [accounts]);
+  const { assetAccounts, expenseAccounts, accumAccounts, creditAccounts } = useMemo(() => splitAssetAccounts(accounts), [accounts]);
+
+  // Yang sudah masuk jurnal / sudah disusutkan terkunci (aturan sama di backend)
+  const editing = editingId ? assets.find((a: any) => a.id === editingId) : null;
+  const lockDep = !!editing?.deprec_count;
+  const lockBase = lockDep || !!editing?.acquisition_journal_id;
+  const totalNilai = Math.round(jumlahAset * nilaiAset * 100) / 100;
+  const mulai = bulanMulai || tglPerolehan.slice(0, 7);
+  const perBulan = umurBulan > 0 ? Math.round(((totalNilai - nilaiSisa) / umurBulan) * 100) / 100 : 0;
+  const sisaBulan = perBulan > 0 ? Math.max(0, Math.round((totalNilai - nilaiSisa - akumAwal) / perBulan)) : 0;
+
+  // Grup mengisi akun dan umur ekonomis
+  const pilihGrup = (id: string) => {
+    setGrupAsetId(id);
+    const g = assetGroups.find((x: any) => x.id === id);
+    if (!g || lockDep) return;
+    if (g.asset_acc_id && !lockBase) setAkunAsetId(g.asset_acc_id);
+    if (g.deprec_acc_id) setAkunBebanId(g.deprec_acc_id);
+    if (g.accum_acc_id) setAkunAkumId(g.accum_acc_id);
+    if (g.useful_life_year) setUmurBulan(g.useful_life_year * 12);
+  };
 
   // Sorting & Filtering
   const filteredAssets = useMemo(() => {
@@ -111,32 +133,30 @@ export default function FixedAssetsPage() {
       if (!namaAset.trim()) {
         throw new Error("Nama aset wajib diisi");
       }
+      if (!nonDepresiasi && !(Number(umurBulan) > 0)) {
+        throw new Error("Umur ekonomis wajib diisi, atau centang Aset Non Depresiasi");
+      }
       if (Number(nilaiAset) <= 0) {
         throw new Error("Nilai aset harus lebih besar dari 0");
       }
 
-      // Find selected group for default asset and deprec accounts
-      const group = assetGroups.find((g: any) => g.id === grupAsetId);
-      const defaultAssetAcc = accounts.find((a: any) => a.code.startsWith("1-5")) || accounts[0];
-      const defaultDeprecAcc = accounts.find((a: any) => a.code.startsWith("6-3")) || accounts[0];
-      const defaultAccumAcc = accounts.find((a: any) => a.code.startsWith("1-52")) || accounts[0];
-
-      let generatedCode = kodeAset;
-      if (generatedCode === "Auto" || !generatedCode) {
-        generatedCode = `AST-${new Date().getFullYear()}-${String(assets.length + 1).padStart(4, "0")}`;
-      }
-
       const payload = {
-        asset_code: generatedCode,
+        asset_code: kodeAset,
         name: namaAset.trim(),
-        acquisition_date: new Date(),
-        acquisition_cost: Number(nilaiAset),
-        salvage_value: 0,
-        useful_life_months: nonDepresiasi ? 0 : Number(umurTahun) * 12,
-        asset_account_id: group?.asset_account_id || defaultAssetAcc?.id,
-        deprec_account_id: group?.deprec_account_id || defaultDeprecAcc?.id,
-        accum_deprec_acc_id: group?.accum_deprec_acc_id || defaultAccumAcc?.id,
-        status: "ACTIVE",
+        acquisition_date: tglPerolehan,
+        qty: Number(jumlahAset),
+        // Nilai terkunci dikirim persis sama supaya pembulatan per unit tidak mengubah totalnya
+        unit_cost: lockBase ? editing.acquisition_cost / Number(jumlahAset || 1) : Number(nilaiAset),
+        salvage_value: nonDepresiasi ? 0 : Number(nilaiSisa),
+        useful_life_months: nonDepresiasi ? 0 : Number(umurBulan),
+        opening_accum: nonDepresiasi || !nonJurnal ? 0 : Number(akumAwal),
+        deprec_start: nonDepresiasi ? "" : mulai,
+        asset_group_id: grupAsetId || null,
+        asset_account_id: akunAsetId || null,
+        deprec_account_id: nonDepresiasi ? null : akunBebanId || null,
+        accum_deprec_acc_id: nonDepresiasi ? null : akunAkumId || null,
+        non_journal: nonJurnal,
+        credit_account_id: nonJurnal ? null : kreditAkunId || null,
       };
 
       if (editingId) {
@@ -175,37 +195,23 @@ export default function FixedAssetsPage() {
     setNamaAset("");
     setJumlahAset(1);
     setNilaiAset(0);
-    setUmurTahun(4);
-    const now = new Date();
-    setTglPerolehan(
-      `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()} 00:00:00`
-    );
-    setTglHabis(
-      `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear() + 4} 23:59:59`
-    );
-    if (assetGroups.length > 0) {
-      setGrupAsetId(assetGroups[0].id);
-    } else {
-      setGrupAsetId("");
-    }
-    setMetodeAset("Garis Lurus");
+    setUmurBulan(48);
+    setNilaiSisa(0);
+    setAkumAwal(0);
+    setTglPerolehan(todayStr());
+    setBulanMulai("");
+    setGrupAsetId("");
+    setAkunAsetId("");
+    setAkunBebanId("");
+    setAkunAkumId("");
     setNonDepresiasi(false);
     setNonJurnal(false);
-    if (creditAccounts.length > 0) {
-      setKreditAkunId(creditAccounts[0].id);
-    } else {
-      setKreditAkunId("");
-    }
+    setKreditAkunId("");
   };
 
   const handleOpenCreate = () => {
     resetForm();
-    if (assetGroups.length > 0) {
-      setGrupAsetId(assetGroups[0].id);
-    }
-    if (creditAccounts.length > 0) {
-      setKreditAkunId(creditAccounts[0].id);
-    }
+    if (assetGroups.length > 0) pilihGrup(assetGroups[0].id);
     setViewMode("form");
   };
 
@@ -213,12 +219,24 @@ export default function FixedAssetsPage() {
     if (!selectedId) return;
     const a = assets.find((x: any) => x.id === selectedId);
     if (!a) return;
+    const tgl = new Date(a.acquisition_date).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
     setEditingId(a.id);
     setKodeAset(a.asset_code);
     setNamaAset(a.name);
-    setNilaiAset(a.acquisition_cost);
-    setUmurTahun(Math.round((a.useful_life_months || 0) / 12));
+    setJumlahAset(a.qty);
+    setNilaiAset(Math.round((a.acquisition_cost / a.qty) * 100) / 100);
+    setUmurBulan(a.useful_life_months);
+    setNilaiSisa(a.salvage_value);
+    setAkumAwal(a.opening_accum);
+    setTglPerolehan(tgl);
+    setBulanMulai(a.deprec_start === tgl.slice(0, 7) ? "" : a.deprec_start);
+    setGrupAsetId(a.asset_group_id || "");
+    setAkunAsetId(a.asset_account_id || "");
+    setAkunBebanId(a.deprec_account_id || "");
+    setAkunAkumId(a.accum_deprec_acc_id || "");
     setNonDepresiasi(a.useful_life_months === 0);
+    setNonJurnal(!a.acquisition_journal_id);
+    setKreditAkunId(a.credit_account_id || "");
     setViewMode("form");
   };
 
@@ -295,7 +313,7 @@ export default function FixedAssetsPage() {
             <BackIcon className="w-4 h-4" />
           </button>
           <h1 className="text-sm font-bold text-slate-800">
-            {viewMode === "form" ? "Aset Baru" : "Daftar Aset"}
+            {viewMode === "form" ? (editingId ? "Ubah Aset" : "Aset Baru") : "Daftar Aset"}
           </h1>
         </div>
       </div>
@@ -362,30 +380,33 @@ export default function FixedAssetsPage() {
                   <th className="py-0.5 px-3 border-r border-slate-200 w-36">Kode Aset</th>
                   <th className="py-0.5 px-3 border-r border-slate-200">Nama Aset</th>
                   <th className="py-0.5 px-3 border-r border-slate-200 text-right w-28">Jumlah Aset</th>
-                  <th className="py-0.5 px-3 border-r border-slate-200 text-right w-36">Nilai Aset</th>
-                  <th className="py-0.5 px-3 border-r border-slate-200 text-center w-28">Umur (Tahun)</th>
+                  <th className="py-0.5 px-3 border-r border-slate-200 text-right w-36">Total Nilai</th>
+                  <th className="py-0.5 px-3 border-r border-slate-200 text-right w-36">Akum. Penyusutan</th>
+                  <th className="py-0.5 px-3 border-r border-slate-200 text-right w-36">Nilai Buku</th>
+                  <th className="py-0.5 px-3 border-r border-slate-200 text-center w-28">Umur (Bulan)</th>
                   <th className="py-0.5 px-3 border-r border-slate-200 w-36">Tgl Perolehan</th>
-                  <th className="py-0.5 px-3 border-r border-slate-200 w-36">Tgl Habis</th>
+                  <th className="py-0.5 px-3 border-r border-slate-200 w-36">Bulan Terakhir</th>
                   <th className="py-0.5 px-3 w-40">Grup Aset</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white text-slate-800">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={8} className="py-16 text-center text-slate-400">
+                    <td colSpan={10} className="py-16 text-center text-slate-400">
                       Memuat daftar aset...
                     </td>
                   </tr>
                 ) : paginated.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-20 text-center text-slate-400 font-normal">
+                    <td colSpan={10} className="py-20 text-center text-slate-400 font-normal">
                       No data
                     </td>
                   </tr>
                 ) : (
                   paginated.map((a: any) => {
                     const isSelected = selectedId === a.id;
-                    const years = Math.round((a.useful_life_months || 0) / 12);
+                    const perBln = a.monthly_deprec_rate;
+                    const akhir = a.useful_life_months > 0 && perBln > 0 ? addMonths(a.deprec_start, Math.max(1, Math.round((a.acquisition_cost - a.salvage_value - a.opening_accum) / perBln)) - 1) : "";
                     return (
                       <tr
                         key={a.id}
@@ -401,22 +422,24 @@ export default function FixedAssetsPage() {
                           {a.name}
                         </td>
                         <td className="py-0.5 px-3 text-right font-mono border-r border-slate-200">
-                          1.00
+                          {a.qty}
                         </td>
                         <td className="py-0.5 px-3 text-right font-mono font-bold text-slate-900 border-r border-slate-200">
                           {formatCurrency(a.acquisition_cost)}
                         </td>
+                        <td className="py-0.5 px-3 text-right font-mono border-r border-slate-200">{formatCurrency(a.accumulated_deprec)}</td>
+                        <td className="py-0.5 px-3 text-right font-mono border-r border-slate-200">{formatCurrency(a.book_value)}</td>
                         <td className="py-0.5 px-3 text-center border-r border-slate-200">
-                          {years}
+                          {a.useful_life_months || "-"}
                         </td>
                         <td className="py-0.5 px-3 border-r border-slate-200">
-                          {formatDate(a.acquisition_date)}
+                          {formatDateOnly(a.acquisition_date)}
                         </td>
                         <td className="py-0.5 px-3 border-r border-slate-200">
-                          {formatDate(a.acquisition_date)}
+                          {akhir ? periodLabel(akhir) : "-"}
                         </td>
                         <td className="py-0.5 px-3 text-slate-600">
-                          {a.asset_account?.name || "Inventaris Kantor"}
+                          {a.asset_group?.name || "-"}
                         </td>
                       </tr>
                     );
@@ -442,8 +465,11 @@ export default function FixedAssetsPage() {
                 <input
                   type="text"
                   value={kodeAset}
-                  readOnly
-                  className="w-full h-6 px-2 border border-slate-300 rounded bg-slate-100 font-mono text-[11px] text-slate-700 font-bold"
+                  readOnly={!!editingId}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setKodeAset(e.target.value)}
+                  title="Biarkan Auto untuk nomor otomatis"
+                  className="w-full h-6 px-2 border border-slate-300 rounded read-only:bg-slate-100 font-mono text-[11px] text-slate-700 font-bold"
                 />
               </div>
 
@@ -469,9 +495,10 @@ export default function FixedAssetsPage() {
               </div>
 
               <div>
-                <label className="block text-slate-600 font-semibold mb-0.5">Nilai Aset :</label>
+                <label className="block text-slate-600 font-semibold mb-0.5">Nilai Aset (per unit) :</label>
                 <input
                   type="number"
+                  disabled={lockBase}
                   value={nilaiAset || ""}
                   onChange={(e) => setNilaiAset(parseFloat(e.target.value) || 0)}
                   placeholder="0.00"
@@ -479,34 +506,11 @@ export default function FixedAssetsPage() {
                 />
               </div>
 
-              <div>
-                <label className="block text-slate-600 font-semibold mb-0.5">Umur Ekonomis (Tahun) :</label>
-                <input
-                  type="number"
-                  value={umurTahun}
-                  onChange={(e) => setUmurTahun(parseInt(e.target.value) || 0)}
-                  className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-sky-500 font-mono text-right"
-                />
-              </div>
+              <div className="text-right text-slate-600">Total nilai aset: <b className="text-slate-900">{formatCurrency(lockBase ? editing.acquisition_cost : totalNilai)}</b></div>
 
               <div>
                 <label className="block text-slate-600 font-semibold mb-0.5">Tanggal Perolehan :</label>
-                <input
-                  type="text"
-                  value={tglPerolehan}
-                  onChange={(e) => setTglPerolehan(e.target.value)}
-                  className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-sky-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-600 font-semibold mb-0.5">Tanggal Habis :</label>
-                <input
-                  type="text"
-                  value={tglHabis}
-                  onChange={(e) => setTglHabis(e.target.value)}
-                  className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-sky-500"
-                />
+                <input type="date" max={todayStr()} disabled={lockBase} value={tglPerolehan} onChange={(e) => setTglPerolehan(e.target.value)} className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-sky-500 disabled:bg-slate-100" />
               </div>
 
               <div>
@@ -514,7 +518,7 @@ export default function FixedAssetsPage() {
                 <div className="flex items-center gap-1">
                   <select
                     value={grupAsetId}
-                    onChange={(e) => setGrupAsetId(e.target.value)}
+                    onChange={(e) => pilihGrup(e.target.value)}
                     className="flex-1 h-6 px-2 border border-slate-300 rounded bg-white text-[11px] focus:outline-none focus:border-sky-500"
                   >
                     <option value="">Select...</option>
@@ -536,13 +540,9 @@ export default function FixedAssetsPage() {
               </div>
 
               <div>
-                <label className="block text-slate-600 font-semibold mb-0.5">Metode Aset :</label>
-                <input
-                  type="text"
-                  value={metodeAset}
-                  readOnly
-                  className="w-full h-6 px-2 border border-slate-300 rounded bg-slate-100 text-[11px] text-slate-700"
-                />
+                <label className="block text-slate-600 font-semibold mb-0.5">Akun Aset :</label>
+                <SearchableAccountSelect accounts={assetAccounts} value={akunAsetId} onChange={(v) => setAkunAsetId(v)} disabled={lockBase} placeholder="Pilih akun aset tetap..." />
+                {accounts.length > 0 && assetAccounts.length === 0 && <p className="mt-0.5 text-amber-700">Belum ada akun aset tetap. Buat dulu di Data Perkiraan (kode depan 1).</p>}
               </div>
 
               <div className="flex items-center gap-2 pt-1">
@@ -550,6 +550,7 @@ export default function FixedAssetsPage() {
                   type="checkbox"
                   id="chkNonDep"
                   checked={nonDepresiasi}
+                  disabled={lockDep}
                   onChange={(e) => setNonDepresiasi(e.target.checked)}
                   className="w-4 h-4 accent-sky-600 cursor-pointer"
                 />
@@ -558,11 +559,51 @@ export default function FixedAssetsPage() {
                 </label>
               </div>
 
+              {!nonDepresiasi && (
+                <div className="grid sm:grid-cols-2 gap-2 border border-slate-200 rounded p-2">
+                  <div>
+                    <label className="block text-slate-600 font-semibold mb-0.5">Umur Ekonomis (Bulan) :</label>
+                    <input type="number" min={1} disabled={lockDep} value={umurBulan || ""} onChange={(e) => setUmurBulan(parseInt(e.target.value) || 0)} className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-sky-500 disabled:bg-slate-100 text-right font-mono" />
+                    <span className="text-slate-500">{umurBulan ? `${(umurBulan / 12).toLocaleString("id-ID", { maximumFractionDigits: 1 })} tahun, metode garis lurus` : ""}</span>
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 font-semibold mb-0.5">Nilai Sisa di Akhir Umur :</label>
+                    <input type="number" min={0} disabled={lockDep} value={nilaiSisa || ""} placeholder="0" onChange={(e) => setNilaiSisa(parseFloat(e.target.value) || 0)} className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-sky-500 disabled:bg-slate-100 text-right font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 font-semibold mb-0.5">Akun Beban Penyusutan :</label>
+                    <SearchableAccountSelect accounts={expenseAccounts} value={akunBebanId} onChange={(v) => setAkunBebanId(v)} disabled={lockDep} placeholder="Pilih akun beban..." />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 font-semibold mb-0.5">Akun Akumulasi Penyusutan :</label>
+                    <SearchableAccountSelect accounts={accumAccounts} value={akunAkumId} onChange={(v) => setAkunAkumId(v)} disabled={lockDep} placeholder="Pilih akun akumulasi..." />
+                    {accounts.length > 0 && accumAccounts.length === 0 && <p className="mt-0.5 text-amber-700">Belum ada akun akumulasi. Buat di Data Perkiraan, centang Akumulasi Penyusutan.</p>}
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 font-semibold mb-0.5">Mulai Disusutkan :</label>
+                    <input type="month" disabled={lockDep} min={tglPerolehan.slice(0, 7)} value={mulai} onChange={(e) => setBulanMulai(e.target.value)} className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] disabled:bg-slate-100" />
+                  </div>
+                  {nonJurnal && (
+                    <div>
+                      <label className="block text-slate-600 font-semibold mb-0.5">Akumulasi Penyusutan Sebelumnya :</label>
+                      <input type="number" min={0} disabled={lockBase} value={akumAwal || ""} placeholder="0" onChange={(e) => setAkumAwal(parseFloat(e.target.value) || 0)} className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-sky-500 disabled:bg-slate-100 text-right font-mono" />
+                      <span className="text-slate-500">Jumlah yang sudah disusutkan sebelum bulan mulai</span>
+                    </div>
+                  )}
+                  {perBulan > 0 && sisaBulan > 0 && (
+                    <p className="sm:col-span-2 text-slate-700">
+                      Penyusutan <b>{formatCurrency(perBulan)}</b> per bulan, {sisaBulan} bulan, dari {periodLabel(mulai)} sampai {periodLabel(addMonths(mulai, sisaBulan - 1))}.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center gap-2">
                 <input
                   type="checkbox"
                   id="chkNonJrn"
                   checked={nonJurnal}
+                  disabled={!!editingId}
                   onChange={(e) => setNonJurnal(e.target.checked)}
                   className="w-4 h-4 accent-sky-600 cursor-pointer"
                 />
@@ -571,7 +612,7 @@ export default function FixedAssetsPage() {
                 </label>
               </div>
 
-              <div>
+              <div className={nonJurnal ? "hidden" : ""}>
                 <label className="block text-slate-600 font-semibold mb-0.5">
                   Dikreditkan ke Kode Akun :
                 </label>
@@ -579,7 +620,8 @@ export default function FixedAssetsPage() {
                   accounts={creditAccounts}
                   value={kreditAkunId}
                   onChange={(val) => setKreditAkunId(val)}
-                  placeholder="Select / Cari Akun Kredit..."
+                  disabled={!!editingId}
+                  placeholder="Pilih kas/bank, hutang, atau modal..."
                 />
               </div>
             </div>
@@ -590,6 +632,13 @@ export default function FixedAssetsPage() {
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
                 <span>PENTING :</span>
               </div>
+              {lockBase && (
+                <p className="leading-relaxed">
+                  {lockDep
+                    ? "Aset ini sudah disusutkan. Hanya nama, jumlah, dan grup yang bisa diubah. Batalkan penyusutannya dulu bila nilai, umur, atau akun salah."
+                    : "Pembelian aset ini sudah masuk jurnal, jadi nilai, tanggal, dan akun aset terkunci. Bila salah, hapus lalu daftarkan ulang."}
+                </p>
+              )}
               <p className="leading-relaxed">
                 <strong>Aset Non Depresiasi :</strong> (dipilih) = Aset yang tidak disusutkan (Contoh : Aset Tanah)
               </p>

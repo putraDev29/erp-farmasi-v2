@@ -352,7 +352,9 @@ func (h *MasterHandler) CreateProduct(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendCreated(c, "Produk berhasil ditambahkan", product)
 }
 
@@ -442,7 +444,9 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 		}
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, "Produk berhasil diperbarui", payload)
 }
 
@@ -482,7 +486,9 @@ func (h *MasterHandler) DeleteProduct(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus item", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Item berhasil dihapus", nil)
 }
@@ -722,7 +728,7 @@ func SyncCompanyCustomersSpending(companyID uuid.UUID) {
 		FROM (
 			SELECT customer_id, COUNT(id)::numeric as total_orders, COALESCE(SUM(total_amount), 0)::numeric as total_spent
 			FROM sales
-			WHERE company_id = ? AND status != 'CANCELLED'
+			WHERE company_id = ? AND status != 'CANCELLED' AND NOT is_opening
 			GROUP BY customer_id
 		) s
 		WHERE c.id = s.customer_id AND c.company_id = ?
@@ -732,7 +738,7 @@ func SyncCompanyCustomersSpending(companyID uuid.UUID) {
 		UPDATE customers
 		SET total_spent = 0, total_orders = 0
 		WHERE company_id = ? AND id NOT IN (
-			SELECT DISTINCT customer_id FROM sales WHERE company_id = ? AND status != 'CANCELLED'
+			SELECT DISTINCT customer_id FROM sales WHERE company_id = ? AND status != 'CANCELLED' AND NOT is_opening
 		) AND (total_spent != 0 OR total_orders != 0)
 	`, companyID, companyID)
 }

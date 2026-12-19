@@ -2,6 +2,8 @@
 
 import React, { useRef, useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { UnitLetterhead } from "@/components/common/UnitLetterhead";
+import { useUnitProfile } from "@/lib/unitProfile";
 import { X, Printer, FileText, Layers, CheckCircle2 } from "lucide-react";
 import { api, formatDate, resolveAssetUrl } from "@/lib/api";
 import { SendWhatsAppButton } from "@/components/common/SendWhatsAppModal";
@@ -57,18 +59,6 @@ export function terbilangQty(n: number): string {
   return String(n);
 }
 
-// Logo PT Berkat Jaya Pharma SVG Vector
-export function LogoBerkatJayaPharma({ className = "w-12 h-12" }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="50" cy="50" r="46" stroke="#16a34a" strokeWidth="3" fill="#f0fdf4" />
-      <path d="M30 65C30 40 45 25 70 25C70 50 55 65 30 65Z" fill="#16a34a" />
-      <path d="M42 75C60 75 75 60 75 42C75 55 62 68 45 70C40 70.5 35 73 42 75Z" fill="#dc2626" />
-      <path d="M48 35H52V45H62V49H52V59H48V49H38V45H48V35Z" fill="white" />
-    </svg>
-  );
-}
-
 export interface SingleSPSheetProps {
   supplierName: string;
   supplierAddress?: string;
@@ -84,6 +74,7 @@ export interface SingleSPSheetProps {
   signatureUrl?: string;
   sheetIndex?: number;
   totalSheets?: number;
+  branchId?: string | null;
 }
 
 export function SingleSPSheet({
@@ -101,7 +92,9 @@ export function SingleSPSheet({
   signatureUrl,
   sheetIndex,
   totalSheets,
+  branchId,
 }: SingleSPSheetProps) {
+  const unit = useUnitProfile(branchId);
   const minRows = 8;
   const fillerCount = Math.max(0, minRows - items.length);
   const { data: spTypeList } = useSPTypes();
@@ -129,7 +122,7 @@ export function SingleSPSheet({
             <div className="font-semibold">Yang bertanda tangan dibawah ini :</div>
             <div className="grid grid-cols-12">
               <span className="col-span-3">Nama</span>
-              <span className="col-span-9">: {apjName}</span>
+              <span className="col-span-9">: {apjName || "-"}</span>
             </div>
             <div className="grid grid-cols-12">
               <span className="col-span-3">Jabatan</span>
@@ -206,12 +199,12 @@ export function SingleSPSheet({
         <div className="mt-4 flex justify-between items-end text-[10.5px]">
           <div className="space-y-0.5">
             <div className="font-semibold">Obat prekursor farmasi tersebut akan digunakan untuk:</div>
-            <div>Nama Perusahaan : PT Berkat Jaya Pharma</div>
-            <div>Izin PBF : 81201151705760001</div>
-            <div>Alamat : Jl. Karya Baru No. 43 Pontianak Selatan</div>
+            <div>Nama Perusahaan : {unit.name}</div>
+            <div>{unit.license || "Izin : -"}</div>
+            <div>Alamat : {unit.address || "-"}</div>
           </div>
           <div className="text-center min-w-[160px]">
-            <div>Pontianak, {formattedDate}</div>
+            <div>{unit.city && `${unit.city}, `}{formattedDate}</div>
             <div className="mt-1 font-semibold">Pemesan</div>
             <div className="h-14 flex items-center justify-center relative">
               {stampUrl && (
@@ -221,8 +214,8 @@ export function SingleSPSheet({
                 <img src={signatureUrl} alt="TTD" className="h-12 object-contain -ml-6" />
               )}
             </div>
-            <div className="font-bold underline">{apjName}</div>
-            <div className="text-[9.5px] font-mono">SIPA: {apjSipaNo}</div>
+            <div className="font-bold underline">{apjName || "(Apoteker belum diisi)"}</div>
+            <div className="text-[9.5px] font-mono">SIPA: {apjSipaNo || "-"}</div>
           </div>
         </div>
       </div>
@@ -240,26 +233,7 @@ export function SingleSPSheet({
     >
       <div>
         {/* 1. KOP SURAT (Letterhead identical to Image 1) */}
-        <div className="flex items-center gap-3 pb-2 border-b-2 border-slate-900">
-          <LogoBerkatJayaPharma className="w-14 h-14 shrink-0" />
-          <div className="text-center flex-1">
-            <h1 className="font-serif font-black text-base sm:text-lg tracking-wide text-slate-900 leading-tight">
-              PT BERKAT JAYA PHARMA
-            </h1>
-            <p className="text-[10px] text-slate-800 font-medium leading-tight mt-0.5">
-              Jl. Karya Baru No. 43 Pontianak Selatan
-            </p>
-            <p className="text-[9.5px] text-slate-700 leading-tight">
-              Telp: 0561-572028 / 0561-8178650 &nbsp;|&nbsp; Fax: 0561-572028
-            </p>
-            <p className="text-[9.5px] text-slate-700 leading-tight">
-              NPWP: 63.957.195.7.701.000 &nbsp;|&nbsp; Izin PBF: 81201151705760001
-            </p>
-            <p className="text-[9.5px] text-slate-700 leading-tight">
-              E-mail: BerkatJP@gmail.com
-            </p>
-          </div>
-        </div>
+        <UnitLetterhead branchId={branchId} />
 
         {/* 2. SP Number & Supplier Header */}
         <div className="pt-2.5 pb-2 text-[11px] leading-relaxed">
@@ -276,7 +250,7 @@ export function SingleSPSheet({
               )}
             </div>
             <div>
-              <span>Pontianak, </span>
+              <span>{unit.city && `${unit.city}, `}</span>
               <span className="font-semibold">{formattedDate}</span>
             </div>
           </div>
@@ -399,47 +373,31 @@ export function SingleSPSheet({
           {/* Watermark / Stamp Space & Signature Overlay */}
           <div className="relative h-20 w-44 my-1 flex items-center justify-center">
             {/* Stamp Apotek / Perusahaan from Settings or template */}
-            {stampUrl ? (
+            {stampUrl && (
               <img
                 src={resolveAssetUrl(stampUrl)}
                 alt="Stempel Apotek"
                 className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none opacity-85 rotate-[-5deg]"
               />
-            ) : (
-              <div className="absolute inset-0 border-2 border-dashed border-red-500/30 rounded-lg flex flex-col items-center justify-center text-red-600/40 font-bold select-none rotate-[-6deg]">
-                <span className="text-[9px] uppercase tracking-wider">PT. BERKAT JAYA PHARMA</span>
-                <span className="text-[8px]">APOTEK & PBF</span>
-              </div>
             )}
 
             {/* Digital / Stylized Signature APJ from Settings or template */}
-            {signatureUrl ? (
+            {signatureUrl && (
               <img
                 src={resolveAssetUrl(signatureUrl)}
                 alt="Tanda Tangan APJ"
                 className="relative z-10 w-full h-full object-contain pointer-events-none select-none"
               />
-            ) : (
-              <svg className="w-36 h-14 text-blue-900 z-10" viewBox="0 0 150 60" fill="none">
-                <path
-                  d="M20 45C35 25 45 10 55 25C65 40 45 55 70 30C90 10 105 20 120 40C125 45 130 35 140 25"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
             )}
           </div>
 
           <p className="font-bold underline text-slate-900 text-xs">
-            {apjName}
+            {apjName || "(Apoteker belum diisi)"}
           </p>
           <p className="text-[9.5px] text-slate-700 font-mono mt-0.5">
-            SIPA: {apjSipaNo}
+            SIPA: {apjSipaNo || "-"}
           </p>
-          <p className="text-[9.5px] text-slate-700 font-mono">
-            WA: {apjPhone}
-          </p>
+          {apjPhone && <p className="text-[9.5px] text-slate-700 font-mono">WA: {apjPhone}</p>}
         </div>
       </div>
     </div>
@@ -470,26 +428,9 @@ export function DokumenSPViewer({
     },
   });
 
-  // Fetch Company Profile for custom Stempel & Tanda Tangan uploaded from Pengaturan
-  const { data: companies = [] } = useQuery({
-    queryKey: ["companies"],
-    queryFn: async () => {
-      try {
-        const res = await api.get("/companies");
-        return res.data?.data || [];
-      } catch {
-        return [];
-      }
-    },
-  });
-  const company = companies[0];
-  const stampUrl = company?.stamp_url;
-  const signatureUrl = company?.signature_url;
-  const companyApjName = company?.apj_name;
-  const companyApjSipa = company?.apj_sipa;
-  const companyApjPhone = company?.apj_phone;
-
   const po = fetchedPO || initialPo;
+  // Stempel, tanda tangan, dan apoteker dari Pengaturan Perusahaan / cabang
+  const { stampUrl, signatureUrl, apjName: companyApjName, apjSipa: companyApjSipa, apjPhone: companyApjPhone } = useUnitProfile(po?.branch_id);
 
   // Resolve metadata
   const orderDate = po?.date ? new Date(po.date) : new Date();
@@ -500,17 +441,11 @@ export function DokumenSPViewer({
 
   const poSeq = po?.order_no ? parseInt(po.order_no.split("/").pop() || "1", 10) : 1;
 
-  const apjName =
-    po?.apj_name ||
-    companyApjName ||
-    "apt. Rahmat Hidayat, S.Farm.";
-  const apjSipaNo =
-    po?.apj_sipa_no ||
-    companyApjSipa ||
-    "19920101/SIPA_61.71/2022/2048";
-  const apjPhone =
-    companyApjPhone ||
-    "08124984426";
+  // Nama, SIPA, dan WA harus milik orang yang sama
+  const apjName = po?.apj_name || companyApjName;
+  const isCompanyApj = apjName === companyApjName;
+  const apjSipaNo = (po?.apj_name && po?.apj_sipa_no) || (isCompanyApj && companyApjSipa) || "";
+  const apjPhone = (isCompanyApj && companyApjPhone) || "";
 
   // Multi-Supplier grouping: Each supplier gets their own legal SP!
   const supplierGroups = useMemo(() => {
@@ -689,6 +624,7 @@ export function DokumenSPViewer({
                 signatureUrl={signatureUrl}
                 sheetIndex={idx + 1}
                 totalSheets={supplierGroups.length}
+                branchId={po?.branch_id}
               />
             </div>
           ))
@@ -709,6 +645,7 @@ export function DokumenSPViewer({
               signatureUrl={signatureUrl}
               sheetIndex={(selectedSupplierTab as number) + 1}
               totalSheets={supplierGroups.length}
+              branchId={po?.branch_id}
             />
           </div>
         )}

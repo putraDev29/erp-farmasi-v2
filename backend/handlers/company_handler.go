@@ -181,7 +181,9 @@ func (h *CompanyHandler) CreateBranch(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat gudang cabang", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendCreated(c, "Cabang berhasil dibuat", branch)
 }
@@ -361,7 +363,9 @@ func (h *CompanyHandler) DeleteWarehouse(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus gudang", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Gudang berhasil dihapus", nil)
 }

@@ -87,11 +87,11 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
           <div className="font-black text-sm tracking-wider uppercase">
             FAKTUR PENJUALAN
           </div>
-          <div className="font-bold text-xs uppercase">{company?.name || "PT. BERKAT JAYA PHARMA"}</div>
-          <div>{company?.address || "JL. KARYA BARU NO. 43 PTK"}</div>
-          <div>{company?.pbf_license || "IZIN PBF: 91201151705760001"}</div>
-          <div>{company?.phone || "HP: 085345445718"}</div>
-          <div>{company?.npwp || "NPWP: 83.957.105.7-701.000"}</div>
+          <div className="font-bold text-xs uppercase">{company?.name}</div>
+          <div>{company?.address}</div>
+          <div>{company?.pbf_license}</div>
+          <div>{company?.phone}</div>
+          <div>{company?.npwp}</div>
         </div>
 
         {/* Center: Transaction Numbers */}
@@ -225,11 +225,10 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
             <div className="font-bold">APOTEKER</div>
             <div className="leading-tight">
               <div className="font-bold text-[10px] uppercase">
-                {company?.pharmacist?.name || "APT. RAIF UMBARA, S.FARM"}
+                {company?.pharmacist?.name}
               </div>
-              <div className="text-[8.5px] text-slate-700">
-                {company?.pharmacist?.sipa ||
-                  "SIPA: 500.16/11151/SIPA/125270016/DPMTSP/SP/2025"}
+              <div className="text-[8.5px] text-slate-700 break-all">
+                {company?.pharmacist?.sipa}
               </div>
             </div>
           </div>
@@ -291,23 +290,13 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
 
         {/* Right: Bank Accounts for Payment */}
         <div className="col-span-6 text-right font-mono text-[9px] leading-tight space-y-0.5">
-          {company?.bank_accounts && company.bank_accounts.length > 0 ? (
-            company.bank_accounts.map((acc: string, i: number) => (
-              <div key={i}>{acc}</div>
-            ))
-          ) : (
-            <>
-              <div>Rekening Bank MANDIRI PT. BERKAT JAYA PHARMA no.rek 146-00-1236866-3</div>
-              <div>Rekening Bank BRI PT. BERKAT JAYA PHARMA no.rek 0071-01-002042-56-2</div>
-              <div>Rekening Bank BCA PT. BERKAT JAYA PHARMA no.rek 6465337900</div>
-            </>
-          )}
+          {company?.bank_accounts?.map((acc: string, i: number) => <div key={i}>{acc}</div>)}
         </div>
       </div>
 
       {/* 5. CDOB BPOM CERTIFICATE WATERMARK FOOTER */}
       <div className="text-center text-[9px] font-mono text-slate-600 pt-1 border-t border-dashed border-slate-300 mt-1">
-        {company?.cdob_cert || "Sertifikat CDOB: CDOB2352/R/4-59333/01/2025"}
+        {company?.cdob_cert}
       </div>
     </div>
   );

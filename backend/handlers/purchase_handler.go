@@ -227,6 +227,18 @@ func updateProductMasterCost(tx *gorm.DB, productID uuid.UUID, unitID uuid.UUID,
 	}
 }
 
+// poPharmacist: apoteker di SP. Kosong = dari Pengaturan Perusahaan; nama dan SIPA selalu milik orang yang sama.
+func poPharmacist(co *models.Company, name, sipa string) (string, string) {
+	name, sipa = strings.TrimSpace(name), strings.TrimSpace(sipa)
+	if name == "" {
+		return co.APJName, co.APJSIPA
+	}
+	if sipa == "" && strings.EqualFold(name, strings.TrimSpace(co.APJName)) {
+		sipa = co.APJSIPA
+	}
+	return name, sipa
+}
+
 func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	branchID := c.MustGet("branch_id").(uuid.UUID)
@@ -278,6 +290,16 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 			pids = append(pids, it.ProductID)
 		}
 		if msg := checkSpecialSP(database.DB, pids, req.SPType); msg != "" {
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
+		sids := []uuid.UUID{req.SupplierID}
+		for _, it := range req.Items {
+			if it.SupplierID != nil {
+				sids = append(sids, *it.SupplierID)
+			}
+		}
+		if msg := checkSupplierLicense(database.DB, companyID, sids...); msg != "" {
 			utils.SendError(c, http.StatusBadRequest, msg, nil)
 			return
 		}
@@ -333,14 +355,10 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 			spNumber = fmt.Sprintf("SP/%s", strings.TrimPrefix(poNo, "PO/"))
 		}
 	}
-	apjName := req.APJName
-	if apjName == "" {
-		apjName = "apt. Raif Umbara, S. Farm."
-	}
-	apjSipaNo := req.APJSIPANo
-	if apjSipaNo == "" {
-		apjSipaNo = "503/16/1151/SIPA/125270016/DPMPTSP/2025"
-	}
+	var company models.Company
+	tx.First(&company, companyID)
+	unit, _ := unitAtBranch(tx, &company, branchID)
+	apjName, apjSipaNo := poPharmacist(&unit, req.APJName, req.APJSIPANo)
 
 	deliveryMethod := "DIKIRIM"
 	if strings.ToUpper(req.DeliveryMethod) == "DIAMBIL" {
@@ -434,7 +452,9 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("Items.Product").Preload("Items.Unit").Preload("Items.Supplier").First(&po, po.ID)
 	utils.SendCreated(c, "Pesanan Pembelian (PO) berhasil dibuat", po)
 }
@@ -498,6 +518,26 @@ func (h *PurchaseHandler) UpdatePurchaseOrder(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Data PO tidak valid", err.Error())
 		return
 	}
+	if req.SupplierID != uuid.Nil && req.SupplierID != po.SupplierID {
+		if msg := checkSupplierLicense(database.DB, companyID, req.SupplierID); msg != "" {
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
+	}
+	if len(req.Items) > 0 {
+		pids := make([]uuid.UUID, 0, len(req.Items))
+		for _, it := range req.Items {
+			pids = append(pids, it.ProductID)
+		}
+		spType := po.SPType
+		if req.SPType != "" {
+			spType = req.SPType
+		}
+		if msg := checkSpecialSP(database.DB, pids, spType); msg != "" {
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
+	}
 
 	tx := database.DB.Begin()
 
@@ -530,16 +570,13 @@ func (h *PurchaseHandler) UpdatePurchaseOrder(c *gin.Context) {
 	} else if po.SPNumber == "" {
 		po.SPNumber = fmt.Sprintf("SP/%s", strings.TrimPrefix(po.OrderNo, "PO/"))
 	}
-	if req.APJName != "" {
-		po.APJName = req.APJName
-	} else if po.APJName == "" {
-		po.APJName = "apt. Raif Umbara, S. Farm."
+	if strings.TrimSpace(req.APJName) != "" {
+		po.APJName, po.APJSIPANo = req.APJName, req.APJSIPANo
 	}
-	if req.APJSIPANo != "" {
-		po.APJSIPANo = req.APJSIPANo
-	} else if po.APJSIPANo == "" {
-		po.APJSIPANo = "503/16/1151/SIPA/125270016/DPMPTSP/2025"
-	}
+	var company models.Company
+	tx.First(&company, companyID)
+	unit, _ := unitAtBranch(tx, &company, po.BranchID)
+	po.APJName, po.APJSIPANo = poPharmacist(&unit, po.APJName, po.APJSIPANo)
 	if req.PbfDocumentURL != "" {
 		po.PbfDocumentURL = req.PbfDocumentURL
 	}
@@ -744,7 +781,9 @@ func (h *PurchaseHandler) UpdatePurchaseOrder(c *gin.Context) {
 		return
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("Modifier").Preload("Items.Product").Preload("Items.Unit").Preload("Items.Supplier").First(&po, po.ID)
 	utils.SendSuccess(c, "Pesanan Pembelian berhasil diubah", po)
@@ -819,7 +858,9 @@ func (h *PurchaseHandler) DeletePurchaseOrder(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus PO", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Pesanan Pembelian berhasil dihapus", nil)
 }
@@ -849,6 +890,8 @@ func (h *PurchaseHandler) GetPurchases(c *gin.Context) {
 
 	if hasDebt := c.Query("has_debt"); hasDebt == "true" {
 		query = query.Where("purchases.remaining_amount > 0")
+	} else { // saldo awal hutang hanya tampil di daftar tagihan, bukan daftar pembelian
+		query = query.Where("NOT purchases.is_opening")
 	}
 
 	switch c.Query("has_tax_invoice") {
@@ -1612,7 +1655,9 @@ func (h *PurchaseHandler) DeletePurchase(c *gin.Context) {
 		_ = updatePOReceivedStatus(tx, *poID)
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Faktur pembelian berhasil dihapus", nil)
 }
@@ -2168,7 +2213,9 @@ func (h *PurchaseHandler) ReceiveAndVerifyPO(c *gin.Context) {
 		CreatedAt:    time.Now(),
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("WarehouseVerifier").Preload("PurchaseOrder").Preload("Items.Product").Preload("Items.Unit").First(&purchase, purchase.ID)
 	pushPurchaseWeb(purchase.ID, "purchase_verified")
@@ -2357,7 +2404,9 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 		CreatedAt:    time.Now(),
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("WarehouseVerifier").Preload("PurchaseOrder").Preload("Items.Product").Preload("Items.Unit").First(&purchase, purchase.ID)
 	pushPurchaseWeb(purchase.ID, "purchase_verified")
@@ -2784,7 +2833,9 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 		CreatedAt:    time.Now(),
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("WarehouseVerifier").Preload("AdminApprover").Preload("PurchaseOrder").Preload("Items.Product").Preload("Items.Unit").First(&purchase, purchase.ID)
 	utils.SendSuccess(c, "Pembelian berhasil disetujui Admin! Stok obat telah masuk gudang dan hutang supplier telah dibukukan.", purchase)
@@ -2846,7 +2897,9 @@ func (h *PurchaseHandler) AdminRejectPurchase(c *gin.Context) {
 		CreatedAt: time.Now(),
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Verifikasi pembelian ditolak dan dikembalikan ke Gudang untuk revisi.", purchase)
 }
@@ -3067,7 +3120,9 @@ func (h *PurchaseHandler) FulfillPurchaseOrderItems(c *gin.Context) {
 		CreatedAt: now,
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	for _, cp := range createdPurchases {
 		pushPurchaseToGudang(cp.ID)
@@ -3093,6 +3148,10 @@ func (h *PurchaseHandler) SendPOToSupplier(c *gin.Context) {
 		Preload("Supplier").
 		First(&po).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Pesanan Pembelian tidak ditemukan", err.Error())
+		return
+	}
+	if msg := checkSupplierLicense(database.DB, companyID, po.SupplierID); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
 		return
 	}
 
@@ -3196,7 +3255,9 @@ func (h *PurchaseHandler) SendPOToSupplier(c *gin.Context) {
 		CreatedAt: time.Now(),
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	pushPurchasesOfPO(po.ID)
 	utils.SendSuccess(c, "PO berhasil dikirim ke supplier dan dipindahkan ke proses Pembelian (menunggu penerimaan barang)", po)
@@ -3322,7 +3383,9 @@ func (h *PurchaseHandler) ReallocateRemainingPO(c *gin.Context) {
 		CreatedAt: time.Now(),
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, fmt.Sprintf("Sisa kebutuhan berhasil dialihkan ke PO baru (%s)", newPO.OrderNo), newPO)
 }
@@ -3379,7 +3442,9 @@ func (h *PurchaseHandler) CancelRemainingPO(c *gin.Context) {
 		CreatedAt: time.Now(),
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Sisa pesanan PO berhasil dibatalkan tanpa menghapus item yang sudah terpenuhi", origPO)
 }
@@ -3841,7 +3906,9 @@ func (h *PurchaseHandler) CreatePurchaseReturn(c *gin.Context) {
 	}
 	tx.Create(&statusLog)
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").
 		Preload("Warehouse").
@@ -3938,7 +4005,9 @@ func (h *PurchaseHandler) WarehouseVerifyPurchaseReturn(c *gin.Context) {
 		CreatedAt:        now,
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("User").Preload("WarehouseVerifier").Preload("Items.Product").Preload("StatusLogs.User").First(&ret, ret.ID)
 	pushReturnWeb("PURCHASE", ret.ID)
@@ -4096,7 +4165,9 @@ func (h *PurchaseHandler) AdminApprovePurchaseReturn(c *gin.Context) {
 		CreatedAt:        now,
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("AdminApprover").Preload("Shipper").Preload("Items.Product").Preload("StatusLogs.User").First(&ret, ret.ID)
 	utils.SendSuccess(c, "Retur pembelian berhasil disetujui Admin dan selesai", ret)
 }
@@ -4145,7 +4216,9 @@ func (h *PurchaseHandler) RejectPurchaseReturn(c *gin.Context) {
 		CreatedAt:        now,
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	utils.SendSuccess(c, "Retur pembelian berhasil ditolak", ret)
 }
 
@@ -4231,7 +4304,9 @@ func (h *PurchaseHandler) ShipPurchaseReturn(c *gin.Context) {
 		CreatedAt:        now,
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("Shipper").Preload("Items.Product").Preload("StatusLogs.User").First(&ret, ret.ID)
 	utils.SendSuccess(c, "Barang retur berhasil dikirim dan stok fisik telah dikeluarkan", ret)
@@ -4332,7 +4407,9 @@ func (h *PurchaseHandler) PbfConfirmPurchaseReturn(c *gin.Context) {
 		CreatedAt:        now,
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("Items.Product").Preload("StatusLogs.User").First(&ret, ret.ID)
 	utils.SendSuccess(c, "Konfirmasi PBF berhasil dicatat", ret)
@@ -4627,7 +4704,9 @@ func (h *PurchaseHandler) FinalizePurchaseReturn(c *gin.Context) {
 		CreatedAt:        time.Now(),
 	})
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("CashAccount").Preload("Items.Product").Preload("StatusLogs.User").First(&ret, ret.ID)
 	utils.SendSuccess(c, "Retur pembelian berhasil difinalisasi", ret)
@@ -4664,7 +4743,9 @@ func (h *PurchaseHandler) SettlePurchaseReturn(c *gin.Context) {
 		utils.SendError(c, sErr.Status, sErr.Message, sErr.Detail)
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	database.DB.Preload("Supplier").Preload("Warehouse").Preload("CashAccount").Preload("Purchase").First(&ret, ret.ID)
 	utils.SendSuccess(c, "Penyelesaian keuangan retur pembelian berhasil diproses", ret)
 }
@@ -5096,7 +5177,9 @@ func (h *PurchaseHandler) DeletePurchaseReturn(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus retur pembelian", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Retur pembelian berhasil dihapus", nil)
 }
@@ -5792,6 +5875,9 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 		totalDeduction := a.AmountPaid + a.Discount
 		// 1. If PO is specified
 		if a.PurchaseOrderID != nil && *a.PurchaseOrderID != uuid.Nil {
+			if payRejected(c, tx, checkPayment(tx, payDocPO, companyID, req.SupplierID, *a.PurchaseOrderID, a.AmountPaid, a.Discount)) {
+				return
+			}
 			var po models.PurchaseOrder
 			if err := tx.First(&po, *a.PurchaseOrderID).Error; err != nil {
 				tx.Rollback()
@@ -5818,10 +5904,18 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 			continue
 		}
 
+		if (a.PurchaseID == nil || *a.PurchaseID == uuid.Nil) && totalDeduction != 0 {
+			payRejected(c, tx, docErr("Ada pembayaran tanpa faktur. Muat ulang halaman lalu coba lagi"))
+			return
+		}
 		// 2. If Purchase is specified
 		if a.PurchaseID != nil && *a.PurchaseID != uuid.Nil {
 			var p models.Purchase
 			if err := tx.First(&p, *a.PurchaseID).Error; err == nil {
+				if payRejected(c, tx, checkPayment(tx, payDocPurchase, companyID, req.SupplierID, *a.PurchaseID, a.AmountPaid, a.Discount)) {
+					return
+				}
+				_ = tx.First(&p, *a.PurchaseID).Error // baca ulang setelah dikunci
 				p.PaidAmount += a.AmountPaid
 				p.RemainingAmount -= totalDeduction
 				if p.RemainingAmount <= 0 {
@@ -5845,6 +5939,10 @@ func (h *PurchaseHandler) CreateSupplierPayment(c *gin.Context) {
 				// Fallback: check if the id belongs to a PO
 				var po models.PurchaseOrder
 				if errPO := tx.First(&po, *a.PurchaseID).Error; errPO == nil {
+					if payRejected(c, tx, checkPayment(tx, payDocPO, companyID, req.SupplierID, *a.PurchaseID, a.AmountPaid, a.Discount)) {
+						return
+					}
+					_ = tx.First(&po, *a.PurchaseID).Error // baca ulang setelah dikunci
 					po.PaidAmount += a.AmountPaid
 					po.RemainingAmount -= totalDeduction
 					if po.RemainingAmount <= 0 {
@@ -6057,7 +6155,9 @@ func (h *PurchaseHandler) DeleteSupplierPayment(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus pembayaran utang", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Pembayaran utang berhasil dihapus", nil)
 }

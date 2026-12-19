@@ -154,7 +154,9 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		}
 	}
 
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	// Reload with relations
 	database.DB.Preload("Roles").Preload("Branch").First(&user, user.ID)
@@ -289,7 +291,9 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 			}
 		}
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	database.DB.Preload("Roles").Preload("Branch").First(&user, user.ID)
 	utils.SendSuccess(c, "Data pengguna diperbarui", user)
@@ -411,7 +415,9 @@ func (h *UserHandler) DeleteUser(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus pengguna", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Pengguna berhasil dihapus", nil)
 }
@@ -571,7 +577,9 @@ func (h *UserHandler) DeleteRole(c *gin.Context) {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus kelompok akses", err.Error())
 		return
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 
 	utils.SendSuccess(c, "Kelompok akses berhasil dihapus", nil)
 }
@@ -676,7 +684,9 @@ func (h *UserHandler) UpdateRolePermissions(c *gin.Context) {
 			}
 		}
 	}
-	tx.Commit()
+	if !commitTx(c, tx) {
+		return
+	}
 	ForgetModulePerms() // hak baru langsung berlaku di server
 
 	var updatedList []models.RoleModulePermission

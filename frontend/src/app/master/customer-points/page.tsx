@@ -13,10 +13,12 @@ import {
   CheckCircle2,
   Info
 } from "lucide-react";
+import { useUnitProfile } from "@/lib/unitProfile";
 import { api } from "@/lib/api";
 import { PointOpeningBalanceModal, PointClosingModal } from "@/components/common/CustomerPointTools";
 
 export default function CustomerPointsPage() {
+  const unit = useUnitProfile();
   const queryClient = useQueryClient();
 
   const [formData, setFormData] = useState({
@@ -365,7 +367,7 @@ export default function CustomerPointsPage() {
               Preview Hasil Cetak Struk Penjualan
             </h3>
             <div className="bg-slate-50 border border-slate-200 p-4 rounded font-mono text-xs text-slate-700 space-y-2">
-              <p className="text-center font-bold">APOTEK BERKAT PURNAMA</p>
+              <p className="text-center font-bold">{unit.name}</p>
               <div className="border-b border-dashed border-slate-300 my-2" />
               <p>Pelanggan: KASIR</p>
               <p>Total Belanja: Rp 250.000</p>

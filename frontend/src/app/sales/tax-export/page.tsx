@@ -11,10 +11,12 @@ import {
   AlertTriangle,
   ChevronLeft as BackIcon,
 } from "lucide-react";
+import { useUnitProfile } from "@/lib/unitProfile";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { beginBusy } from "@/lib/busy";
 
 export default function SalesTaxExportPage() {
+  const unit = useUnitProfile();
   const router = useRouter();
 
   // Filters matching ApotekPro Spec (Image 3)
@@ -144,7 +146,7 @@ export default function SalesTaxExportPage() {
     <nomorFaktur>01000026${s.invoice_no?.replace(/\D/g, "") || "00000001"}</nomorFaktur>
     <tanggalFaktur>${s.date}</tanggalFaktur>
     <npwpPenjual>0123456789012345</npwpPenjual>
-    <namaPenjual>APOTEK BERKAT PURNAMA</namaPenjual>
+    <namaPenjual>${unit.name}</namaPenjual>
     <alamatPenjual>Jl. Purnama No. 33</alamatPenjual>
     <npwpLawanTransaksi>${s.customer?.npwp || "0000000000000000"}</npwpLawanTransaksi>
     <namaLawanTransaksi>${s.customer?.name || "PELANGGAN UMUM"}</namaLawanTransaksi>
@@ -269,8 +271,6 @@ export default function SalesTaxExportPage() {
               className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white text-slate-500"
             >
               <option value="">Select...</option>
-              <option value="ADMIN2">ADMIN2</option>
-              <option value="KASIR1">KASIR1</option>
             </select>
           </div>
         </div>

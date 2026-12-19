@@ -237,7 +237,7 @@ const paidSalesSQL = `SELECT s.id, s.invoice_no, s.customer_id, s.sales_rep_id, 
 		WHERE d.sale_id = s.id AND d.deleted_at IS NULL) pd ON true
 	LEFT JOIN LATERAL (SELECT MAX(r.date) AS ret_date FROM sales_returns r
 		WHERE r.sale_id = s.id AND r.deleted_at IS NULL AND r.status IN ` + returnCounted + `) rt ON true
-	WHERE s.company_id = ? AND s.deleted_at IS NULL AND UPPER(COALESCE(s.status, '')) NOT IN ` + salesStatusExcluded + `
+	WHERE s.company_id = ? AND s.deleted_at IS NULL AND NOT s.is_opening AND UPPER(COALESCE(s.status, '')) NOT IN ` + salesStatusExcluded + `
 		AND s.total_amount > 0.5 AND s.remaining_amount <= 0.5 AND NOT COALESCE(pd.pending, false)`
 
 // events: faktur yang lunas & retur di [from, to).

@@ -105,6 +105,7 @@ var apiRules = []apiRule{
 	{pat: "/customer-point-settings", anyR: true, write: m("Point Pelanggan")},
 	{pat: "/customer-points", read: m("Point Pelanggan", "Cek Point"), write: m("Point Pelanggan")},
 	{pat: "/prescriptions/doctors", any: true},
+	{pat: "/prescriptions/*/cancel", write: m("Resep Dokter"), act: "edit"},
 	{pat: "/prescriptions", read: m("Resep Dokter", "Kasir"), write: m("Resep Dokter")},
 
 	// --- Penjualan ---
@@ -214,6 +215,7 @@ var apiRules = []apiRule{
 	{pat: "/accounting/sync-balances", write: m("Perkiraan", "Jurnal"), act: "open"},
 
 	// --- Laporan ---
+	{pat: "/reports/menu", read: m("Menu Laporan")}, // tiap laporan dicek lagi ke modulnya di handler
 	{pat: "/reports/invoices", any: true}, // PDF faktur (dibagikan dari aplikasi Sales)
 	{pat: "/reports/aging", read: m("Umur Piutang / Hutang")},
 	{pat: "/reports/consolidated", read: m("Konsolidasi Owner")},
@@ -226,6 +228,7 @@ var apiRules = []apiRule{
 	{pat: "/settings/open-modules", read: m("Akses Daftar Modul Terbuka"), write: m("Akses Daftar Modul Terbuka")},
 	{pat: "/settings/system-info", read: m("Informasi Sistem")},
 	{pat: "/settings/database", read: m("Restore Database"), write: m("Restore Database"), act: "open"},
+	{pat: "/settings/import", read: m("Import Data"), write: m("Import Data"), act: "open"},
 	{pat: "/settings/numbering", anyR: true, write: m("Pengaturan Nomor Transaksi dan Master")},
 	{pat: "/settings/apply-margin-profit", write: m("Pengaturan Umum"), act: "open"},
 	{pat: "/settings", anyR: true, write: m("Pengaturan Umum")},

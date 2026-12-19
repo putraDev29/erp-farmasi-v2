@@ -28,14 +28,14 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 	// 1. Sales metrics
 	var salesCount int64
 	var totalSalesAmount float64
-	database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).Where("company_id = ? AND status = 'POSTED'", companyID).Count(&salesCount)
-	database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).Where("company_id = ? AND status = 'POSTED'", companyID).Select("COALESCE(SUM(total_amount), 0)").Scan(&totalSalesAmount)
+	database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).Where("company_id = ? AND status = 'POSTED' AND NOT is_opening", companyID).Count(&salesCount)
+	database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).Where("company_id = ? AND status = 'POSTED' AND NOT is_opening", companyID).Select("COALESCE(SUM(total_amount), 0)").Scan(&totalSalesAmount)
 
 	// 2. Purchases metrics
 	var purchasesCount int64
 	var totalPurchasesAmount float64
-	database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).Where("company_id = ? AND status = 'POSTED'", companyID).Count(&purchasesCount)
-	database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).Where("company_id = ? AND status = 'POSTED'", companyID).Select("COALESCE(SUM(total_amount), 0)").Scan(&totalPurchasesAmount)
+	database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).Where("company_id = ? AND status = 'POSTED' AND NOT is_opening", companyID).Count(&purchasesCount)
+	database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).Where("company_id = ? AND status = 'POSTED' AND NOT is_opening", companyID).Select("COALESCE(SUM(total_amount), 0)").Scan(&totalPurchasesAmount)
 
 	// 3. Receivables & Payables
 	var totalReceivables float64
@@ -62,7 +62,7 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 
 	// 7. Recent Transactions (latest 5 sales)
 	var recentSales []models.Sale
-	database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ?", companyID).
+	database.DB.Scopes(branchScope(c, "branch_id")).Where("company_id = ? AND NOT is_opening", companyID).
 		Preload("Customer").Order("created_at DESC").Limit(5).Find(&recentSales)
 
 	// 8. Monthly Sales & Purchase chart data (last 6 months)
@@ -82,11 +82,11 @@ func (h *DashboardHandler) GetSummary(c *gin.Context) {
 
 		var mSales, mPurchases float64
 		database.DB.Model(&models.Sale{}).Scopes(branchScope(c, "sales.branch_id")).
-			Where("company_id = ? AND status = 'POSTED' AND date >= ? AND date <= ?", companyID, startOfMonth, endOfMonth).
+			Where("company_id = ? AND status = 'POSTED' AND NOT is_opening AND date >= ? AND date <= ?", companyID, startOfMonth, endOfMonth).
 			Select("COALESCE(SUM(total_amount), 0)").Scan(&mSales)
 
 		database.DB.Model(&models.Purchase{}).Scopes(branchScope(c, "purchases.branch_id")).
-			Where("company_id = ? AND status = 'POSTED' AND date >= ? AND date <= ?", companyID, startOfMonth, endOfMonth).
+			Where("company_id = ? AND status = 'POSTED' AND NOT is_opening AND date >= ? AND date <= ?", companyID, startOfMonth, endOfMonth).
 			Select("COALESCE(SUM(total_amount), 0)").Scan(&mPurchases)
 
 		chartData = append(chartData, MonthlyMetric{

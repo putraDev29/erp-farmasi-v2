@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 	"github.com/jung-kurt/gofpdf"
 )
 
@@ -36,25 +37,60 @@ type outDoc struct {
 	PDF                 []byte
 }
 
-// pbfPrintInfo: kop faktur PBF (sama dengan cetakan faktur dot matrix).
-func pbfPrintInfo() gin.H {
-	return gin.H{
-		"name":        "PT. BERKAT JAYA PHARMA",
-		"address":     "JL. KARYA BARU NO. 43 PTK",
-		"pbf_license": "IZIN PBF: 91201151705760001",
-		"phone":       "HP: 085345445718",
-		"npwp":        "NPWP: 83.957.105.7-701.000",
-		"cdob_cert":   "Sertifikat CDOB: CDOB2352/R/4-59333/01/2025",
-		"pharmacist": gin.H{
-			"name": "APT. RAIF UMBARA, S.FARM",
-			"sipa": "SIPA: 500.16/11151/SIPA/125270016/DPMTSP/SP/2025",
-		},
-		"bank_accounts": []string{
+// Data resmi PT Berkat Jaya Pharma yang belum punya kolom di Pengaturan Perusahaan.
+const bjpLicense = "81201151705760001"
+
+func isBJP(co *models.Company) bool {
+	return strings.Contains(strings.ToUpper(co.Name), "BERKAT JAYA PHARMA")
+}
+
+// unitAtBranch: identitas unit untuk dokumen + nomor izinnya (SIA / Izin PBF, sudah berlabel).
+// Apotek memakai data cabang (alamat, telepon, apoteker) bila diisi; PBF memakai Pengaturan Perusahaan.
+func unitAtBranch(db *gorm.DB, co *models.Company, branchID uuid.UUID) (models.Company, string) {
+	u := *co
+	var br models.Branch
+	db.Where("id = ? AND company_id = ?", branchID, co.ID).Limit(1).Find(&br)
+	if u.BusinessType == "PBF" {
+		switch {
+		case br.LicenseNo != "":
+			return u, "Izin PBF: " + br.LicenseNo
+		case isBJP(co):
+			return u, "Izin PBF: " + bjpLicense
+		}
+		return u, ""
+	}
+	if br.Address != "" {
+		u.Address = br.Address
+	}
+	if br.Phone != "" {
+		u.Phone = br.Phone
+	}
+	if br.PharmacistName != "" {
+		u.APJName, u.APJSIPA = br.PharmacistName, br.PharmacistSIPA
+	}
+	if br.LicenseNo != "" {
+		return u, "SIA: " + br.LicenseNo
+	}
+	return u, ""
+}
+
+// unitPrintInfo: kop faktur sesuai unit usaha. Rekening bank & sertifikat CDOB hanya milik PT Berkat Jaya Pharma.
+func unitPrintInfo(db *gorm.DB, co *models.Company, branchID uuid.UUID) gin.H {
+	u, license := unitAtBranch(db, co, branchID)
+	info := gin.H{"name": u.Name, "address": u.Address, "phone": "Telp: " + dashIf(u.Phone), "npwp": "NPWP: " + dashIf(u.TaxNumber),
+		"pharmacist": gin.H{"name": u.APJName, "sipa": "SIPA: " + dashIf(u.APJSIPA)}}
+	if license != "" {
+		info["pbf_license"] = license
+	}
+	if isBJP(co) {
+		info["cdob_cert"] = "Sertifikat CDOB: CDOB2352/R/4-59333/01/2025"
+		info["bank_accounts"] = []string{
 			"Rekening Bank MANDIRI PT. BERKAT JAYA PHARMA no.rek 146-00-1236866-3",
 			"Rekening Bank BRI PT. BERKAT JAYA PHARMA no.rek 0071-01-002042-56-2",
 			"Rekening Bank BCA PT. BERKAT JAYA PHARMA no.rek 6465337900",
-		},
+		}
 	}
+	return info
 }
 
 type pdfDoc struct {
@@ -243,20 +279,7 @@ func saleDoc(co *models.Company, id uuid.UUID) (*outDoc, error) {
 	if isCancelledStatus(s.Status) {
 		return nil, errors.New("Faktur " + s.InvoiceNo + " sudah dibatalkan, tidak bisa dikirim")
 	}
-	info := pbfPrintInfo()
-	if co.BusinessType != "PBF" {
-		info = gin.H{"name": co.Name, "address": co.Address, "phone": "Telp: " + dashIf(co.Phone), "npwp": "NPWP: " + dashIf(co.TaxNumber),
-			"pharmacist": gin.H{"name": co.APJName, "sipa": "SIPA: " + dashIf(co.APJSIPA)}}
-		var br models.Branch
-		if database.DB.Where("id = ?", s.BranchID).Limit(1).Find(&br).RowsAffected > 0 {
-			if br.Address != "" {
-				info["address"] = br.Address
-			}
-			if br.PharmacistName != "" {
-				info["pharmacist"] = gin.H{"name": br.PharmacistName, "sipa": "SIPA: " + dashIf(br.PharmacistSIPA)}
-			}
-		}
-	}
+	info := unitPrintInfo(database.DB, co, s.BranchID)
 	str := func(k string) string { v, _ := info[k].(string); return v }
 	party, phone, addr, npwp := "UMUM", "", "", ""
 	if s.Customer != nil {
@@ -528,20 +551,17 @@ func spDoc(co *models.Company, id uuid.UUID, supplierID *uuid.UUID) (*outDoc, er
 		title = "SURAT PESANAN"
 	}
 	// Kop sama dengan tampilan Dokumen SP
-	name, addr := co.Name, co.Address
-	contact, license := "Telp: "+dashIf(co.Phone), "NPWP: "+dashIf(co.TaxNumber)
+	unit, izin := unitAtBranch(database.DB, co, po.BranchID)
+	name, addr := unit.Name, unit.Address
+	contact, license := "Telp: "+dashIf(unit.Phone), "NPWP: "+dashIf(unit.TaxNumber)
+	if izin != "" {
+		license += "  |  " + izin
+	}
 	city := ""
-	if co.BusinessType == "PBF" {
-		name, addr, city = "PT BERKAT JAYA PHARMA", "Jl. Karya Baru No. 43 Pontianak Selatan", "Pontianak, "
-		contact, license = "Telp: 0561-572028 / 0561-8178650  |  Fax: 0561-572028", "NPWP: 63.957.195.7.701.000  |  Izin PBF: 81201151705760001"
+	if isBJP(co) {
+		city = "Pontianak, "
 	}
-	apj, sipa := po.APJName, po.APJSIPANo
-	if apj == "" {
-		apj = co.APJName
-	}
-	if sipa == "" {
-		sipa = co.APJSIPA
-	}
+	apj, sipa := poPharmacist(&unit, po.APJName, po.APJSIPANo)
 
 	d := newPDF()
 	d.SetFont("Times", "B", 15)

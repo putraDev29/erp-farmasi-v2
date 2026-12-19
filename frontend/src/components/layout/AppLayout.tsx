@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { useAuthStore } from "@/lib/auth-store";
-import { useAccess } from "@/lib/access";
+import { isUnavailablePath, useAccess } from "@/lib/access";
 import { IdleLogout } from "./IdleLogout";
 import { ChangePasswordForm } from "./ChangePassword";
 
@@ -139,7 +139,17 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
       <div className={`flex-1 ${sidebarOpen ? "md:pl-52" : "pl-0"} flex flex-col h-full min-w-0 transition-[padding] duration-200 ease-in-out overflow-hidden`}>
         <Header onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
         <main className="p-1 sm:p-2 flex-1 w-full flex flex-col min-h-0 mx-auto overflow-hidden">
-          {pageAllowed ? (
+          {isUnavailablePath(pathname || "") ? (
+            <div className="flex-1 flex items-center justify-center p-6">
+              <div className="max-w-sm text-center bg-white border border-slate-200 rounded-xl p-6 shadow-xs">
+                <div className="text-sm font-bold text-slate-800 mb-1">Belum tersedia</div>
+                <p className="text-xs text-slate-500 mb-4">Fitur ini belum berfungsi, jadi disembunyikan dari menu.</p>
+                <button onClick={() => router.push("/dashboard")} className="px-3 py-1.5 rounded-lg bg-[#00c875] text-white text-xs font-bold">
+                  Kembali ke Home
+                </button>
+              </div>
+            </div>
+          ) : pageAllowed ? (
             children
           ) : !access.ready ? (
             <div className="flex-1 flex items-center justify-center text-xs text-slate-400">Memeriksa hak akses...</div>

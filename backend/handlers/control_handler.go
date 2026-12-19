@@ -437,8 +437,8 @@ func (h *ControlHandler) Alerts(c *gin.Context) {
 	if s := salesScopeOf(c); s != nil {
 		var names []string
 		limit := time.Now().AddDate(0, 0, 30)
-		database.DB.Raw(`SELECT x.name FROM customers x WHERE x.company_id = ? AND x.deleted_at IS NULL AND (x.sia_expiry_date <= ? OR x.apj_sipa_expiry_date <= ?) AND ?
-			ORDER BY LEAST(COALESCE(x.sia_expiry_date, '9999-12-31'), COALESCE(x.apj_sipa_expiry_date, '9999-12-31'))`, companyID, limit, limit, s.customer("x")).Scan(&names)
+		database.DB.Raw(`SELECT x.name FROM customers x WHERE x.company_id = ? AND x.deleted_at IS NULL AND (x.sia_expiry_date <= ? OR x.apjs_ip_a_expiry_date <= ?) AND ?
+			ORDER BY LEAST(COALESCE(x.sia_expiry_date, '9999-12-31'), COALESCE(x.apjs_ip_a_expiry_date, '9999-12-31'))`, companyID, limit, limit, s.customer("x")).Scan(&names)
 		if n := len(names); n > 0 {
 			if n > 5 {
 				names = names[:5]
@@ -520,14 +520,14 @@ func (h *ControlHandler) Alerts(c *gin.Context) {
 	// Izin pelanggan (PBF)
 	type lic struct {
 		Name string
-		SIA  *time.Time
-		SIPA *time.Time
+		SIA  *time.Time `gorm:"column:sia"`
+		SIPA *time.Time `gorm:"column:sipa"`
 	}
 	var lics []lic
 	limit := now.AddDate(0, 0, 30)
-	database.DB.Raw(`SELECT name, sia_expiry_date AS sia, apj_sipa_expiry_date AS sipa FROM customers
-		WHERE company_id = ? AND deleted_at IS NULL AND ((sia_expiry_date IS NOT NULL AND sia_expiry_date <= ?) OR (apj_sipa_expiry_date IS NOT NULL AND apj_sipa_expiry_date <= ?))
-		ORDER BY LEAST(COALESCE(sia_expiry_date, '9999-12-31'), COALESCE(apj_sipa_expiry_date, '9999-12-31'))`, companyID, limit, limit).Scan(&lics)
+	database.DB.Raw(`SELECT name, sia_expiry_date AS sia, apjs_ip_a_expiry_date AS sipa FROM customers
+		WHERE company_id = ? AND deleted_at IS NULL AND ((sia_expiry_date IS NOT NULL AND sia_expiry_date <= ?) OR (apjs_ip_a_expiry_date IS NOT NULL AND apjs_ip_a_expiry_date <= ?))
+		ORDER BY LEAST(COALESCE(sia_expiry_date, '9999-12-31'), COALESCE(apjs_ip_a_expiry_date, '9999-12-31'))`, companyID, limit, limit).Scan(&lics)
 	if len(lics) > 0 {
 		a := alert{Kind: "LICENSE", Level: "warning", Title: fmt.Sprintf("%d pelanggan izinnya habis / segera habis (30 hari)", len(lics)), Link: "/master/customers", Count: len(lics)}
 		for i, l := range lics {
@@ -542,6 +542,24 @@ func (h *ControlHandler) Alerts(c *gin.Context) {
 			a.Samples = append(a.Samples, fmt.Sprintf("%s · %s %s", l.Name, what, d.Format("02-01-2006")))
 		}
 		alerts = append(alerts, a)
+	}
+
+	names5 := func(list []string) []string { return list[:min(5, len(list))] }
+	if !isApotekCompany(database.DB, companyID) {
+		var blank []string
+		database.DB.Raw(`SELECT name FROM customers WHERE company_id = ? AND deleted_at IS NULL AND is_active = true AND is_pharmacy_facility = true
+			AND (sia_expiry_date IS NULL OR apjs_ip_a_expiry_date IS NULL) ORDER BY name`, companyID).Scan(&blank)
+		if n := len(blank); n > 0 {
+			alerts = append(alerts, alert{Kind: "LICENSE_EMPTY", Level: "warning", Title: fmt.Sprintf("%d pelanggan belum diisi masa berlaku SIA / SIPA", n), Link: "/master/customers", Count: n, Samples: names5(blank)})
+		}
+	}
+	// Izin supplier: tanggal terdekat dari Izin PBF, CDOB, dan SIPA
+	var supLic []string
+	database.DB.Raw(`SELECT name || ' · ' || to_char(LEAST(pbf_license_expiry_date, cdob_license_expiry_date, apjs_ip_a_expiry_date), 'DD-MM-YYYY') FROM suppliers
+		WHERE company_id = ? AND deleted_at IS NULL AND is_active = true AND LEAST(pbf_license_expiry_date, cdob_license_expiry_date, apjs_ip_a_expiry_date) <= ?
+		ORDER BY LEAST(pbf_license_expiry_date, cdob_license_expiry_date, apjs_ip_a_expiry_date)`, companyID, limit).Scan(&supLic)
+	if n := len(supLic); n > 0 {
+		alerts = append(alerts, alert{Kind: "SUPPLIER_LICENSE", Level: "warning", Title: fmt.Sprintf("%d supplier izinnya habis / segera habis (30 hari)", n), Link: "/master/suppliers", Count: n, Samples: names5(supLic)})
 	}
 
 	// Pajak Masukan Coretax yang belum cocok dengan pembelian
@@ -697,13 +715,13 @@ func (h *ControlHandler) Consolidated(c *gin.Context) {
 				SUM(CASE WHEN a.type = 'REVENUE' AND (a.subtype = 'OTHER_INCOME' OR a.code LIKE '7-%') THEN je.credit - je.debit
 				         WHEN a.type = 'EXPENSE' AND (a.subtype = 'OTHER_EXPENSE' OR a.code LIKE '8-%') THEN je.credit - je.debit ELSE 0 END) AS other_net
 			FROM journal_entries je JOIN journals j ON j.id = je.journal_id JOIN accounts a ON a.id = je.account_id
-			WHERE j.status = 'POSTED' AND j.deleted_at IS NULL AND je.deleted_at IS NULL AND a.is_header = false
-			  AND a.type IN ('REVENUE','EXPENSE') AND j.date >= ? AND j.date < ?
+			WHERE j.status = 'POSTED' AND j.deleted_at IS NULL AND je.deleted_at IS NULL
+			  AND `+notClosingJournal("j")+` AND a.type IN ('REVENUE','EXPENSE') AND j.date >= ? AND j.date < ?
 			GROUP BY j.branch_id)
 		SELECT co.id AS company_id, co.name AS company_name, co.business_type, b.id AS branch_id, b.name AS branch_name,
-		COALESCE((SELECT COUNT(*) FROM sales s WHERE s.branch_id = b.id AND s.deleted_at IS NULL AND s.status <> 'CANCELLED' AND s.date >= ? AND s.date < ?),0) AS sales_count,
+		COALESCE((SELECT COUNT(*) FROM sales s WHERE s.branch_id = b.id AND s.deleted_at IS NULL AND NOT s.is_opening AND s.status <> 'CANCELLED' AND s.date >= ? AND s.date < ?),0) AS sales_count,
 		COALESCE(mv.revenue,0) AS revenue, COALESCE(mv.cogs,0) AS cogs, COALESCE(mv.expense,0) AS expense, COALESCE(mv.other_net,0) AS other_net,
-		COALESCE((SELECT SUM(p.total_amount) FROM purchases p WHERE p.branch_id = b.id AND p.deleted_at IS NULL AND p.status <> 'CANCELLED' AND p.date >= ? AND p.date < ?),0) AS purchases,
+		COALESCE((SELECT SUM(p.total_amount) FROM purchases p WHERE p.branch_id = b.id AND p.deleted_at IS NULL AND NOT p.is_opening AND p.status <> 'CANCELLED' AND p.date >= ? AND p.date < ?),0) AS purchases,
 		COALESCE((SELECT SUM(s.remaining_amount) FROM sales s WHERE s.branch_id = b.id AND s.deleted_at IS NULL AND s.status <> 'CANCELLED'),0) AS receivable,
 		COALESCE((SELECT SUM(p.remaining_amount) FROM purchases p WHERE p.branch_id = b.id AND p.deleted_at IS NULL AND p.status <> 'CANCELLED'),0) AS payable,
 		COALESCE((SELECT SUM(sb.qty * sb.avg_cost) FROM stock_balances sb JOIN warehouses w ON w.id = sb.warehouse_id WHERE w.branch_id = b.id AND w.deleted_at IS NULL),0) AS stock_value
