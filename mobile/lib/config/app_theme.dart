@@ -20,6 +20,10 @@ class AppTheme {
   static const Color success = Color(0xFF16A34A); // Emerald-600
   static const Color warning = Color(0xFFD97706); // Amber-600
   static const Color error = Color(0xFFE11D48); // Rose-600
+
+  /// Judul AppBar berlatar putih. Tema memberi judul warna putih (untuk header hijau) dan itu MENGALAHKAN foregroundColor,
+  /// jadi AppBar putih wajib memakai gaya ini agar judulnya terlihat.
+  static const TextStyle darkTitle = TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textPrimary);
   static const Color info = Color(0xFF0284C7);
 
   static const Color border = Color(0xFFCBD5E1); // Slate-300

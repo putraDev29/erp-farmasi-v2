@@ -550,6 +550,10 @@ func init() {
 		txt("supplier", "Supplier", 150, "Nama atau kode supplier yang sudah ada").special(),
 		{Key: "DistributionChannel", Header: "Saluran", Kind: impEnum, Help: "Kosong = Semua.", Enum: [][]string{{"ALL", "Semua"}, {"PBF_ONLY", "Khusus PBF"}, {"APOTEK_ONLY", "Khusus Apotek"}}},
 		txt("Rack", "Rak", 100, ""),
+		{Key: "TaxType", Header: "Jenis Pajak", Kind: impEnum, Help: "Kosong = tidak diubah (item baru: Non Pajak).", Alias: []string{"Pajak", "Tipe Pajak"}, Enum: [][]string{
+			{"NON_PAJAK", "Non Pajak", "Non-Pajak"}, {"PPN_11", "PPN 11%", "PPN 11"}, {"PPN_12", "PPN 12%", "PPN 12"}, {"PAJAK_FINAL", "Pajak Final"}}},
+		num("TaxIncludePercent", "Pajak Include %", 100, "Persen pajak yang sudah termasuk di harga (0 sampai 100)", "Pajak Include", "PPN Include"),
+		txt("Notes", "Keterangan", 500, "Catatan tambahan item (bentuk kemasan dan sejenisnya)", "Catatan"),
 		num("MinStock", "Stok Minimum", 9_999_999_999, "Dalam satuan terkecil", "Min Stok"),
 		num("buy", "Harga Beli", importMoneyMax, "Harga beli satuan di baris ini", "Harga Pokok").special(),
 	}

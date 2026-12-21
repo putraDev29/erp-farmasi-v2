@@ -82,6 +82,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         appBar: AppBar(
           automaticallyImplyLeading: false,
           backgroundColor: Colors.white,
+        titleTextStyle: AppTheme.darkTitle,
           foregroundColor: AppTheme.textPrimary,
           title: const Text('Ganti Password', style: TextStyle(fontWeight: FontWeight.bold)),
         ),

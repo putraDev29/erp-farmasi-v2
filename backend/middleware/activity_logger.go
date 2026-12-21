@@ -56,6 +56,8 @@ var auditResources = []auditRes{
 	{"/purchases/coretax", "AKUNTANSI", "PAJAK MASUKAN", "Pajak Masukan Coretax", "coretax_input_invoices", "tax_invoice_no"},
 	{"/purchases", "TRANSAKSI", "PEMBELIAN", "Pembelian", "purchases", "invoice_no"},
 	// Persediaan & produksi
+	{"/stock-app/opname", "TRANSAKSI", "STOK OPNAME", "Stok Opname (HP)", "stock_opnames", "opname_no"},
+	{"/stock-app/barcode", "MASTER", "BARCODE OBAT", "Barcode Obat (HP)", "", ""},
 	{"/inventory/quarantine", "TRANSAKSI", "KARANTINA STOK", "Karantina Stok", "", ""},
 	{"/inventory/cost-corrections", "TRANSAKSI", "KOREKSI NILAI", "Koreksi Nilai Persediaan", "cost_corrections", "doc_no"},
 	{"/inventory/fix-balances", "TRANSAKSI", "PERBAIKAN SALDO", "Pelengkapan Kartu Stok", "", ""},
@@ -137,6 +139,7 @@ var auditVerbs = map[string][2]string{
 	"claim": {"AMBIL TUGAS", "Ambil tugas"}, "release": {"LEPAS TUGAS", "Lepas tugas"}, "assign": {"TUGASKAN", "Tugaskan picker"},
 	"handover": {"SERAH PENGIRIMAN", "Serah ke Pengiriman"}, "finish": {"SELESAI", "Selesai tahap"}, "revise": {"UPDATE", "Ubah jumlah"},
 	"active": {"UPDATE", "Ubah status aktif"}, "permissions": {"UPDATE", "Ubah hak akses"}, "tax-invoice": {"UPDATE", "Ubah nomor faktur pajak"},
+	"count": {"HITUNG", "Hitung"}, "void": {"BATAL", "Batalkan hitungan"}, "recount": {"HITUNG ULANG", "Hitung ulang baris"},
 	"reopen": {"UPDATE", "Buka kembali"}, "close": {"PROSES", "Tutup"}, "convert-to-invoice": {"PROSES", "Jadikan faktur"},
 }
 
@@ -186,7 +189,7 @@ func auditDiff(before, after map[string]interface{}) (string, string) {
 // Login, authenticator, dan logout dicatat sendiri oleh handler; scan per barang ada di jejak picking.
 func auditSkip(path string) bool {
 	return path == "/health" || strings.HasPrefix(path, "/uploads") || strings.HasPrefix(path, "/auth/") || strings.HasPrefix(path, "/security/") ||
-		strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/fulfillment/print-jobs/") || strings.HasSuffix(path, "/scan") || strings.HasSuffix(path, "/parse")
+		strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/fulfillment/print-jobs/") || strings.HasSuffix(path, "/scan") || strings.HasSuffix(path, "/parse") || strings.HasSuffix(path, "/resolve")
 }
 
 func auditResourceFor(path string) *auditRes {
@@ -297,6 +300,9 @@ func ActivityLoggerMiddleware() gin.HandlerFunc {
 			category, entity, label = res.category, res.entity, res.label
 		}
 		action, desc := auditAction(method, c.FullPath(), label)
+		if note := c.GetString("audit_note"); note != "" { // rincian yang hanya diketahui handler (jumlah, batch, barcode)
+			desc += ": " + cutRunes(note, 300)
+		}
 		if strings.Contains(path, "import") {
 			category, action, desc = "IMPOR", "IMPORT", "Impor data "+label
 		}

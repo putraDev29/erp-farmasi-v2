@@ -3,11 +3,13 @@ import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../auth/login_screen.dart';
+import '../driver/driver_main_screen.dart';
 import 'purchase_receive_list_screen.dart';
 import '../../services/notification_service.dart';
 import '../fulfillment/cancel_alert_screen.dart';
 import '../fulfillment/picking_tab.dart';
 import 'return_tab.dart';
+import '../stock/stock_hub_tab.dart';
 
 class WarehouseMainScreen extends StatefulWidget {
   const WarehouseMainScreen({super.key});
@@ -23,7 +25,7 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     NotificationService.start();
     // Peringatan merah "item dibatalkan" muncul di layar mana pun
     WidgetsBinding.instance.addPostFrameCallback((_) => CancelAlert.start());
@@ -234,6 +236,7 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
                 ],
               ),
               actions: [
+                const MyDeliveryButton(),
                 IconButton(
                   icon: const Icon(Icons.logout_rounded, size: 21, color: AppTheme.textSecondary),
                   tooltip: 'Keluar Akun',
@@ -314,6 +317,17 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
                             ],
                           ),
                         ),
+                        Tab(
+                          iconMargin: EdgeInsets.zero,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.fact_check_rounded, size: 16),
+                              SizedBox(width: 4),
+                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Stok'))),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -327,6 +341,7 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
               PickingTab(),
               PurchaseReceiveListScreen(),
               ReturnTab(),
+              StockHubTab(),
             ],
           ),
         ),

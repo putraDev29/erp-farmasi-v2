@@ -607,7 +607,18 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
   const saveMutation = useMutation({
     mutationFn: async (payload: any) => {
       if (isEdit && initialData?.id) {
-        return await api.put(`/products/${initialData.id}`, payload);
+        try {
+          return await api.put(`/products/${initialData.id}`, payload);
+        } catch (e: any) {
+          // Isi satuan / satuan terkecil berubah pada item yang sudah punya stok: tampilkan peringatan, lanjut bila disetujui
+          if (e?.response?.status === 409 && e.response?.data?.code === "UNIT_CHANGE_CONFIRM") {
+            if (window.confirm(e.response.data.message)) {
+              return await api.put(`/products/${initialData.id}`, payload, { headers: { "X-Confirm-Unit-Change": "true" } });
+            }
+            throw new Error("Perubahan satuan dibatalkan");
+          }
+          throw e;
+        }
       } else {
         return await api.post("/products", payload);
       }
@@ -630,7 +641,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
       }
     },
     onError: (err: any) => {
-      setErrorMsg(err.response?.data?.message || "Gagal menyimpan data item");
+      setErrorMsg(err.response?.data?.message || err.message || "Gagal menyimpan data item");
     },
   });
 
@@ -1131,10 +1142,10 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                 </button>
               </div>
               <div className="mt-2 inline-block p-2 border border-slate-200 rounded bg-white">
-                <BarcodeImage value={barcode || (code && code.toUpperCase() !== "AUTO" ? code : "")} height={45} />
+                {barcode ? <BarcodeImage value={barcode} height={45} /> : <span className="text-xs text-slate-400">Belum ada barcode</span>}
               </div>
               {!barcode && (
-                <p className="text-[10px] text-slate-500 mt-1">Jika dikosongkan, barcode otomatis = kode item saat disimpan.</p>
+                <p className="text-[10px] text-slate-500 mt-1">Jika dikosongkan, barcode didaftarkan petugas dengan scan di HP gudang (tab Stok).</p>
               )}
             </div>
 

@@ -87,6 +87,7 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	query := database.DB.Model(&models.Product{}).
 		Where("company_id = ?", companyID).
 		Preload("Category").Preload("SubCategory").Preload("Brand").Preload("BaseUnit").
+		Preload("Conversions", "deleted_at IS NULL").Preload("Conversions.FromUnit"). // untuk tampilan stok dalam Box + satuan terkecil
 		Preload("Supplier").Preload("StockBalances", "warehouse_id IN (?)", viewWarehouseIDs(c))
 
 	if search != "" {
@@ -334,11 +335,9 @@ func (h *MasterHandler) CreateProduct(c *gin.Context) {
 	}
 	product.Code = strings.TrimSpace(product.Code)
 
-	// Barcode default = kode item yang digenerate
+	// Barcode: kosong tetap kosong
 	product.Barcode = strings.TrimSpace(product.Barcode)
-	if product.Barcode == "" {
-		product.Barcode = product.Code
-	}
+	// Barcode kosong tetap kosong: belum terdaftar, diisi petugas lewat scan HP (bukan diisi kode item)
 
 	if rejectDuplicateCode(c, &models.Product{}, companyID, product.Code, uuid.Nil, "item") ||
 		rejectDuplicateBarcode(c, companyID, product.Barcode, uuid.Nil) {
@@ -391,12 +390,17 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 		payload.Code = existing.Code
 	}
 	payload.Barcode = strings.TrimSpace(payload.Barcode)
-	if payload.Barcode == "" {
-		payload.Barcode = payload.Code
-	}
 	if rejectDuplicateCode(c, &models.Product{}, companyID, payload.Code, id, "item") ||
 		rejectDuplicateBarcode(c, companyID, payload.Barcode, id) {
 		return
+	}
+
+	// Isi satuan / satuan terkecil berubah pada item yang sudah punya stok: minta persetujuan dulu (X-Confirm-Unit-Change)
+	if c.GetHeader(confirmUnitChangeHeader) != "true" {
+		if msg := unitChangeWarning(database.DB, &existing, &payload); msg != "" {
+			c.JSON(http.StatusConflict, gin.H{"success": false, "code": "UNIT_CHANGE_CONFIRM", "message": msg})
+			return
+		}
 	}
 
 	tx := database.DB.Begin()

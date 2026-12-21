@@ -562,6 +562,7 @@ class _FulfillmentScanScreenState extends State<FulfillmentScanScreen> {
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: Colors.white,
+        titleTextStyle: AppTheme.darkTitle,
         foregroundColor: AppTheme.textPrimary,
         elevation: 0,
         titleSpacing: 0,

@@ -184,6 +184,10 @@ func (r *importRun) importItem(g *importItemGroup, res *importResult, barcodes, 
 		v, ok := val(col.Key)
 		if !ok {
 			if col.Need && !col.Special && found == nil {
+				if col.Key == "Weight" && r.noWeight {
+					res.Notes = append(res.Notes, "Berat belum diisi (migrasi), lengkapi di Master Item > Berat")
+					continue
+				}
 				return fmt.Errorf("%s wajib diisi untuk item baru", col.Header)
 			}
 			continue
@@ -197,6 +201,10 @@ func (r *importRun) importItem(g *importItemGroup, res *importResult, barcodes, 
 		if ch := setImportField(pv, col, v); ch != "" {
 			changes, fields = append(changes, ch), append(fields, col.Key)
 		}
+	}
+	if contains(fields, "Notes") { // form item memakai satu isian Keterangan untuk catatan dan deskripsi
+		p.Description = p.Notes
+		fields = append(fields, "Description")
 	}
 	if sold := p.DistributionChannel != "PBF_ONLY"; contains(fields, "DistributionChannel") && sold != p.IsSoldInPharmacy {
 		p.IsSoldInPharmacy = sold
@@ -234,7 +242,7 @@ func (r *importRun) importItem(g *importItemGroup, res *importResult, barcodes, 
 		if u.conv != nil {
 			old = u.conv.Barcode
 		}
-		if u.barcode == "" && u.conv == nil && strings.TrimSpace(old) == "" {
+		if u.barcode == "" && u.conv == nil && strings.TrimSpace(old) == "" && !r.noCodeBC {
 			u.barcode = p.Code
 		}
 		if u.barcode == "" || importKey(u.barcode) == importKey(old) {

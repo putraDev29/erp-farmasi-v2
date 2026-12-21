@@ -225,6 +225,8 @@ type Customer struct {
 	Phone             string     `gorm:"size:30" json:"phone"`
 	Email             string     `gorm:"size:100" json:"email"`
 	Address           string     `gorm:"type:text" json:"address"`
+	Latitude          *float64   `json:"latitude"`  // titik tujuan antar; diisi lewat menu Pengiriman / HP pengantar
+	Longitude         *float64   `json:"longitude"`
 	City              string     `gorm:"size:100" json:"city"`
 	Province          string     `gorm:"size:100" json:"province"`
 	ContactPerson     string     `gorm:"size:100" json:"contact_person"`

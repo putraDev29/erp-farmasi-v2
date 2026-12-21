@@ -192,6 +192,7 @@ class _SalesShipmentDetailScreenState extends State<SalesShipmentDetailScreen> {
       appBar: AppBar(
         elevation: 0,
         backgroundColor: Colors.white,
+        titleTextStyle: AppTheme.darkTitle,
         foregroundColor: AppTheme.textPrimary,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

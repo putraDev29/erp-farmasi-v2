@@ -127,6 +127,8 @@ func MigrateDB(db *gorm.DB) error {
 		&models.ProductBatch{},
 		&models.StockOpname{},
 		&models.StockOpnameItem{},
+		&models.StockOpnameCount{},
+		&models.BarcodeClaim{},
 		&models.WarehouseTransfer{},
 		&models.StockQuarantineLog{},
 		&models.CostCorrection{},

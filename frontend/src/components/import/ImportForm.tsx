@@ -51,6 +51,8 @@ export function ImportForm({ base, refsLabel = "", canUpdate = true }: { base: s
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const seq = useRef(0);
+  const migrate = useRef(false); // mode migrasi item: berat boleh kosong (SuperAdmin) & barcode kosong tetap kosong
+  const [migrateOn, setMigrateOn] = useState(false);
 
   const { data: info, error: infoError } = useQuery<Info>({
     queryKey: ["import-info", base],
@@ -64,6 +66,10 @@ export function ImportForm({ base, refsLabel = "", canUpdate = true }: { base: s
     fd.append("sheet", sheet);
     fd.append("update", String(upd));
     fd.append("create_refs", String(refs));
+    if (migrate.current) {
+      fd.append("allow_no_weight", "true");
+      fd.append("empty_barcode", "true");
+    }
     return fd;
   };
 
@@ -186,6 +192,21 @@ export function ImportForm({ base, refsLabel = "", canUpdate = true }: { base: s
                 />
                 <span>Perbarui data yang sudah ada</span>
               </label>}
+              {base.includes("/item") && (
+                <label className="flex items-center gap-1.5 cursor-pointer" title="Untuk memindahkan data obat dari aplikasi lama: berat boleh kosong (hanya SuperAdmin) dan barcode yang kosong dibiarkan kosong untuk didaftarkan lewat scan HP">
+                  <input
+                    type="checkbox"
+                    checked={migrateOn}
+                    disabled={!!busy}
+                    onChange={(e) => {
+                      migrate.current = e.target.checked;
+                      setMigrateOn(e.target.checked);
+                      if (file) read(file, preview?.sheet || "", update, createRefs);
+                    }}
+                  />
+                  <span>Mode migrasi (berat boleh kosong, barcode dikosongkan)</span>
+                </label>
+              )}
               {refsLabel && (
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input

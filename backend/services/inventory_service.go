@@ -109,6 +109,9 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 	if params.Qty <= 0 {
 		return nil, nil, errors.New("kuantitas mutasi harus lebih besar dari 0")
 	}
+	if err := OpnameFreezeCheck(tx, params.WarehouseID, params.ProductID, params.DocType); err != nil {
+		return nil, nil, err
+	}
 	// Mutasi stok selalu milik cabang pemilik gudang (bukan sekadar cabang user yang login)
 	var whBranch models.Warehouse
 	if err := tx.Select("id", "branch_id").First(&whBranch, "id = ?", params.WarehouseID).Error; err == nil && whBranch.BranchID != uuid.Nil {

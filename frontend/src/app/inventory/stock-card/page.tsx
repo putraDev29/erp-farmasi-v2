@@ -49,6 +49,10 @@ const DOC_TYPE_LABEL: Record<string, string> = {
 const docTypeLabel = (t?: string) =>
   t ? DOC_TYPE_LABEL[t] || t.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : "-";
 
+// Nomor batch buatan sistem (stok awal migrasi / penerimaan tanpa batch) bukan batch asli: dikosongkan di kartu stok.
+const PLACEHOLDER_BATCH = ["MIGRASI", "DEFAULT"];
+const realBatch = (b?: string) => (b && !PLACEHOLDER_BATCH.includes(b.trim().toUpperCase()) ? b : "");
+
 export default function StockCardPage() {
   const router = useRouter();
   const [productCodeInput, setProductCodeInput] = useState("");
@@ -98,6 +102,21 @@ export default function StockCardPage() {
       const res = await api.get("/products?page_size=200");
       return res.data?.data?.items || [];
     },
+  });
+
+  // Pencarian di jendela pilih obat ke server (daftar awal hanya 200 item, padahal master bisa ribuan)
+  const [pickerDebounced, setPickerDebounced] = useState("");
+  useEffect(() => {
+    const h = setTimeout(() => setPickerDebounced(pickerSearch.trim()), 300);
+    return () => clearTimeout(h);
+  }, [pickerSearch]);
+  const { data: pickerResults = [], isFetching: pickerLoading } = useQuery({
+    queryKey: ["stock-card-picker", pickerDebounced],
+    queryFn: async () => {
+      const res = await api.get(`/products?search=${encodeURIComponent(pickerDebounced)}&page_size=50`);
+      return res.data?.data?.items || [];
+    },
+    enabled: isItemPickerOpen && !labelMatches,
   });
 
   // Set default product if none selected
@@ -213,9 +232,29 @@ export default function StockCardPage() {
       setSelectedProduct(match);
       setProductCodeInput(match.code);
       setSelectedMovement(null);
+      return;
+    }
+    // Tidak ada di 200 item pertama: cari ke seluruh master
+    let hits: any[] = [];
+    try {
+      const res = await api.get(`/products?search=${encodeURIComponent(cleanCode)}&page_size=20`);
+      hits = res.data?.data?.items || [];
+    } catch {
+      /* diabaikan: dianggap tidak ketemu */
+    }
+    const exactHit = hits.find((p: any) => [p.barcode, p.code, p.sku].some((v) => v && String(v).toLowerCase() === cleanCode));
+    if (exactHit || hits.length === 1) {
+      const p = exactHit || hits[0];
+      setSelectedProduct(p);
+      setProductCodeInput(p.code);
+      setSelectedMovement(null);
+    } else if (hits.length > 1) {
+      setLabelMatches(null);
+      setPickerSearch(raw);
+      setIsItemPickerOpen(true);
     } else {
       setProductCodeInput(scannedCode);
-      alert(`Item dengan barcode "${scannedCode}" tidak ditemukan.`);
+      alert(`Item "${scannedCode}" tidak ditemukan di master item.`);
     }
   };
 
@@ -576,7 +615,7 @@ export default function StockCardPage() {
                         </div>
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 font-mono font-semibold text-slate-700">
-                        {m.batch_number || "-"}
+                        {realBatch(m.batch_number)}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 font-mono text-slate-700">
                         {m.expired_date ? formatDateOnly(m.expired_date) : "-"}
@@ -726,14 +765,17 @@ export default function StockCardPage() {
               autoFocus
             />
             <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded">
-              {(labelMatches || products)
-                .filter(
-                  (p: any) =>
-                    p.name.toLowerCase().includes(pickerSearch.toLowerCase()) ||
-                    p.code.toLowerCase().includes(pickerSearch.toLowerCase()) ||
-                    (p.barcode && p.barcode.includes(pickerSearch))
-                )
-                .map((p: any) => (
+              {pickerLoading && !labelMatches && <div className="p-3 text-center text-slate-400">Mencari…</div>}
+              {!pickerLoading && (labelMatches || pickerResults).length === 0 && <div className="p-3 text-center text-slate-400">Tidak ada item yang cocok.</div>}
+              {(labelMatches
+                ? labelMatches.filter(
+                    (p: any) =>
+                      p.name.toLowerCase().includes(pickerSearch.toLowerCase()) ||
+                      p.code.toLowerCase().includes(pickerSearch.toLowerCase()) ||
+                      (p.barcode && p.barcode.includes(pickerSearch))
+                  )
+                : pickerResults
+              ).map((p: any) => (
                   <div
                     key={p.id}
                     onClick={() => {

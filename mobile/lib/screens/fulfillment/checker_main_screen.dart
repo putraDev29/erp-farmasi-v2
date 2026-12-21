@@ -7,6 +7,7 @@ import '../auth/login_screen.dart';
 import 'cancel_alert_screen.dart';
 import 'fulfillment_history_screen.dart';
 import 'fulfillment_queue_screen.dart';
+import '../stock/stock_hub_tab.dart';
 import '../../services/notification_service.dart';
 
 /// Beranda user Checker: antrian nota yang sudah dipick dan menunggu pengecekan.
@@ -20,11 +21,12 @@ class CheckerMainScreen extends StatelessWidget {
     CheckerCancelAlert.start(); // idempoten
     final name = auth.user?.fullName ?? 'Checker';
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         backgroundColor: AppTheme.background,
         appBar: AppBar(
           backgroundColor: Colors.white,
+        titleTextStyle: AppTheme.darkTitle,
           foregroundColor: AppTheme.textPrimary,
           elevation: 0,
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -70,12 +72,18 @@ class CheckerMainScreen extends StatelessWidget {
                   child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [Icon(Icons.history_rounded, size: 18), SizedBox(width: 6), Text('Riwayat')])),
+              Tab(
+                  height: 44,
+                  child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [Icon(Icons.fact_check_rounded, size: 18), SizedBox(width: 6), Text('Stok')])),
             ],
           ),
         ),
         body: const TabBarView(children: [
           FulfillmentQueueView(stage: 'CHECK'),
           FulfillmentHistoryView(stage: 'CHECK'),
+          StockHubTab(canVerify: true),
         ]),
       ),
     );

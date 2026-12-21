@@ -513,10 +513,10 @@ export default function SalesInvoicesPage() {
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Cetak</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200 text-center">Status Faktur</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Picker</th>
-              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title="Dari picker mengambil nota sampai selesai picking">Durasi Ambil</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title="Dari picker mengambil nota sampai selesai picking">Durasi Picker</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Checker</th>
-              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title={CHECKER_TIME_HINT}>Waktu Kirim Checker</th>
-              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title={DELIVERY_TIME_HINT}>Waktu Pengiriman</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title={CHECKER_TIME_HINT}>Durasi Checker</th>
+              <th className="py-0.5 px-2.5 border-r border-slate-200 text-right" title={DELIVERY_TIME_HINT}>Durasi Pengiriman</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">Keterangan</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">User Buat</th>
               <th className="py-0.5 px-2.5 border-r border-slate-200">User Ubah</th>

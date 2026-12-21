@@ -13,6 +13,7 @@ import '../../config/api_config.dart';
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_client.dart';
+import '../../services/checkin_place.dart';
 import '../../services/notification_service.dart';
 import '../../services/scan_feedback.dart';
 import '../../widgets/weight.dart';
@@ -22,6 +23,8 @@ import '../fulfillment/label_camera_screen.dart';
 /// Satu tujuan antar = satu surat jalan (bisa beberapa faktur).
 class DeliveryStop {
   final String deliveryNo, customer, address, phone;
+  String customerId = '';
+  double? lat, lng; // titik lokasi pelanggan
   final DateTime? receivedAt;
   final DateTime? pickedUpAt; // sopir scan Ambil Barang
   final bool done; // foto bukti sudah diupload
@@ -43,6 +46,9 @@ class DeliveryStop {
           () => DeliveryStop._(no, '${r['customer_name'] ?? ''}', '${r['customer_address'] ?? ''}', '${r['customer_phone'] ?? ''}',
               DateTime.tryParse('${r['received_date'] ?? ''}')?.toLocal(), DateTime.tryParse('${r['picked_up_at'] ?? ''}')?.toLocal(),
               '${r['proof_urls'] ?? ''}'.isNotEmpty, [], weightNum(r['actual_weight'])));
+      stop.customerId = '${r['customer_id'] ?? ''}';
+      stop.lat = (r['customer_lat'] as num?)?.toDouble();
+      stop.lng = (r['customer_lng'] as num?)?.toDouble();
       stop.invoices.add('${r['invoice_no'] ?? ''}');
       stop.totalWeight += weightNum(r['total_weight']);
       stop.weightMissing += weightNum(r['weight_missing']).toInt();
@@ -85,6 +91,7 @@ class DriverMainScreen extends StatelessWidget {
         backgroundColor: AppTheme.background,
         appBar: AppBar(
           backgroundColor: Colors.white,
+        titleTextStyle: AppTheme.darkTitle,
           foregroundColor: AppTheme.textPrimary,
           elevation: 0,
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -95,20 +102,21 @@ class DriverMainScreen extends StatelessWidget {
           ]),
           actions: [IconButton(icon: const Icon(Icons.logout_rounded, size: 22), tooltip: 'Keluar Akun', onPressed: () => _logout(context, auth))],
         ),
-        body: const _DriverHome(),
+        body: const DriverHome(),
     );
   }
 }
 
-/// HP sopir: satu layar saja. Daftar kiriman hari ini, Scan Ambil Barang, Upload Bukti Antar.
-class _DriverHome extends StatefulWidget {
-  const _DriverHome();
+/// Daftar kiriman hari ini, Scan Ambil Barang, Upload Bukti Antar.
+/// Dipakai HP sopir, dan petugas gudang yang ditunjuk sebagai pengantar.
+class DriverHome extends StatefulWidget {
+  const DriverHome({super.key});
 
   @override
-  State<_DriverHome> createState() => _DriverHomeState();
+  State<DriverHome> createState() => _DriverHomeState();
 }
 
-class _DriverHomeState extends State<_DriverHome> with WidgetsBindingObserver {
+class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   List<DeliveryStop>? _stops;
   String _error = '';
   StreamSubscription? _sub;
@@ -361,13 +369,9 @@ class _DriverHomeState extends State<_DriverHome> with WidgetsBindingObserver {
                   tooltip: 'Telepon',
                   onPressed: () => _open(Uri(scheme: 'tel', path: s.phone.replaceAll(RegExp(r'[^0-9+]'), ''))),
                   icon: const Icon(Icons.phone_outlined, color: AppTheme.primaryDark)),
-            if (!s.done && s.address.isNotEmpty)
-              IconButton(
-                  tooltip: 'Peta',
-                  onPressed: () => _open(Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': s.address})),
-                  icon: const Icon(Icons.map_outlined, color: AppTheme.primaryDark)),
           ]),
           Text(s.address.isEmpty ? 'Alamat belum diisi' : s.address, style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary)),
+          if (!s.done) DestinationButtons(stop: s, onSaved: _load),
           const SizedBox(height: 4),
           Text('Invoice: ${s.invoices.join(', ')}\n${s.deliveryNo}\n${s.weightText}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
           const SizedBox(height: 8),
@@ -417,6 +421,154 @@ class _DriverHomeState extends State<_DriverHome> with WidgetsBindingObserver {
               child: TextButton(onPressed: () => _failed(s), child: const Text('Gagal antar', style: TextStyle(color: AppTheme.error))),
             ),
         ]),
+      ),
+    );
+  }
+}
+
+/// Navigasi ke tujuan (titik lokasi, atau alamat bila titik belum ada) + simpan titik saat berada di lokasi.
+class DestinationButtons extends StatefulWidget {
+  final DeliveryStop stop;
+  final VoidCallback onSaved;
+  const DestinationButtons({super.key, required this.stop, required this.onSaved});
+
+  @override
+  State<DestinationButtons> createState() => _DestinationButtonsState();
+}
+
+class _DestinationButtonsState extends State<DestinationButtons> {
+  bool _busy = false;
+
+  void _snack(String text, {bool ok = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: ok ? AppTheme.success : AppTheme.error));
+  }
+
+  Future<void> _navigate() async {
+    final s = widget.stop;
+    final to = s.lat != null && s.lng != null ? '${s.lat},${s.lng}' : s.address;
+    var ok = false;
+    try {
+      ok = await launchUrl(Uri.https('www.google.com', '/maps/dir/', {'api': '1', 'destination': to}), mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!ok && mounted) _snack('Peta tidak bisa dibuka di HP ini');
+  }
+
+  Future<void> _save() async {
+    final s = widget.stop;
+    setState(() => _busy = true);
+    try {
+      final p = await CheckInPlace.current();
+      if (!mounted) return;
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Simpan titik ${s.customer}?', style: const TextStyle(fontSize: 16)),
+          content: Text('Pastikan Anda sedang berada di tempat tujuan.\n\n'
+              '${p.address.isEmpty ? '${p.latitude}, ${p.longitude}' : p.address}\nKetelitian sekitar ${p.accuracy.round()} meter'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+      final res = await ApiClient.post('${ApiConfig.fulfillment}/ship/location',
+          body: {'customer_id': s.customerId, 'latitude': p.latitude, 'longitude': p.longitude}, timeout: const Duration(seconds: 20));
+      if (mounted) _snack('${res['message'] ?? 'Tersimpan'}', ok: true);
+      widget.onSaved();
+    } catch (e) {
+      if (mounted) _snack(_err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.stop;
+    final pinned = s.lat != null && s.lng != null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (pinned || s.address.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _navigate,
+          icon: const Icon(Icons.navigation_rounded, size: 20),
+          label: Text(pinned ? 'Navigasi ke lokasi' : 'Cari alamat di Maps'),
+        ),
+      ],
+      TextButton.icon(
+        onPressed: _busy ? null : _save,
+        icon: const Icon(Icons.my_location_rounded, size: 18),
+        label: Text(_busy ? 'Mencari lokasi...' : (pinned ? 'Perbarui titik (saya di lokasi)' : 'Simpan titik lokasi (saya di lokasi)')),
+      ),
+    ]);
+  }
+}
+
+/// Tombol "Antaran Saya" di aplikasi Gudang, dengan jumlah antaran yang belum selesai.
+class MyDeliveryButton extends StatefulWidget {
+  const MyDeliveryButton({super.key});
+
+  @override
+  State<MyDeliveryButton> createState() => _MyDeliveryButtonState();
+}
+
+class _MyDeliveryButtonState extends State<MyDeliveryButton> with WidgetsBindingObserver {
+  int _count = 0;
+  StreamSubscription? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sub = NotificationService.events.listen((_) => _load());
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await ApiClient.get('${ApiConfig.fulfillment}/my-deliveries?tab=shipping').timeout(const Duration(seconds: 20));
+      final n = DeliveryStop.fromRows((res['data'] as List?) ?? []).where((s) => !s.done).length;
+      if (mounted) setState(() => _count = n);
+    } catch (_) {} // angka lama dibiarkan; layar antaran menampilkan pesan salahnya
+  }
+
+  Future<void> _open() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => Scaffold(
+              backgroundColor: AppTheme.background,
+              appBar: AppBar(
+                backgroundColor: Colors.white,
+                titleTextStyle: AppTheme.darkTitle,
+                foregroundColor: AppTheme.textPrimary,
+                title: const Text('Antaran Saya'),
+              ),
+              body: const DriverHome(),
+            )));
+    if (mounted) _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Antaran Saya',
+      onPressed: _open,
+      icon: Badge(
+        isLabelVisible: _count > 0,
+        label: Text('$_count'),
+        child: const Icon(Icons.local_shipping_outlined, size: 23, color: AppTheme.textSecondary),
       ),
     );
   }
@@ -580,28 +732,13 @@ class _DeliveryListViewState extends State<DeliveryListView> with WidgetsBinding
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.success)),
           ]),
         ] else ...[
-          if (s.address.isNotEmpty || s.phone.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Row(children: [
-              if (s.address.isNotEmpty)
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _open(Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': s.address})),
-                    icon: const Icon(Icons.map_outlined, size: 20),
-                    label: const Text('Peta'),
-                  ),
-                ),
-              if (s.address.isNotEmpty && s.phone.isNotEmpty) const SizedBox(width: 10),
-              if (s.phone.isNotEmpty)
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _open(Uri(scheme: 'tel', path: s.phone.replaceAll(RegExp(r'[^0-9+]'), ''))),
-                    icon: const Icon(Icons.phone_outlined, size: 20),
-                    label: const Text('Telepon'),
-                  ),
-                ),
-            ]),
-          ],
+          DestinationButtons(stop: s, onSaved: _load),
+          if (s.phone.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () => _open(Uri(scheme: 'tel', path: s.phone.replaceAll(RegExp(r'[^0-9+]'), ''))),
+              icon: const Icon(Icons.phone_outlined, size: 20),
+              label: const Text('Telepon'),
+            ),
           const SizedBox(height: 10),
           SizedBox(
             height: 56,
@@ -751,6 +888,7 @@ class _DeliveryConfirmScreenState extends State<DeliveryConfirmScreen> {
         backgroundColor: AppTheme.background,
         appBar: AppBar(
           backgroundColor: Colors.white,
+        titleTextStyle: AppTheme.darkTitle,
           foregroundColor: AppTheme.textPrimary,
           title: Text(widget.stop.customer, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
         ),

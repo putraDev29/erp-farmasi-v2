@@ -311,6 +311,7 @@ const menuItems: MenuItem[] = [
           { title: "Import Item Satuan", href: "/settings/import/item-units" },
           { title: "Import Item Jumlah", href: "/settings/import/item-quantity" },
           { title: "Import Item Level", href: "/settings/import/item-level" },
+          { title: "Import Stok Awal", href: "/settings/import/stok-awal" },
         ],
       },
       { title: "Pengaturan Database", href: "/settings/database" },

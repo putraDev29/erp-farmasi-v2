@@ -35,6 +35,9 @@ func m(mods ...string) []string { return mods }
 
 var fieldRoles = m("Gudang", "Checker", "Sopir", "Picker")
 
+// carrierRoles: pembawa barang di HP, termasuk Sales ("Dibawa Sales"). Handler membatasi ke antarannya sendiri.
+var carrierRoles = append(m("Sales"), fieldRoles...)
+
 var (
 	readSales     = m("Penjualan", "Pesanan Penjualan", "Bayar Piutang", "Retur Jual", "Kasir", "Picking & Cek Nota", "Pengiriman", "Stasiun Cetak Faktur", "Data Pengiriman", "Faktur Pajak Keluaran", "Insentif Sales")
 	readSO        = m("Pesanan Penjualan", "Penjualan", "Kasir", "Picking & Cek Nota", "Pengiriman", "Stasiun Cetak Faktur", "Data Pengiriman")
@@ -70,11 +73,15 @@ var apiRules = []apiRule{
 	{pat: "/fulfillment/settings", anyR: true, write: writeFulfill, roles: fieldRoles},
 	{pat: "/fulfillment/drivers", any: true},
 	{pat: "/fulfillment/workers", any: true},
+	{pat: "/fulfillment/ship/proof", write: writeFulfill, act: "open", roles: carrierRoles},
+	{pat: "/fulfillment/ship/cancel", write: writeFulfill, act: "open", roles: carrierRoles},
+	{pat: "/fulfillment/ship/location", write: writeFulfill, act: "open", roles: carrierRoles},
 	{pat: "/fulfillment", read: readFulfill, write: writeFulfill, act: "open", roles: fieldRoles},
 	{pat: "/warehouse/returns", read: m("Retur Jual", "Retur Beli"), roles: fieldRoles},
 
 	// --- Master data: GET dipakai sebagai pilihan di banyak form → cukup login ---
 	{pat: "/products/apply-margin-profit", write: m("Daftar Item"), act: "edit"},
+	{pat: "/products/export", read: m("Daftar Item")},
 	{pat: "/products/weights", read: m("Daftar Item"), write: m("Daftar Item"), act: "edit"},
 	{pat: "/products/barcode-import", write: m("Daftar Item", "Item Baru"), act: "create"},
 	{pat: "/products/upload", write: m("Daftar Item", "Item Baru"), act: "open"},
@@ -173,6 +180,8 @@ var apiRules = []apiRule{
 	{pat: "/inventory/transfers/*/receive", write: m("Transfer Item"), act: "edit"},
 	{pat: "/inventory/transfers", read: m("Transfer Item"), write: m("Transfer Item")},
 	{pat: "/inventory/initial-stock", read: m("Saldo Awal Item"), write: m("Saldo Awal Item")},
+	{pat: "/stock-app", read: m("Daftar Item", "Stok Opname"), write: m("Daftar Item", "Stok Opname"), act: "open", roles: fieldRoles},
+	{pat: "/inventory/opname/*/items/*/recount", write: m("Stok Opname"), act: "edit"},
 	{pat: "/inventory/opname/*/approve", write: m("Persetujuan Stok Opname"), act: "edit"},
 	{pat: "/inventory/opname/*/reject", write: m("Persetujuan Stok Opname"), act: "edit"},
 	{pat: "/inventory/opname/*/submit", write: m("Stok Opname"), act: "edit"},

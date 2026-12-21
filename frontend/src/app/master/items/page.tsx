@@ -30,9 +30,47 @@ import {
 import { api, formatCurrency } from "@/lib/api";
 import { MasterToolbarButtons } from "@/components/common/MasterToolbarButtons";
 import ImportBarcodeModal from "@/components/master/ImportBarcodeModal";
+import BarcodeClaimsModal from "@/components/master/BarcodeClaimsModal";
 import ItemWeightModal from "@/components/master/ItemWeightModal";
 import { fmtWeight } from "@/components/common/Weight";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
+
+// Stok dalam satuan terkecil dipecah ke satuan besar: 2.270 Tablet (Box isi 100) → "22 Box 70 Tablet".
+// Satuan besar dipakai dari yang terbesar; sisa selalu dalam satuan terkecil. Stok minus atau tanpa satuan besar tidak dipecah.
+function stockBreakdown(item: any, stock: number): string {
+  const base = item.base_unit?.code || item.base_unit?.name || "PCS";
+  const units = ((item.conversions || []) as any[])
+    .filter((c) => Number(c.multiplier) > 1)
+    .map((c) => ({ name: c.from_unit?.code || c.from_unit?.name || "?", mult: Number(c.multiplier) }))
+    .sort((a, b) => b.mult - a.mult);
+  if (!units.length || !(stock > 0)) return "";
+  let rest = Math.round(stock * 10000) / 10000;
+  const parts: string[] = [];
+  for (const u of units) {
+    const n = Math.floor(rest / u.mult + 1e-9);
+    if (n > 0) {
+      parts.push(`${n.toLocaleString("id-ID")} ${u.name}`);
+      rest = Math.round((rest - n * u.mult) * 10000) / 10000;
+    }
+  }
+  if (rest > 0 || parts.length === 0) parts.push(`${(Math.round(rest * 100) / 100).toLocaleString("id-ID")} ${base}`);
+  return parts.join(" ");
+}
+
+// Label PPN item: jenis pajak + persen include. Persen tanpa jenis (mis. 10% dari data lama) ditampilkan apa adanya agar kelihatan perlu dicek.
+function taxLabel(item: any): React.ReactNode {
+  const pct = Number(item.tax_include_percent || 0);
+  switch (item.tax_type) {
+    case "PPN_11":
+      return "PPN 11%";
+    case "PPN_12":
+      return "PPN 12%";
+    case "PAJAK_FINAL":
+      return "Pajak Final";
+  }
+  if (pct > 0) return <span className="text-amber-700" title="Persen pajak ada tetapi jenis pajak belum dipilih">{pct}% (jenis belum dipilih)</span>;
+  return <span className="text-slate-400">Non Pajak</span>;
+}
 
 export default function ItemListPage() {
   const router = useRouter();
@@ -91,6 +129,7 @@ export default function ItemListPage() {
   // Modal states for extra toolbar buttons
   const [showUnitCheckModal, setShowUnitCheckModal] = useState(false);
   const [showBarcodeImport, setShowBarcodeImport] = useState(false);
+  const [showBarcodeClaims, setShowBarcodeClaims] = useState(false);
   const [showWeights, setShowWeights] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showApplyMarginModal, setShowApplyMarginModal] = useState(false);
@@ -597,6 +636,36 @@ export default function ItemListPage() {
 
                 <button
                   type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await api.get("/products/export", { responseType: "blob" });
+                      const url = URL.createObjectURL(res.data);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = "master-obat.xlsx";
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    } catch {
+                      alert("Gagal mengekspor master obat");
+                    }
+                  }}
+                  className="h-6 px-3 bg-white hover:bg-slate-50 border border-slate-300 rounded text-slate-700 text-xs font-semibold transition shadow-2xs flex items-center gap-1"
+                  title="Ekspor seluruh master obat (format impor Item Level, bisa diimpor kembali)"
+                >
+                  <span>Ekspor Excel</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowBarcodeClaims(true)}
+                  className="h-6 px-3 bg-white hover:bg-slate-50 border border-slate-300 rounded text-slate-700 text-xs font-semibold transition shadow-2xs flex items-center gap-1"
+                  title="Kemajuan barcode dan usulan dari HP gudang (setujui / tolak / selesaikan konflik)"
+                >
+                  <span>Usulan Barcode</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setShowBarcodeImport(true)}
                   className="h-6 px-3 bg-white hover:bg-slate-50 border border-slate-300 rounded text-slate-700 text-xs font-semibold transition shadow-2xs flex items-center gap-1"
                   title="Impor barcode kemasan pabrik (per satuan) lewat Excel"
@@ -671,7 +740,9 @@ export default function ItemListPage() {
                 <th className="py-2 px-3 border-r border-slate-300 text-right">HPP Rata-rata (AVG)</th>
                 {/* Column 13: Harga Jual */}
                 <th className="py-2 px-3 border-r border-slate-300 text-right">Harga Jual</th>
-                {/* Column 14: Keterangan */}
+                {/* Column 14: PPN */}
+                <th className="py-2 px-3 border-r border-slate-300" title="Jenis pajak item (PPN) dan persen pajak yang termasuk di harga">PPN</th>
+                {/* Column 15: Keterangan */}
                 <th className="py-2 px-3">Keterangan</th>
               </tr>
             </thead>
@@ -679,14 +750,14 @@ export default function ItemListPage() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={15} className="py-16 text-center text-slate-500">
+                  <td colSpan={16} className="py-16 text-center text-slate-500">
                     <div className="w-7 h-7 border-3 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
                     <span className="font-medium text-xs">Memuat daftar item...</span>
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={15} className="py-16 text-center text-slate-400">
+                  <td colSpan={16} className="py-16 text-center text-slate-400">
                     <p className="font-semibold text-xs text-slate-600">Tidak ada data item yang sesuai filter.</p>
                     <p className="text-[11px] text-slate-400 mt-1">Coba ubah kata kunci atau bersihkan parameter pencarian.</p>
                     <button
@@ -737,7 +808,7 @@ export default function ItemListPage() {
 
                       {/* Column 3: Barcode */}
                       <td className="py-1 px-2 border-r border-slate-200 bg-white">
-                        <BarcodeImage value={item.barcode || item.code || ""} height={18} moduleWidth={0.8} />
+                        {item.barcode ? <BarcodeImage value={item.barcode} height={18} moduleWidth={0.8} /> : <span className="text-[10px] text-slate-400">Belum ada</span>}
                       </td>
 
                       {/* Column 4: SKU */}
@@ -755,6 +826,7 @@ export default function ItemListPage() {
                         currentStock <= 0 ? "text-slate-400" : currentStock <= (item.min_stock || 0) ? "text-amber-600" : "text-slate-800"
                       }`}>
                         {currentStock.toFixed(2)}
+                        {stockBreakdown(item, currentStock) && <div className="text-[10px] font-sans font-normal text-slate-500 whitespace-nowrap">= {stockBreakdown(item, currentStock)}</div>}
                       </td>
 
                       {/* Column 7: Satuan */}
@@ -796,8 +868,13 @@ export default function ItemListPage() {
                         {formatCurrency(item.selling_price || 0)}
                       </td>
 
-                      {/* Column 14: Keterangan */}
-                      <td className="py-1.5 px-3 text-slate-500 truncate max-w-xs">
+                      {/* Column 14: PPN */}
+                      <td className="py-1.5 px-3 border-r border-slate-200 whitespace-nowrap text-slate-700">
+                        {taxLabel(item)}
+                      </td>
+
+                      {/* Column 15: Keterangan */}
+                      <td className="py-1.5 px-3 text-slate-500 truncate max-w-xs" title={item.notes || item.description || ""}>
                         {item.notes || item.description || "-"}
                       </td>
                     </tr>
@@ -898,6 +975,9 @@ export default function ItemListPage() {
         <ItemWeightModal onClose={() => setShowWeights(false)} onDone={() => {
           ["products", "products-list", "unit-weights"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
         }} />
+      )}
+      {showBarcodeClaims && (
+        <BarcodeClaimsModal onClose={() => setShowBarcodeClaims(false)} onDone={() => queryClient.invalidateQueries({ queryKey: ["products"] })} />
       )}
       {showBarcodeImport && (
         <ImportBarcodeModal onClose={() => setShowBarcodeImport(false)} onDone={() => queryClient.invalidateQueries({ queryKey: ["products"] })} />

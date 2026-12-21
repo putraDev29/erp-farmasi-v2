@@ -179,11 +179,21 @@ func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
 		CategoryID  *uuid.UUID  `json:"category_id"`
 		Rack        string      `json:"rack"`
 		ProductIDs  []uuid.UUID `json:"product_ids"`
+		Kind        string      `json:"kind"`         // BIASA (bawaan) atau SALDO_AWAL
+		FreezeStock *bool       `json:"freeze_stock"` // bawaan true: obat di lembar dibekukan sampai selesai
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data stock opname tidak valid", err.Error())
 		return
 	}
+	kind := "BIASA"
+	if req.Kind == "SALDO_AWAL" {
+		kind = "SALDO_AWAL"
+	} else if req.Kind != "" && req.Kind != "BIASA" {
+		utils.SendError(c, http.StatusBadRequest, "Jenis opname tidak dikenal", nil)
+		return
+	}
+	freeze := req.FreezeStock == nil || *req.FreezeStock
 	var op models.StockOpname
 	ok := stockTx(c, func(tx *gorm.DB) error {
 		wh, err := companyWarehouse(tx, companyID, req.WarehouseID)
@@ -213,13 +223,16 @@ func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
 		}
 		if len(scope) == 0 {
 			scope = []string{"Semua stok"}
+			if kind == "SALDO_AWAL" {
+				scope = []string{"Saldo awal persediaan"}
+			}
 		}
 		no, err := services.GenerateDocNumber(tx, companyID, "OP")
 		if err != nil {
 			return err
 		}
 		scopeText := []rune(strings.Join(scope, ", "))
-		op = models.StockOpname{CompanyID: companyID, BranchID: wh.BranchID, WarehouseID: wh.ID, OpnameNo: no, Date: docDate(req.Date), Status: opnameDraft,
+		op = models.StockOpname{CompanyID: companyID, BranchID: wh.BranchID, WarehouseID: wh.ID, OpnameNo: no, Date: docDate(req.Date), Status: opnameDraft, Kind: kind, FreezeStock: freeze,
 			Notes: strings.TrimSpace(req.Notes), Scope: string(scopeText[:min(len(scopeText), 200)]), CreatedBy: userID, CreatedByName: c.GetString("username")}
 		if err := tx.Create(&op).Error; err != nil {
 			return err
@@ -245,7 +258,7 @@ func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
 			append(append([]interface{}{}, base...), base...)...).Scan(&lines).Error; err != nil {
 			return err
 		}
-		if len(lines) == 0 && len(req.ProductIDs) == 0 {
+		if len(lines) == 0 && len(req.ProductIDs) == 0 && kind != "SALDO_AWAL" {
 			return docErr("Tidak ada stok pada pilihan ini")
 		}
 		items := make([]models.StockOpnameItem, 0, len(lines))
@@ -257,6 +270,11 @@ func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
 		}
 		if err := opnameOverlap(tx, &op, ids); err != nil {
 			return err
+		}
+		if freeze {
+			if err := opnameHeldCheck(tx, wh.ID, ids); err != nil {
+				return err
+			}
 		}
 		if len(items) == 0 {
 			return nil
@@ -280,6 +298,7 @@ type opnameInput struct {
 // saveOpnameItem menyimpan satu hitungan. fromExcel: dihitung sebelum diimpor, jadi dibandingkan dengan stok saat lembar dibuat;
 // bila stoknya sudah bergerak, baris ditandai harus dihitung ulang.
 func saveOpnameItem(tx *gorm.DB, c *gin.Context, op *models.StockOpname, in opnameInput, fromExcel bool) error {
+	wasCounted := false
 	var it models.StockOpnameItem
 	if in.ID != uuid.Nil {
 		if err := tx.Where("id = ? AND opname_id = ?", in.ID, op.ID).First(&it).Error; err != nil {
@@ -288,6 +307,7 @@ func saveOpnameItem(tx *gorm.DB, c *gin.Context, op *models.StockOpname, in opna
 			}
 			return err
 		}
+		wasCounted = !it.Uncounted
 		// Sudah dihitung di layar dan tidak diubah di Excel: hitungannya tetap berlaku
 		if fromExcel && !it.Uncounted && in.PhysicalQty != nil && math.Abs(*in.PhysicalQty-it.PhysicalQty) <= qtyEps && strings.TrimSpace(in.Notes) == it.Notes {
 			return nil
@@ -348,7 +368,32 @@ func saveOpnameItem(tx *gorm.DB, c *gin.Context, op *models.StockOpname, in opna
 		it.DifferenceQty = round4(it.PhysicalQty - it.SystemQty)
 		it.TotalVariance = round2(it.DifferenceQty * cost)
 	}
-	return tx.Omit(clause.Associations).Save(&it).Error
+	if wasCounted && in.PhysicalQty != nil {
+		it.Recounted = true // diubah setelah pernah dihitung = hitung ulang
+	}
+	if err := tx.Omit(clause.Associations).Save(&it).Error; err != nil {
+		return err
+	}
+	return syncWebCount(tx, c, op, &it, in.PhysicalQty)
+}
+
+// syncWebCount menjaga jumlah fisik = jumlah hitungan: isian dari web / Excel dicatat sebagai hitungan "WEB"
+// (selisihnya), sehingga hitungan HP berikutnya menambah, bukan menimpa, dan semuanya tetap bisa ditelusuri.
+func syncWebCount(tx *gorm.DB, c *gin.Context, op *models.StockOpname, it *models.StockOpnameItem, physical *float64) error {
+	if physical == nil {
+		return tx.Model(&models.StockOpnameCount{}).Where("item_id = ? AND voided_at IS NULL", it.ID).
+			Updates(map[string]interface{}{"voided_at": time.Now(), "voided_by": c.GetString("username"), "void_reason": "Dikosongkan dari web"}).Error
+	}
+	sum, _, err := stockCounts(tx, it.ID)
+	if err != nil {
+		return err
+	}
+	delta := round4(*physical - sum)
+	if math.Abs(delta) <= qtyEps {
+		return nil
+	}
+	uid, _ := c.MustGet("user_id").(uuid.UUID)
+	return tx.Create(&models.StockOpnameCount{OpnameID: op.ID, ItemID: it.ID, CounterID: uid, CounterName: c.GetString("username"), Qty: delta, InputQty: delta, Source: "WEB"}).Error
 }
 
 // PUT /inventory/opname/:id/items
@@ -577,6 +622,11 @@ func (h *InventoryHandler) SubmitStockOpname(c *gin.Context) {
 		if r.Recount > 0 {
 			return docErr(fmt.Sprintf("%d baris harus dihitung ulang karena stoknya bergerak sejak lembar dibuat", r.Recount))
 		}
+		if n, err := opnameBigDiffRows(tx, op.ID); err != nil {
+			return err
+		} else if n > 0 {
+			return docErr(fmt.Sprintf("%d baris selisihnya besar (20%% atau lebih dari stok sistem). Hitung ulang dulu (tombol Hitung Ulang) sebelum diajukan.", n))
+		}
 		return tx.Model(&op).Updates(map[string]interface{}{"status": opnameWaiting, "submitted_at": time.Now(), "submitted_by": userID,
 			"submitted_by_name": c.GetString("username"), "reject_note": ""}).Error
 	})
@@ -628,6 +678,14 @@ func (h *InventoryHandler) ApproveStockOpname(c *gin.Context) {
 			p := services.StockMutationParams{CompanyID: companyID, BranchID: op.BranchID, WarehouseID: op.WarehouseID, ProductID: it.ProductID, DocType: "OPNAME", DocNo: op.OpnameNo,
 				Qty: math.Abs(it.DifferenceQty), UnitCost: cost, BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate, CreatedBy: userID,
 				Notes: strings.TrimSpace(fmt.Sprintf("Stock Opname %s (sistem %g, fisik %g) %s", op.OpnameNo, it.SystemQty, it.PhysicalQty, it.Notes))}
+			if op.Kind == "SALDO_AWAL" {
+				if it.DifferenceQty < 0 {
+					return docErr(name + ": opname saldo awal tidak boleh mengurangi stok")
+				}
+				if cost <= 0 {
+					return docErr(name + ": harga beli belum diisi di master item, nilai persediaan awal tidak bisa dihitung")
+				}
+			}
 			value := p.Qty * cost
 			if it.DifferenceQty > 0 {
 				p.MovementType, p.ExactBatch = "IN", true
@@ -654,7 +712,11 @@ func (h *InventoryHandler) ApproveStockOpname(c *gin.Context) {
 			}
 		}
 		gain, loss = round2(gain), round2(loss)
-		if err := postStockDiffJournal(tx, companyID, op.BranchID, userID, time.Now(), "OPNAME", op.OpnameNo, "Penyesuaian Stock Opname "+op.OpnameNo, gain, loss); err != nil {
+		if op.Kind == "SALDO_AWAL" {
+			if err := postOpeningStockJournal(tx, companyID, op.BranchID, userID, time.Now(), op.OpnameNo, gain); err != nil {
+				return err
+			}
+		} else if err := postStockDiffJournal(tx, companyID, op.BranchID, userID, time.Now(), "OPNAME", op.OpnameNo, "Penyesuaian Stock Opname "+op.OpnameNo, gain, loss); err != nil {
 			return err
 		}
 		return tx.Model(&op).Updates(map[string]interface{}{"status": opnameDone, "approved_at": time.Now(), "approved_by_name": c.GetString("username"),
@@ -704,4 +766,48 @@ func (h *InventoryHandler) CancelStockOpname(c *gin.Context) {
 	if ok {
 		utils.SendSuccess(c, "Stock opname "+op.OpnameNo+" dibatalkan, stok tidak berubah", nil)
 	}
+}
+
+// opnameHeldCheck: obat yang sedang diambil Picker / menunggu cek Checker secara fisik sudah keluar rak
+// tetapi stoknya belum dipotong, sehingga tidak boleh dibekukan untuk dihitung.
+func opnameHeldCheck(tx *gorm.DB, warehouseID uuid.UUID, productIDs []uuid.UUID) error {
+	if len(productIDs) == 0 {
+		return nil
+	}
+	held, err := services.HeldByWarehouse(tx, productIDs)
+	if err != nil {
+		return err
+	}
+	for _, h := range held {
+		if h.WarehouseID == warehouseID && h.Qty > qtyEps {
+			var name string
+			_ = tx.Raw("SELECT name FROM products WHERE id = ?", h.ProductID).Scan(&name)
+			return docErr(fmt.Sprintf("%s sedang ditahan nota di Picker/Checker (%s). Selesaikan nota itu dulu atau pilih obat lain.", name, ffQty(h.Qty)))
+		}
+	}
+	return nil
+}
+
+// opnameBigDiffRows: baris dengan selisih besar (>= 20% stok sistem) yang belum dihitung ulang.
+func opnameBigDiffRows(tx *gorm.DB, opnameID uuid.UUID) (int64, error) {
+	var n int64
+	err := tx.Raw(`SELECT COUNT(*) FROM stock_opname_items WHERE opname_id = ? AND deleted_at IS NULL AND NOT uncounted AND NOT recounted
+		AND system_qty > 0 AND ABS(difference_qty) >= 1 AND ABS(difference_qty) / system_qty >= ?`, opnameID, opnameBigDiffRatio).Scan(&n).Error
+	return n, err
+}
+
+// postOpeningStockJournal: stok awal dari opname saldo awal → Debit Persediaan, Kredit Modal / saldo awal
+// (bukan Pendapatan Lain dan bukan pembelian), supaya persediaan tidak minus dan laba rugi tidak terganggu.
+func postOpeningStockJournal(tx *gorm.DB, companyID, branchID, userID uuid.UUID, date time.Time, opnameNo string, value float64) error {
+	if value <= 0 {
+		return nil
+	}
+	desc := "Saldo awal persediaan " + opnameNo
+	equity := services.ResolveSettingAccountCode(tx, companyID, "opening_stock_equity", "3-1000", "Modal Disetor", "EQUITY", "EQUITY", "CREDIT")
+	_, err := services.PostDoubleEntryJournal(tx, services.JournalPostParams{CompanyID: companyID, BranchID: branchID, Date: date, RefType: "OPNAME", RefNo: opnameNo, Description: desc, CreatedBy: userID,
+		Entries: []services.JournalEntryParam{
+			{AccountCode: services.InventoryAccountCode(tx, companyID), Debit: value, Description: desc},
+			{AccountCode: equity, Credit: value, Description: desc},
+		}})
+	return err
 }

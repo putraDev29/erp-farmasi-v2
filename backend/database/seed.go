@@ -367,6 +367,9 @@ func SeedInitialData(db *gorm.DB) error {
 		{"ASM001", "899123456999", "Paket P3K Apotek Lengkap", "RAKITAN_PROSES", "BOX", "Alat Kesehatan", "Kalbe Farma", "RAK-06", 45000, 45000, 75000, 10, ""},
 	}
 
+	if os.Getenv("SEED_DEMO") == "off" { // server uji / migrasi: tanpa item dan stok contoh
+		prods = nil
+	}
 	for _, p := range prods {
 		var prod models.Product
 		if err := db.Where("company_id = ? AND code = ?", company.ID, p.Code).First(&prod).Error; err != nil {
@@ -755,7 +758,9 @@ func SeedInitialData(db *gorm.DB) error {
 	}
 
 	// 25. Seed Ketoko Accounting Master & Transactions
-	SeedKetokoAccountingMaster(db, company.ID, branch.ID, adminUser.ID)
+	if os.Getenv("SEED_DEMO") != "off" {
+		SeedKetokoAccountingMaster(db, company.ID, branch.ID, adminUser.ID)
+	}
 
 	// 26. Sync existing purchases & supplier payments to CashTransactions (Kas Keluar)
 	SyncExistingPurchasesToCashTransactions(db)

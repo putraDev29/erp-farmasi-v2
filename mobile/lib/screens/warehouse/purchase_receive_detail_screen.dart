@@ -162,6 +162,7 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
       appBar: AppBar(
         elevation: 0,
         backgroundColor: Colors.white,
+        titleTextStyle: AppTheme.darkTitle,
         foregroundColor: AppTheme.textPrimary,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(p.invoiceNo, style: const TextStyle(fontFamily: 'monospace', fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),

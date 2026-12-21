@@ -65,6 +65,8 @@ type importRun struct {
 	kind        *importKind
 	update      bool // perbarui data yang sudah ada
 	createRefs  bool // buat jenis / merek / satuan / grup / wilayah yang belum ada
+	noCodeBC    bool // barcode kosong tetap kosong (tidak diisi kode item), untuk migrasi
+	noWeight    bool // migrasi: item baru boleh tanpa berat (hanya SuperAdmin / Owner), dilengkapi bertahap
 	byCode      map[string]importRecord
 	byName      map[string][]importRecord
 	fileCodes   map[string]bool
@@ -680,7 +682,8 @@ func (h *MasterHandler) runImport(c *gin.Context, apply bool) {
 	}
 
 	r := &importRun{c: c, companyID: c.MustGet("company_id").(uuid.UUID), userID: c.MustGet("user_id").(uuid.UUID), kind: k,
-		update: c.PostForm("update") == "true", createRefs: c.PostForm("create_refs") != "false",
+		update: c.PostForm("update") == "true", createRefs: c.PostForm("create_refs") != "false" || c.PostForm("empty_barcode") == "true", // mode migrasi: jenis / merek / satuan baru selalu dibuat
+		noWeight: c.PostForm("allow_no_weight") == "true" && isSuperCtx(c), noCodeBC: c.PostForm("empty_barcode") == "true",
 		done: map[uuid.UUID]int{}, refs: map[string]*importRefs{}, fileCodes: map[string]bool{}}
 	for _, l := range lines {
 		r.fileCodes[importKey(l.text("Code"))] = true

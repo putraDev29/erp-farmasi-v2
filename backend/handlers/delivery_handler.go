@@ -2,7 +2,8 @@ package handlers
 
 // Menu Pengiriman PBF: Siap Kirim → Kirim → konfirmasi diterima = Selesai. Foto bukti boleh ditambahkan, tidak wajib.
 //   DIAMBIL   : pelanggan ambil sendiri, isi nama pengambil saat itu juga → langsung Selesai
-//   SOPIR     : sopir scan label box di gudang (Ambil Barang) → upload foto surat jalan bertanda tangan → Selesai
+//   SOPIR     : sopir scan label box di gudang (Ambil Barang) → upload foto surat jalan bertanda tangan → Selesai.
+//               Bila tidak ada sopir, petugas Gudang / Picker boleh jadi pengantar (langkahnya sama).
 //   SALES     : dibawa langsung oleh sales, sales tekan Sudah Diterima + nama penerima di aplikasi Sales → Selesai
 //   EKSPEDISI : beberapa pelanggan dalam satu kiriman, Admin isi satu nomor resi → semua Selesai
 // Setiap pelanggan tetap punya surat jalan sendiri. Stok & jurnal sudah dibukukan saat lulus cek.
@@ -40,6 +41,9 @@ const (
 )
 
 const driverRoleSQL = "(UPPER(r.name) LIKE '%SOPIR%' OR UPPER(r.name) LIKE '%SUPIR%' OR UPPER(r.name) LIKE '%DRIVER%')"
+
+// carrierRoleSQL: pengantar "Dikirim ke Pelanggan": sopir, atau petugas Gudang / Picker sebagai pengganti.
+const carrierRoleSQL = "(" + driverRoleSQL + " OR UPPER(r.name) LIKE '%GUDANG%' OR UPPER(r.name) LIKE '%PICKER%')"
 
 // salesRoleSQL: sama dengan isUserSales (role mengandung SALES, bukan Admin).
 const salesRoleSQL = "(UPPER(r.name) LIKE '%SALES%' AND UPPER(r.name) NOT LIKE '%ADMIN%')"
@@ -174,19 +178,30 @@ func truncRunes(s string, n int) string {
 	return s
 }
 
-// GET /fulfillment/drivers[?type=SALES] — akun sopir (atau sales) aktif untuk dipilih saat Kirim.
+// carrierName: nama akun aktif yang memenuhi role pembawa; kosong = tidak boleh dipilih.
+func carrierName(companyID, userID uuid.UUID, roleSQL string) string {
+	var name string
+	database.DB.Raw(`SELECT COALESCE(NULLIF(u.full_name, ''), u.username) FROM users u JOIN user_roles ur ON ur.user_id = u.id
+		JOIN roles r ON r.id = ur.role_id AND r.deleted_at IS NULL
+		WHERE u.id = ? AND u.company_id = ? AND u.is_active = true AND u.deleted_at IS NULL AND `+roleSQL+" LIMIT 1", userID, companyID).Scan(&name)
+	return truncRunes(name, 100)
+}
+
+// GET /fulfillment/drivers[?type=SALES] — akun pengantar (atau sales) aktif untuk dipilih saat Kirim.
+// backup = bukan sopir (petugas Gudang / Picker).
 func (h *SalesHandler) GetDeliveryDrivers(c *gin.Context) {
 	rows := []struct {
-		ID   uuid.UUID `json:"id"`
-		Name string    `json:"name"`
+		ID     uuid.UUID `json:"id"`
+		Name   string    `json:"name"`
+		Backup bool      `json:"backup"`
 	}{}
-	roleSQL := driverRoleSQL
+	roleSQL, backupSQL := carrierRoleSQL, "NOT BOOL_OR("+driverRoleSQL+")"
 	if strings.EqualFold(c.Query("type"), dlvSales) {
-		roleSQL = salesRoleSQL
+		roleSQL, backupSQL = salesRoleSQL, "FALSE"
 	}
-	database.DB.Raw(`SELECT DISTINCT u.id, COALESCE(NULLIF(u.full_name, ''), u.username) AS name FROM users u
+	database.DB.Raw(`SELECT u.id, COALESCE(NULLIF(u.full_name, ''), u.username) AS name, `+backupSQL+` AS backup FROM users u
 		JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id AND r.deleted_at IS NULL
-		WHERE u.deleted_at IS NULL AND u.is_active = true AND u.company_id = ? AND `+roleSQL+` ORDER BY name`,
+		WHERE u.deleted_at IS NULL AND u.is_active = true AND u.company_id = ? AND `+roleSQL+` GROUP BY u.id ORDER BY backup, name`,
 		c.MustGet("company_id").(uuid.UUID)).Scan(&rows)
 	utils.SendSuccess(c, "Daftar pembawa barang", rows)
 }
@@ -199,6 +214,8 @@ type ffShipRow struct {
 	CustomerName       string     `json:"customer_name"`
 	CustomerAddress    string     `json:"customer_address"`
 	CustomerPhone      string     `json:"customer_phone"`
+	CustomerLat        *float64   `json:"customer_lat"`
+	CustomerLng        *float64   `json:"customer_lng"`
 	Status             string     `json:"status"`
 	TotalAmount        float64    `json:"total_amount"`
 	ItemCount          int        `json:"item_count"`
@@ -247,7 +264,7 @@ func shipRows(companyID uuid.UUID, tab string) *gorm.DB {
 		q = q.Where("s.fulfillment_status = 'SIAP_KIRIM' AND s.status NOT IN ('DIKIRIM', 'SELESAI', 'DITERIMA', 'CANCELLED')")
 	}
 	return q.Select(`s.id, s.invoice_no, s.date, s.customer_id, COALESCE(cu.name, '') AS customer_name, COALESCE(cu.address, '') AS customer_address,
-			COALESCE(cu.phone, '') AS customer_phone, s.status, s.total_amount, s.is_printed, COALESCE(sd.actual_weight, 0) AS actual_weight, ` + saleWeightSQL + `,
+			COALESCE(cu.phone, '') AS customer_phone, cu.latitude AS customer_lat, cu.longitude AS customer_lng, s.status, s.total_amount, s.is_printed, COALESCE(sd.actual_weight, 0) AS actual_weight, ` + saleWeightSQL + `,
 			(SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id AND si.deleted_at IS NULL) AS item_count,
 			(SELECT COUNT(*) FROM sales o WHERE s.ship_group_id IS NOT NULL AND o.ship_group_id = s.ship_group_id AND o.deleted_at IS NULL
 				AND COALESCE(o.fulfillment_status, '') <> 'SIAP_KIRIM' AND o.status NOT IN ` + saleSentOrCancelled + `) AS group_waiting,
@@ -421,16 +438,12 @@ func (h *SalesHandler) ShipFulfillment(c *gin.Context) {
 		}
 		courier, req.DriverID = "Diambil langsung", nil
 	case dlvDriver, dlvSales:
-		roleSQL, who := driverRoleSQL, "sopir"
+		roleSQL, who := carrierRoleSQL, "pengantar"
 		if dt == dlvSales {
 			roleSQL, who = salesRoleSQL, "sales"
 		}
 		if req.DriverID != nil {
-			courier = ""
-			database.DB.Raw(`SELECT COALESCE(NULLIF(u.full_name, ''), u.username) FROM users u JOIN user_roles ur ON ur.user_id = u.id
-				JOIN roles r ON r.id = ur.role_id AND r.deleted_at IS NULL
-				WHERE u.id = ? AND u.company_id = ? AND u.is_active = true AND u.deleted_at IS NULL AND `+roleSQL+" LIMIT 1", *req.DriverID, companyID).Scan(&courier)
-			courier = truncRunes(courier, 100)
+			courier = carrierName(companyID, *req.DriverID, roleSQL)
 		}
 		if courier == "" {
 			bad("Pilih " + who)
@@ -876,10 +889,10 @@ func (h *SalesHandler) PickupDelivery(c *gin.Context) {
 	d := dels[0]
 	switch {
 	case d.DeliveryType != dlvDriver:
-		utils.SendError(c, http.StatusBadRequest, "Kiriman "+d.Recipient+" bukan antaran sopir", nil)
+		utils.SendError(c, http.StatusBadRequest, "Kiriman "+d.Recipient+" bukan antaran perusahaan", nil)
 		return
 	case d.DriverID == nil || *d.DriverID != userID:
-		utils.SendError(c, http.StatusForbidden, "Kiriman "+d.Recipient+" untuk sopir "+d.Courier, nil)
+		utils.SendError(c, http.StatusForbidden, "Kiriman "+d.Recipient+" tugas "+d.Courier, nil)
 		return
 	case d.PickedUpAt != nil:
 		utils.SendSuccess(c, fmt.Sprintf("%s sudah diambil jam %s", d.Recipient, d.PickedUpAt.Format("15:04")), gin.H{"delivery_no": no})
@@ -892,7 +905,7 @@ func (h *SalesHandler) PickupDelivery(c *gin.Context) {
 	}
 	for i := range sales {
 		s := &sales[i]
-		desc := fmt.Sprintf("Barang %s (Surat Jalan %s) diambil sopir %s jam %s. Dalam Pengiriman.", s.InvoiceNo, no, who, now.Format("15:04"))
+		desc := fmt.Sprintf("Barang %s (Surat Jalan %s) diambil pengantar %s jam %s. Dalam Pengiriman.", s.InvoiceNo, no, who, now.Format("15:04"))
 		ffLog(tx, companyID, s.ID, nil, "", "PICKUP", "", "", 0, desc, userID)
 		if err := deliveryAudit(c, tx, s, "AMBIL BARANG", desc); err != nil {
 			utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan", err.Error())
@@ -905,10 +918,10 @@ func (h *SalesHandler) PickupDelivery(c *gin.Context) {
 	}
 	for _, s := range sales {
 		if s.SalesOrderID != nil {
-			pushCustomerOrder(*s.SalesOrderID, "dikirim", "Dibawa sopir "+who+", Surat Jalan "+no+".")
+			pushCustomerOrder(*s.SalesOrderID, "dikirim", "Diantar "+who+", Surat Jalan "+no+".")
 		}
 	}
-	pushFulfillmentWeb(sales[0].ID, "delivery_pickup", "diambil sopir "+who+" • "+no)
+	pushFulfillmentWeb(sales[0].ID, "delivery_pickup", "diambil "+who+" • "+no)
 	utils.SendSuccess(c, d.Recipient+": barang diambil, Dalam Pengiriman", gin.H{"delivery_no": no})
 }
 
@@ -1001,6 +1014,89 @@ func (h *SalesHandler) CancelDelivery(c *gin.Context) {
 		pushFulfillment(sales[0].ID, "delivery", userID, "Antaran dibatalkan\n"+d.Recipient+" • "+reason, *d.DriverID)
 	}
 	utils.SendSuccess(c, fmt.Sprintf("%d nota kembali ke Siap Kirim", len(sales)), nil)
+}
+
+// POST /fulfillment/ship/reassign {delivery_no, driver_id, reason} — ganti pengantar antaran yang belum selesai.
+// Surat jalan tetap; pengantar baru harus scan Ambil Barang sendiri.
+func (h *SalesHandler) ReassignDelivery(c *gin.Context) {
+	if !isFulfillmentAdmin(c) && !isUserGudang(c) {
+		utils.SendError(c, http.StatusForbidden, "Pengantar diganti oleh Admin / Gudang", nil)
+		return
+	}
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	userID := c.MustGet("user_id").(uuid.UUID)
+	var req struct {
+		DeliveryNo string    `json:"delivery_no"`
+		DriverID   uuid.UUID `json:"driver_id"`
+		Reason     string    `json:"reason"`
+	}
+	if c.ShouldBindJSON(&req) != nil || strings.TrimSpace(req.Reason) == "" {
+		utils.SendError(c, http.StatusBadRequest, "Pilih pengantar baru dan isi alasannya", nil)
+		return
+	}
+	name := carrierName(companyID, req.DriverID, carrierRoleSQL)
+	if name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Pilih pengantar baru", nil)
+		return
+	}
+	reason := truncRunes(strings.TrimSpace(req.Reason), 255)
+	tx := database.DB.Begin()
+	defer tx.Rollback()
+	dels, sales := lockDelivery(tx, companyID, strings.TrimSpace(req.DeliveryNo))
+	if len(dels) == 0 || len(sales) == 0 {
+		utils.SendError(c, http.StatusNotFound, "Pengiriman tidak ditemukan atau sudah dibatalkan", nil)
+		return
+	}
+	d := dels[0]
+	if d.DeliveryType != dlvDriver {
+		utils.SendError(c, http.StatusBadRequest, "Hanya antaran \"Dikirim ke Pelanggan\" yang pengantarnya bisa diganti", nil)
+		return
+	}
+	for _, s := range sales {
+		if s.Status != "DIKIRIM" || d.ProofAt != nil {
+			utils.SendError(c, http.StatusBadRequest, "Pengiriman sudah selesai", nil)
+			return
+		}
+	}
+	if d.DriverID != nil && *d.DriverID == req.DriverID {
+		utils.SendError(c, http.StatusBadRequest, name+" sudah menjadi pengantarnya", nil)
+		return
+	}
+	who, old := ffUserName(userID), d.Courier
+	err := func() error {
+		if err := tx.Model(&dels[0]).Updates(map[string]interface{}{
+			"driver_id": req.DriverID, "courier": name, "picked_up_at": nil,
+			"notes": d.Notes + " | Pengantar " + old + " diganti " + name + ": " + reason,
+		}).Error; err != nil {
+			return err
+		}
+		for i := range sales {
+			s := &sales[i]
+			if err := tx.Model(&models.Sale{}).Where("id = ?", s.ID).Update("delivery_courier", name).Error; err != nil {
+				return err
+			}
+			if s.SalesOrderID != nil {
+				if err := tx.Model(&models.SalesOrder{}).Where("id = ?", *s.SalesOrderID).Update("delivery_courier", name).Error; err != nil {
+					return err
+				}
+			}
+			desc := fmt.Sprintf("Pengantar %s (Surat Jalan %s) diganti dari %s ke %s oleh %s: %s", s.InvoiceNo, s.DeliveryOrderNo, old, name, who, reason)
+			ffLog(tx, companyID, s.ID, nil, "", "REASSIGN", "", "", 0, desc, userID)
+			if err := deliveryAudit(c, tx, s, "GANTI PENGANTAR", desc); err != nil {
+				return err
+			}
+		}
+		return tx.Commit().Error
+	}()
+	if err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengganti pengantar", err.Error())
+		return
+	}
+	pushFulfillment(sales[0].ID, "delivery", userID, "Antaran baru untuk Anda\n"+d.Recipient, req.DriverID)
+	if d.DriverID != nil {
+		pushFulfillment(sales[0].ID, "delivery", userID, "Antaran dipindahkan\n"+d.Recipient+" sekarang diantar "+name, *d.DriverID)
+	}
+	utils.SendSuccess(c, "Pengantar "+d.Recipient+" diganti ke "+name, nil)
 }
 
 // receivedAt: form lama hanya mengirim tanggal (jam 00.00 UTC). Untuk hari ini dipakai jam sekarang supaya waktu kirim benar.

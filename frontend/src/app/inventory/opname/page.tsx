@@ -89,7 +89,7 @@ export default function OpnamePage() {
 }
 
 function NewOpname({ warehouses, onClose, onSaved }: { warehouses: { id: string; name: string }[]; onClose: () => void; onSaved: (id: string) => void }) {
-  const [h, setH] = useState({ warehouse_id: "", date: today(), category_id: "", rack: "", notes: "" });
+  const [h, setH] = useState({ warehouse_id: "", date: today(), category_id: "", rack: "", notes: "", kind: "BIASA", freeze_stock: true });
   const [products, setProducts] = useState<ProductLite[]>([]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -125,6 +125,16 @@ function NewOpname({ warehouses, onClose, onSaved }: { warehouses: { id: string;
             </select>
           </Field>
           <Field label="Rak"><input className={inputCls} value={h.rack} placeholder="Semua rak" onChange={(e) => setH({ ...h, rack: e.target.value })} /></Field>
+          <Field label="Jenis">
+            <select className={inputCls} value={h.kind} onChange={(e) => setH({ ...h, kind: e.target.value })}>
+              <option value="BIASA">Opname biasa (selisih = penyesuaian)</option>
+              <option value="SALDO_AWAL">Saldo awal persediaan (lawan Modal)</option>
+            </select>
+          </Field>
+          <label className="flex items-center gap-2 text-sm mt-6">
+            <input type="checkbox" checked={h.freeze_stock} onChange={(e) => setH({ ...h, freeze_stock: e.target.checked })} />
+            Bekukan stok obat di lembar ini
+          </label>
         </div>
         <Field label="Hanya obat tertentu (opsional)">
           <ProductPicker onPick={(p) => setProducts((x) => (x.some((y) => y.id === p.id) ? x : [...x, p]))} />
@@ -290,12 +300,12 @@ function Sheet({ id, onBack }: { id: string; onBack: () => void }) {
                   {r.picked_qty > 0 && op.status === "DRAFT" && <div className="text-[11px] text-amber-700">{num(r.picked_qty, 4)} sudah diambil Picker, ikut dihitung</div>}
                   {r.needs_recount && <div className="text-[11px] text-amber-700">Stok bergerak, hitung ulang</div>}
                 </td>
-                <td className="px-3 py-1.5 text-right w-28">{draft ? <input type="number" min={0} step="any" className={inputCls + " text-right !py-1"} value={v.qty} placeholder="-" onChange={(e) => upd(r, { qty: e.target.value })} onKeyDown={(e) => {
+                <td className="px-3 py-1.5 text-right w-28">{draft ? <><input type="number" min={0} step="any" className={inputCls + " text-right !py-1"} value={v.qty} placeholder="-" onChange={(e) => upd(r, { qty: e.target.value })} onKeyDown={(e) => {
                   if (e.key !== "Enter") return;
                   if (!edit[r.id] && v.qty !== "") upd(r, {}); // Enter = hitungan sama, catat ulang
                   const all = Array.from(document.querySelectorAll<HTMLInputElement>("input[data-fisik]"));
                   all[all.indexOf(e.currentTarget) + 1]?.focus();
-                }} data-fisik /> : r.uncounted ? <span className="text-slate-400">tidak dihitung</span> : num(r.physical_qty, 4)}</td>
+                }} data-fisik />{!r.uncounted && !edit[r.id] && <button type="button" className="block ml-auto text-[11px] text-sky-700 hover:underline" disabled={busy} onClick={() => run(() => api.post(`/inventory/opname/${id}/items/${r.id}/recount`))}>Hitung ulang</button>}</> : r.uncounted ? <span className="text-slate-400">tidak dihitung</span> : num(r.physical_qty, 4)}</td>
                 <td className={"px-3 py-1.5 text-right font-semibold " + (r.difference_qty < 0 ? "text-rose-700" : r.difference_qty > 0 ? "text-emerald-700" : "text-slate-400")}>{r.uncounted || edit[r.id] ? "-" : (r.difference_qty > 0 ? "+" : "") + num(r.difference_qty, 4)}</td>
                 <td className="px-3 py-1.5 text-right whitespace-nowrap">{r.uncounted || edit[r.id] ? "-" : rp(r.total_variance)}</td>
                 <td className="px-3 py-1.5">{draft ? <input className={inputCls + " !py-1"} maxLength={200} value={v.notes} onChange={(e) => upd(r, { notes: e.target.value })} /> : r.notes || "-"}</td>

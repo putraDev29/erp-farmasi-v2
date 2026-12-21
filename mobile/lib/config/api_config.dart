@@ -48,6 +48,7 @@ class ApiConfig {
 
   // Picking & Pengecekan (HP picker & checker)
   static String get fulfillment => '$_baseUrl/fulfillment';
+  static String get stockApp => '$_baseUrl/stock-app';
 
   // Documents Upload & Management (CDOB Compliance)
   static String get documents => '$_baseUrl/documents';

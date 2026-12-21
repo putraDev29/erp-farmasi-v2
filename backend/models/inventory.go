@@ -71,6 +71,8 @@ type StockOpname struct {
 	ApprovedAt      *time.Time `json:"approved_at,omitempty"`
 	ApprovedByName  string     `gorm:"size:100" json:"approved_by_name"`
 	RejectNote      string     `gorm:"size:255" json:"reject_note"`
+	Kind            string     `gorm:"size:12;not null;default:'BIASA'" json:"kind"` // BIASA, SALDO_AWAL (selisih lebih = saldo awal persediaan, lawan Modal; bukan pendapatan)
+	FreezeStock     bool       `gorm:"default:false" json:"freeze_stock"`                // obat di lembar ini tidak boleh bergerak sampai lembar selesai
 	GainValue       float64    `gorm:"type:numeric(15,2);default:0" json:"gain_value"`
 	LossValue       float64    `gorm:"type:numeric(15,2);default:0" json:"loss_value"`
 	DocCancel
@@ -96,6 +98,7 @@ type StockOpnameItem struct {
 	NeedsRecount  bool       `gorm:"default:false" json:"needs_recount"` // stok bergerak antara cetak lembar & impor Excel
 	CountedAt     *time.Time `json:"counted_at,omitempty"`
 	CountedByName string     `gorm:"size:100" json:"counted_by_name"`
+	Recounted     bool       `gorm:"default:false" json:"recounted"` // sudah dihitung ulang setelah hitungan lama diarsipkan
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 }

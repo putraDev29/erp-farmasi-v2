@@ -3026,6 +3026,11 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 		return
 	}
 
+	if st, msg := kasirRetailOnly(req.Channel, req.Items); st != 0 {
+		utils.SendError(c, st, msg, nil)
+		return
+	}
+
 	tx := database.DB.Begin()
 
 	invNo, err := services.GenerateDocNumber(tx, companyID, "SI")
@@ -7110,6 +7115,10 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 	}
 	if len(req.Items) == 0 {
 		utils.SendError(c, http.StatusBadRequest, "Barang penjualan tidak boleh kosong", nil)
+		return
+	}
+	if st, msg := kasirRetailOnly(sale.Channel, req.Items); st != 0 {
+		utils.SendError(c, st, msg, nil)
 		return
 	}
 
