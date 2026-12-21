@@ -455,7 +455,8 @@ export function DokumenSPViewer({
         {
           supplierId: po?.supplier?.id || "default",
           supplierName:
-            po?.supplier?.name || "PT. ANUGRAH ARGON MEDICA (AAM)",
+            po?.supplier?.name || "-",
+          supplier: po?.supplier,
           items: [],
           spNumber:
             po?.sp_number && po.sp_number.trim() !== ""
@@ -465,7 +466,7 @@ export function DokumenSPViewer({
       ];
     }
 
-    const groupsMap = new Map<string, { supplierId: string; supplierName: string; items: any[] }>();
+    const groupsMap = new Map<string, { supplierId: string; supplierName: string; supplier: any; items: any[] }>();
 
     rawItems.forEach((it: any) => {
       const sId = it.supplier_id || it.supplier?.id || po?.supplier?.id || "default";
@@ -478,6 +479,8 @@ export function DokumenSPViewer({
         groupsMap.set(sId, {
           supplierId: sId,
           supplierName: sName,
+          // alamat harus milik supplier lembar ini, bukan supplier utama PO
+          supplier: it.supplier || (sId === po?.supplier?.id ? po?.supplier : undefined),
           items: [],
         });
       }
@@ -611,8 +614,8 @@ export function DokumenSPViewer({
             >
               <SingleSPSheet
                 supplierName={g.supplierName}
-                supplierAddress={po?.supplier?.address}
-                supplierPhone={po?.supplier?.phone}
+                supplierAddress={g.supplier?.address}
+                supplierPhone={g.supplier?.phone}
                 spNumber={g.spNumber}
                 spType={po?.sp_type || "REGULER"}
                 formattedDate={formattedDate}
@@ -632,8 +635,8 @@ export function DokumenSPViewer({
           <div className="bg-white rounded border border-slate-200 shadow-xs print:border-none print:shadow-none print:rounded-none max-w-2xl mx-auto">
             <SingleSPSheet
               supplierName={supplierGroups[selectedSupplierTab]?.supplierName || ""}
-              supplierAddress={po?.supplier?.address}
-              supplierPhone={po?.supplier?.phone}
+              supplierAddress={supplierGroups[selectedSupplierTab]?.supplier?.address}
+              supplierPhone={supplierGroups[selectedSupplierTab]?.supplier?.phone}
               spNumber={supplierGroups[selectedSupplierTab]?.spNumber || ""}
               spType={po?.sp_type || "REGULER"}
               formattedDate={formattedDate}

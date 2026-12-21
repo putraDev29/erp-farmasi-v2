@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,6 +22,7 @@ export default function GeneralLedgerPage() {
   const [startDate, setStartDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`; });
   const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const [pageSize, setPageSize] = useState(50);
 
   // Accounts list (leaf accounts)
@@ -61,7 +63,7 @@ export default function GeneralLedgerPage() {
   const endingBalance = ledgerData?.ending_balance ?? (openingBalance + totalDebit - totalCredit);
 
   const totalPages = Math.max(1, Math.ceil(rawEntries.length / pageSize));
-  const paginated = rawEntries.slice((page - 1) * pageSize, page * pageSize);
+  const paginated = printing ? rawEntries : rawEntries.slice((page - 1) * pageSize, page * pageSize);
 
   const handleProcess = () => {
     setPage(1);

@@ -1,5 +1,6 @@
 "use client";
 
+import { RackStockModal } from "@/components/items/RackStockModal";
 import { usePersistedState } from "@/lib/navigation";
 import { withBusy } from "@/lib/busy";
 import React, { useState, useEffect } from "react";
@@ -132,6 +133,7 @@ export default function ItemListPage() {
   const [showBarcodeClaims, setShowBarcodeClaims] = useState(false);
   const [showWeights, setShowWeights] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [rackItem, setRackItem] = useState<any>(null);
   const [showApplyMarginModal, setShowApplyMarginModal] = useState(false);
   const [marginProfitInput, setMarginProfitInput] = useState("");
   const [isApplyingMargin, setIsApplyingMargin] = useState(false);
@@ -728,12 +730,14 @@ export default function ItemListPage() {
                 {/* Column 7: Satuan */}
                 <th className="py-2 px-2.5 border-r border-slate-300">Satuan</th>
                 <th className="py-2 px-3 border-r border-slate-300 text-right" title="Berat 1 satuan terkecil">Berat</th>
+                <th className="py-2 px-3 border-r border-slate-300 text-center" title="Penjualan eceran wajib disertai resep dokter">Resep</th>
                 {/* Column 8: Jenis */}
                 <th className="py-2 px-3 border-r border-slate-300">Jenis</th>
                 {/* Column 9: Merek */}
                 <th className="py-2 px-3 border-r border-slate-300">Merek</th>
                 {/* Column 10: Rak */}
                 <th className="py-2 px-3 border-r border-slate-300">Rak</th>
+                <th className="py-2 px-3 border-r border-slate-300">Penyimpanan</th>
                 {/* Column 11: Harga Pokok */}
                 <th className="py-2 px-3 border-r border-slate-300 text-right">Harga Pokok</th>
                 {/* Column 12: HPP Rata-rata (AVG) */}
@@ -750,14 +754,14 @@ export default function ItemListPage() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={16} className="py-16 text-center text-slate-500">
+                  <td colSpan={18} className="py-16 text-center text-slate-500">
                     <div className="w-7 h-7 border-3 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
                     <span className="font-medium text-xs">Memuat daftar item...</span>
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={16} className="py-16 text-center text-slate-400">
+                  <td colSpan={18} className="py-16 text-center text-slate-400">
                     <p className="font-semibold text-xs text-slate-600">Tidak ada data item yang sesuai filter.</p>
                     <p className="text-[11px] text-slate-400 mt-1">Coba ubah kata kunci atau bersihkan parameter pencarian.</p>
                     <button
@@ -838,6 +842,12 @@ export default function ItemListPage() {
                         {Number(item.weight) > 0 ? fmtWeight(item.weight) : ["JASA", "BIAYA", "NON_INVENTORY"].includes(String(item.type).toUpperCase()) ? "-" : <span className="text-amber-700">Belum diisi</span>}
                       </td>
 
+                      <td className="py-1.5 px-3 border-r border-slate-200 text-center">
+                        {item.requires_prescription || ["NARKOTIKA", "PSIKOTROPIKA"].includes(item.drug_classification)
+                          ? <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold text-[10px]">Wajib</span>
+                          : <span className="text-slate-400">Tidak</span>}
+                      </td>
+
                       {/* Column 8: Jenis */}
                       <td className="py-1.5 px-3 border-r border-slate-200 text-slate-700">
                         {item.category?.name || "-"}
@@ -848,9 +858,23 @@ export default function ItemListPage() {
                         {item.brand?.name || "-"}
                       </td>
 
-                      {/* Column 10: Rak */}
-                      <td className="py-1.5 px-3 border-r border-slate-200 text-slate-600">
-                        {item.rack || "-"}
+                      {/* Column 10: Rak & isi per satuan */}
+                      <td className="py-1 px-3 border-r border-slate-200 text-slate-600 whitespace-nowrap">
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setRackItem(item); }} className="text-left hover:text-sky-700 hover:underline" title="Atur rak & stok per satuan">
+                          {(item.rack_units || []).length
+                            ? item.rack_units.map((u: any) => (
+                                <div key={u.unit_id} className="leading-tight">
+                                  <span className="text-slate-400">{u.unit_name}:</span> {u.rack || "-"}{u.qty > 0 && <span className="font-semibold"> ({u.qty.toLocaleString("id-ID", { maximumFractionDigits: 2 })})</span>}
+                                </div>
+                              ))
+                            : item.rack || "-"}
+                        </button>
+                      </td>
+
+                      <td className="py-1 px-3 border-r border-slate-200 text-slate-600 max-w-[220px]">
+                        {(item.rack_units || []).length > 1
+                          ? item.rack_units.map((u: any) => <div key={u.unit_id} className="leading-tight truncate" title={u.storage_location}><span className="text-slate-400">{u.unit_name}:</span> {u.storage_location || "-"}</div>)
+                          : <div className="truncate" title={item.storage_location || ""}>{item.storage_location || "-"}</div>}
                       </td>
 
                       {/* Column 11: Harga Pokok */}
@@ -1097,6 +1121,7 @@ export default function ItemListPage() {
           </div>
         </div>
       )}
+      {rackItem && <RackStockModal item={rackItem} onClose={() => setRackItem(null)} />}
     </div>
   );
 }

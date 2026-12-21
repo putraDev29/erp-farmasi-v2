@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sliders, Save, Check, AlertCircle, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 /** Hanya memuat pilihan yang benar-benar dipakai program. */
 export default function GeneralSettingsPage() {
@@ -280,6 +281,7 @@ export default function GeneralSettingsPage() {
     saveMutation.mutate(payload);
   };
 
+  const unchanged = useUnchanged([appBrandName, appBrandSubtitle, confirmPriceBelowHpp, minProfitPercent, autoUpdateSellingPriceFromMargin, enableRounding, customFractionValue, purchPriceDiscountAccountId, purchDiscountAccountId, salesPriceDiscountAccountId, salesDiscountAccountId, purchPayableAccountId, purchReturnClaimAccountId, salesReceivableAccountId, salesReturnCreditAccountId], Object.keys(settings).length > 0 && `cfg:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <div className="flex flex-col h-full bg-[#f8fafc] text-slate-800 text-xs">
       {toastMsg && (
@@ -300,8 +302,8 @@ export default function GeneralSettingsPage() {
         </div>
         <button
           onClick={handleSaveAll}
-          disabled={saveMutation.isPending || isLoading}
-          className="h-7 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded flex items-center gap-1.5 transition disabled:opacity-50"
+          disabled={saveMutation.isPending || isLoading || unchanged}
+          className="h-7 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded flex items-center gap-1.5 transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {saveMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
           <span>Simpan Pengaturan</span>

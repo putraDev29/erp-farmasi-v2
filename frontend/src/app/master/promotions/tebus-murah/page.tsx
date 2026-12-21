@@ -12,6 +12,7 @@ import {
   Gift
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 
 export default function TebusMurahPromotionsPage() {
@@ -34,6 +35,7 @@ export default function TebusMurahPromotionsPage() {
     redeem_price: 0,
     max_qty: 1,
   });
+  const unchanged = useUnchanged(formData, isEditing && modalOpen && formData.id);
 
   const [productSearch, setProductSearch] = useState("");
   const [productLabel, setProductLabel] = useState("");
@@ -479,8 +481,8 @@ export default function TebusMurahPromotionsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saveMutation.isPending}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50"
+                  disabled={saveMutation.isPending || unchanged}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saveMutation.isPending ? "Menyimpan..." : "Simpan Data"}
                 </button>

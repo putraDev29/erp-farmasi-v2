@@ -51,6 +51,8 @@ export default function EditItemInPage() {
     },
   });
 
+  const unchanged = !!entry && notes === (entry.notes || "") && accountCode === (entry.account_code || "5-2201 - ITEM MASUK");
+
   const handleSave = () => {
     updateMutation.mutate({
       notes,
@@ -224,8 +226,8 @@ export default function EditItemInPage() {
         <button
           type="button"
           onClick={handleSave}
-          disabled={updateMutation.isPending}
-          className="h-6 px-3 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50"
+          disabled={updateMutation.isPending || unchanged}
+          className="h-6 px-3 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Save className="w-3.5 h-3.5" />
           <span>{updateMutation.isPending ? "Menyimpan..." : "Simpan Perubahan"}</span>

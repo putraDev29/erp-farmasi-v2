@@ -1338,25 +1338,28 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 		}
 	}
 
-	var oldItems []models.PurchaseItem
-	if wasVerified {
-		tx.Where("purchase_id = ?", purchase.ID).Find(&oldItems)
-	}
-
 	if len(req.Items) > 0 {
 		if wasVerified {
-			for _, oldIt := range oldItems {
+			received, errRecv := services.MovedByDoc(tx, companyID, purchase.WarehouseID, purchase.InvoiceNo, "IN")
+			if errRecv != nil {
+				tx.Rollback()
+				utils.SendError(c, http.StatusInternalServerError, "Gagal membaca stok faktur lama", errRecv.Error())
+				return
+			}
+			for _, m := range received {
 				_, _ = services.MutateStock(tx, services.StockMutationParams{
 					CompanyID:     companyID,
 					BranchID:      purchase.BranchID,
 					WarehouseID:   purchase.WarehouseID,
-					ProductID:     oldIt.ProductID,
+					ProductID:     m.ProductID,
 					DocType:       "PURCHASE_CANCEL",
 					ReverseAtCost: true,
 					DocNo:         purchase.InvoiceNo,
 					MovementType:  "OUT",
-					Qty:           oldIt.Qty,
-					UnitCost:      oldIt.UnitPrice,
+					Qty:           m.Qty,
+					UnitCost:      m.Cost,
+					BatchNumber:   m.BatchNumber,
+					ExpiredDate:   m.ExpiredDate,
 					Notes:         fmt.Sprintf("Update Pembelian Batal Lama: %s", purchase.InvoiceNo),
 					CreatedBy:     userID,
 				})
@@ -1403,6 +1406,7 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 					BranchID:     purchase.BranchID,
 					WarehouseID:  purchase.WarehouseID,
 					ProductID:    it.ProductID,
+					UnitID:       &unitID,
 					DocType:      "PURCHASE",
 					DocNo:        purchase.InvoiceNo,
 					MovementType: "IN",
@@ -1606,20 +1610,26 @@ func (h *PurchaseHandler) DeletePurchase(c *gin.Context) {
 
 	// Rollback stock only if purchase was verified
 	if purchase.IsVerified {
-		var items []models.PurchaseItem
-		tx.Where("purchase_id = ?", purchase.ID).Find(&items)
-		for _, it := range items {
+		received, errRecv := services.MovedByDoc(tx, companyID, purchase.WarehouseID, purchase.InvoiceNo, "IN")
+		if errRecv != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal membaca stok faktur lama", errRecv.Error())
+			return
+		}
+		for _, m := range received {
 			_, _ = services.MutateStock(tx, services.StockMutationParams{
 				CompanyID:     companyID,
 				BranchID:      purchase.BranchID,
 				WarehouseID:   purchase.WarehouseID,
-				ProductID:     it.ProductID,
+				ProductID:     m.ProductID,
 				DocType:       "PURCHASE_CANCEL",
 				ReverseAtCost: true,
 				DocNo:         purchase.InvoiceNo,
 				MovementType:  "OUT",
-				Qty:           it.Qty,
-				UnitCost:      it.UnitPrice,
+				Qty:           m.Qty,
+				UnitCost:      m.Cost,
+				BatchNumber:   m.BatchNumber,
+				ExpiredDate:   m.ExpiredDate,
 				Notes:         fmt.Sprintf("Pembatalan Faktur: %s", purchase.InvoiceNo),
 				CreatedBy:     purchase.CreatedBy,
 			})
@@ -1761,6 +1771,7 @@ func (h *PurchaseHandler) VerifyPurchase(c *gin.Context) {
 			BranchID:     branchID,
 			WarehouseID:  purchase.WarehouseID,
 			ProductID:    it.ProductID,
+			UnitID:     &it.UnitID,
 			DocType:      "PURCHASE",
 			DocNo:        purchase.InvoiceNo,
 			MovementType: "IN",
@@ -2628,6 +2639,7 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 			BranchID:     branchID,
 			WarehouseID:  purchase.WarehouseID,
 			ProductID:    it.ProductID,
+			UnitID:     &it.UnitID,
 			DocType:      "PURCHASE",
 			DocNo:        purchase.InvoiceNo,
 			MovementType: "IN",
@@ -4056,6 +4068,7 @@ func (h *PurchaseHandler) AdminApprovePurchaseReturn(c *gin.Context) {
 				BranchID:      branchID,
 				WarehouseID:   ret.WarehouseID,
 				ProductID:     it.ProductID,
+				UnitID:      &it.UnitID,
 				DocType:       "PURCHASE_RETURN",
 				FromQuarantine: true,
 				ReverseAtCost: true,
@@ -4262,6 +4275,7 @@ func (h *PurchaseHandler) ShipPurchaseReturn(c *gin.Context) {
 			BranchID:      branchID,
 			WarehouseID:   ret.WarehouseID,
 			ProductID:     it.ProductID,
+			UnitID:      &it.UnitID,
 			DocType:       "PURCHASE_RETURN",
 			FromQuarantine: true,
 			ReverseAtCost: true,
@@ -4460,6 +4474,7 @@ func (h *PurchaseHandler) FinalizePurchaseReturn(c *gin.Context) {
 					BranchID:     branchID,
 					WarehouseID:  ret.WarehouseID,
 					ProductID:    it.ProductID,
+					UnitID:     &it.UnitID,
 					DocType:      "PURCHASE_RETURN_REJECT",
 					DocNo:        ret.ReturnNo,
 					MovementType: "IN",

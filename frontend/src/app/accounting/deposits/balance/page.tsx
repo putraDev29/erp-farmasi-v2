@@ -1,5 +1,6 @@
 "use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -45,6 +46,7 @@ export default function DepositBalancePage() {
   const [tahun, setTahun] = useState("2026");
 
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const pageSize = 20;
 
   const { data: warehouses = [] } = useQuery({
@@ -123,7 +125,7 @@ export default function DepositBalancePage() {
   }, [deposits, depositType, selectedPartyId]);
 
   const totalPages = Math.max(1, Math.ceil(ledgerRows.length / pageSize));
-  const paginated = ledgerRows.slice((page - 1) * pageSize, page * pageSize);
+  const paginated = printing ? ledgerRows : ledgerRows.slice((page - 1) * pageSize, page * pageSize);
 
   const totalMasuk = ledgerRows.reduce((sum, r) => sum + r.masuk, 0);
   const totalKeluar = ledgerRows.reduce((sum, r) => sum + r.keluar, 0);

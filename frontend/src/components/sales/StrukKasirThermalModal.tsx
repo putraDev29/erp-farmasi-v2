@@ -140,8 +140,9 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
   const discount = Number(sale?.discount || 0);
   const tax = Number(sale?.tax_amount || 0);
   const total = Number(sale?.total_amount || 0);
-  const paid = Number(sale?.paid_amount || sale?.total_amount || 0);
+  const paid = Number(sale?.paid_amount ?? sale?.total_amount ?? 0);
   const change = Number(sale?.change_amount || 0);
+  const shipping = Number(sale?.shipping_fee || 0);
   const payments: any[] = sale?.payments || [];
 
   return (
@@ -188,7 +189,7 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
             <div className="text-[10.5px] space-y-0.5">
               <div className="flex justify-between">
                 <span>No. Struk :</span>
-                <span className="font-bold">{sale?.invoice_no || "SI/Auto"}</span>
+                <span className="font-bold">{sale?.invoice_no || "-"}</span>
               </div>
               <div className="flex justify-between">
                 <span>Tanggal   :</span>
@@ -196,7 +197,7 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
               </div>
               <div className="flex justify-between">
                 <span>Kasir     :</span>
-                <span>{sale?.user?.username || "ADMIN KASIR"}</span>
+                <span>{sale?.user?.username || "-"}</span>
               </div>
               <div className="flex justify-between">
                 <span>Pelanggan :</span>
@@ -253,6 +254,12 @@ export const StrukKasirThermalModal: React.FC<StrukKasirThermalModalProps> = ({
                 <div className="flex justify-between text-slate-600">
                   <span>PPN :</span>
                   <span>{formatCurrency(tax)}</span>
+                </div>
+              )}
+              {shipping > 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>Ongkos Kirim :</span>
+                  <span>{formatCurrency(shipping)}</span>
                 </div>
               )}
               <div className="flex justify-between font-black text-xs text-slate-900 pt-0.5 border-t border-dotted border-slate-300">

@@ -35,7 +35,7 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
   };
 
   const formatBatchED = (item: any) => {
-    const batch = item.batch_number || item.product?.batch_number || "BATCH-REG";
+    const batch = item.batch_number || item.product?.batch_number || "-";
     let edStr = "-";
     if (item.expired_date) {
       const ed = new Date(item.expired_date);
@@ -47,8 +47,8 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
       edStr = `${pad(ed.getMonth() + 1)}.${String(ed.getFullYear()).slice(-2)}`;
     }
 
-    const rack = item.product?.rack || "PR1";
-    return `${rack} | ${batch} (${edStr})`;
+    const rack = item.product?.rack;
+    return `${rack ? `${rack} | ` : ""}${batch} (${edStr})`;
   };
 
 
@@ -121,18 +121,17 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
           <div className="grid grid-cols-12 gap-0.5">
             <span className="col-span-4 text-slate-700">Kepada Yth.</span>
             <span className="col-span-1">:</span>
-            <span className="col-span-7 font-bold uppercase">{sale.customer?.name || "APOTEK DIAN"}</span>
+            <span className="col-span-7 font-bold uppercase">{sale.customer?.name || "-"}</span>
 
             <span className="col-span-4 text-slate-700">Alamat</span>
             <span className="col-span-1">:</span>
             <span className="col-span-7 leading-tight">
-              {sale.customer?.address ||
-                "JL. ARUNG RAJA, KP. AIR RAYA, KEC. SERASAN, KEL. SERASAN, KAB. NATUNA"}
+              {sale.customer?.address || "-"}
             </span>
 
             <span className="col-span-4 text-slate-700">NPWP</span>
             <span className="col-span-1">:</span>
-            <span className="col-span-7">{sale.customer?.npwp || "2103064806890001"}</span>
+            <span className="col-span-7">{sale.customer?.npwp || "-"}</span>
           </div>
         </div>
       </div>
@@ -155,13 +154,13 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
           <tbody>
             {sale.items && sale.items.length > 0 ? (
               sale.items.map((item: any, idx: number) => {
-                const lineTotal = item.total_amount || item.qty * item.unit_price - (item.discount || 0);
+                const lineTotal = item.total_amount ?? item.qty * item.unit_price - (item.discount || 0);
 
                 return (
                   <tr key={item.id || idx} className="align-top leading-snug">
                     <td className="py-0.5 px-1 text-center">{idx + 1}</td>
                     <td className="py-0.5 px-1 font-semibold uppercase">
-                      {item.product?.name || "OBAT"}
+                      {item.product?.name || "-"}
                       {item.product?.drug_classification === "PREKURSOR" && " (PREKURSOR)"}
                       {item.product?.drug_classification === "NARKOTIKA" && " (NARKOTIKA)"}
                       {item.product?.drug_classification === "PSIKOTROPIKA" && " (PSIKOTROPIKA)"}
@@ -173,7 +172,7 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
                       {formatDotMatrixNum(item.qty)}
                     </td>
                     <td className="py-0.5 px-1 text-center uppercase">
-                      {item.unit?.name || item.unit?.code || "BOX"}
+                      {item.unit?.name || item.unit?.code || "-"}
                     </td>
                     <td className="py-0.5 px-1 text-right">
                       {formatDotMatrixNum(item.unit_price)}
@@ -260,6 +259,13 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
             </span>
           </div>
 
+          {Number(sale.shipping_fee) > 0 && (
+            <div className="flex justify-between">
+              <span>Ongkos Kirim</span>
+              <span>:</span>
+              <span className="font-medium text-right w-28">{formatDotMatrixNum(sale.shipping_fee)}</span>
+            </div>
+          )}
           <div className="flex justify-between border-t border-dashed border-black pt-1 font-bold text-xs">
             <span>Total Akhir</span>
             <span>:</span>
@@ -273,7 +279,7 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
         {/* Left: Delivery notes & Verification rule */}
         <div className="col-span-6 space-y-0.5">
           <div className="font-bold">
-            KET : {sale.notes ? sale.notes.toUpperCase() : "KIRIM HARI INI"}
+            KET : {sale.notes ? sale.notes.toUpperCase() : "-"}
           </div>
         {revisionNotes.length > 0 && (
           <div className="border border-black px-1 py-0.5 my-0.5">
@@ -283,7 +289,7 @@ export function FakturPaper({ sale, company, revisionNotes = [], printedByName =
         )}
           <div className="italic">*Wajib di TTD dan Nama Picker dan Checker</div>
           <div className="font-mono text-slate-700">
-          {printedByName ? `DICETAK ${formatDateTime(sale.printed_at)} OLEH ${printedByName.toUpperCase()} (CHECKER)` : `${formatDateTime(sale.printed_at || sale.date)} ${sale.user?.username || "ALTHA"}`}
+          {printedByName ? `DICETAK ${formatDateTime(sale.printed_at)} OLEH ${printedByName.toUpperCase()} (CHECKER)` : `${formatDateTime(sale.printed_at || sale.date)} ${sale.user?.username || ""}`}
           {copy && <div className="font-bold">SALINAN KE-{copy.no} • {formatDateTime(copy.at)} • {copy.by.toUpperCase()} • ALASAN: {copy.reason.toUpperCase()}</div>}
           </div>
         </div>

@@ -149,7 +149,7 @@ const PAGE_MODULES: [string, string][] = [
 const CREATE_PAGES = ["/accounting/manual-journal", "/sales/returns/new", "/sales/returns/mode1", "/sales/returns/mode2"];
 
 // Halaman yang belum berfungsi: tidak ada di menu, dan alamatnya hanya menampilkan pemberitahuan.
-const UNAVAILABLE = ["/settings/ppob", "/settings/marketplace", "/settings/payment-gateway", "/settings/printer", "/settings/theme", "/settings/open-modules"];
+const UNAVAILABLE = ["/pos", "/settings/ppob", "/settings/marketplace", "/settings/payment-gateway", "/settings/printer", "/settings/theme", "/settings/open-modules"];
 export const isUnavailablePath = (path: string) => UNAVAILABLE.some((x) => path === x || path.startsWith(x + "/"));
 
 export function moduleForPath(path: string): string | null {

@@ -482,7 +482,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 w-52 flex flex-col transition-transform duration-300 ease-in-out select-none shadow-[2px_0_8px_rgba(0,0,0,0.03)] border-r bg-white text-slate-700 border-slate-200/90 ${
+      className={`print:hidden fixed inset-y-0 left-0 z-40 w-52 flex flex-col transition-transform duration-300 ease-in-out select-none shadow-[2px_0_8px_rgba(0,0,0,0.03)] border-r bg-white text-slate-700 border-slate-200/90 ${
         isOpen ? "translate-x-0" : "-translate-x-full"
       }`}
     >

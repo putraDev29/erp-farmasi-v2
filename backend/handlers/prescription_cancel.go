@@ -105,10 +105,14 @@ func cancelPrescriptionTx(tx *gorm.DB, companyID, id, userID uuid.UUID, reason s
 	if err := tx.Where("sale_id = ?", sale.ID).Find(&items).Error; err != nil {
 		return http.StatusInternalServerError, "Gagal membaca obat resep"
 	}
-	for _, it := range items {
+	back, errBack := saleStockToReturn(tx, companyID, sale.WarehouseID, sale.InvoiceNo, items)
+	if errBack != nil {
+		return http.StatusInternalServerError, "Gagal membaca pergerakan stok"
+	}
+	for _, it := range back {
 		if _, err := services.MutateStock(tx, services.StockMutationParams{
 			CompanyID: companyID, BranchID: sale.BranchID, WarehouseID: sale.WarehouseID, ProductID: it.ProductID,
-			DocType: "SALE_VOID", DocNo: sale.InvoiceNo, MovementType: "IN", Qty: it.Qty, UnitCost: it.CostPrice,
+			DocType: "SALE_VOID", DocNo: sale.InvoiceNo, MovementType: "IN", Qty: it.Qty, UnitCost: it.Cost,
 			BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate, ExactBatch: true,
 			Notes: fmt.Sprintf("Batal resep %s: %s", rx.PrescriptionNo, reason), CreatedBy: userID,
 		}); err != nil {

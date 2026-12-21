@@ -18,6 +18,7 @@ import {
 import { api } from "@/lib/api";
 import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
 import { splitAssetAccounts } from "@/lib/assets";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export default function AssetGroupsPage() {
   const router = useRouter();
@@ -185,6 +186,7 @@ export default function AssetGroupsPage() {
     </div>
   );
 
+  const unchanged = useUnchanged([kodeGrup, namaGrup, akunAsetId, akunPenyusutanId, akunAkumulasiId, umurTahun], modalOpen && editingId);
   return (
     <div className="flex flex-col h-full min-h-0 space-y-1 text-xs select-none">
       {/* 1. Header */}
@@ -352,8 +354,8 @@ export default function AssetGroupsPage() {
               <button
                 type="button"
                 onClick={() => saveMutation.mutate()}
-                disabled={saveMutation.isPending}
-                className="h-6 px-3 bg-white border border-emerald-600 hover:bg-emerald-50 text-emerald-700 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50"
+                disabled={saveMutation.isPending || unchanged}
+                className="h-6 px-3 bg-white border border-emerald-600 hover:bg-emerald-50 text-emerald-700 font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Check className="w-3.5 h-3.5 text-emerald-600" />
                 <span>Simpan</span>

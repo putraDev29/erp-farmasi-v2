@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnchanged } from "@/lib/useUnchanged";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Edit2, Trash2, Save, ChevronLeft, Check, AlertTriangle, Send, PhoneCall } from "lucide-react";
@@ -12,7 +13,11 @@ export default function PaymentGatewayPage() {
   const [enableEcommerce, setEnableEcommerce] = useState(false);
   const [isQrisActive, setIsQrisActive] = useState(false);
 
+  const [savedRev, setSavedRev] = useState(0);
+  const unchanged = useUnchanged([paymentOption, enableEcommerce, isQrisActive], `cfg:${savedRev}`);
+
   const handleSave = () => {
+    setSavedRev((v) => v + 1);
     setToastMsg("Pengaturan integrasi Payment Gateway berhasil disimpan!");
     setTimeout(() => setToastMsg(null), 3000);
   };
@@ -184,8 +189,8 @@ export default function PaymentGatewayPage() {
         {/* BOTTOM ACTION */}
         <div className="pt-4 border-t border-slate-200">
           <button
-            onClick={handleSave}
-            className="h-8 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-medium rounded flex items-center gap-1.5 shadow-2xs transition"
+            disabled={unchanged} onClick={handleSave}
+            className="disabled:opacity-50 disabled:cursor-not-allowed h-8 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-medium rounded flex items-center gap-1.5 shadow-2xs transition"
           >
             <Save className="w-3.5 h-3.5" />
             <span>Simpan</span>

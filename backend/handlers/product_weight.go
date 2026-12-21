@@ -125,12 +125,16 @@ func (h *MasterHandler) GetUnitWeights(c *gin.Context) {
 		ProductID uuid.UUID  `json:"product_id"`
 		UnitID    *uuid.UUID `json:"unit_id"` // kosong = berat satuan terkecil
 		Weight    float64    `json:"weight"`
+		Length     float64 `json:"length"` // cm, satuan terkecil
+		Width      float64 `json:"width"`
+		Height     float64 `json:"height"`
+		Multiplier float64 `json:"multiplier"` // isi satuan ini
 	}{}
 	if len(ids) > 0 {
 		companyID := c.MustGet("company_id").(uuid.UUID)
-		if err := database.DB.Raw(`SELECT p.id AS product_id, NULL::uuid AS unit_id, p.weight FROM products p WHERE p.company_id = ? AND p.id IN ?
+		if err := database.DB.Raw(`SELECT p.id AS product_id, NULL::uuid AS unit_id, p.weight, p.length, p.width, p.height, 1 AS multiplier FROM products p WHERE p.company_id = ? AND p.id IN ?
 			UNION ALL
-			SELECT p.id, uc.from_unit_id, p.weight * uc.multiplier FROM products p JOIN unit_conversions uc ON uc.product_id = p.id
+			SELECT p.id, uc.from_unit_id, p.weight * uc.multiplier, p.length, p.width, p.height, uc.multiplier FROM products p JOIN unit_conversions uc ON uc.product_id = p.id
 			WHERE p.company_id = ? AND p.id IN ? AND uc.deleted_at IS NULL AND uc.multiplier > 0 AND uc.from_unit_id IS DISTINCT FROM p.base_unit_id`,
 			companyID, ids, companyID, ids).Scan(&rows).Error; err != nil {
 			utils.SendError(c, http.StatusInternalServerError, "Gagal memuat berat item", err.Error())

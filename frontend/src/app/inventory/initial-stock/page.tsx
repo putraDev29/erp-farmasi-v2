@@ -22,6 +22,7 @@ import { useAccess } from "@/lib/access";
 import { CancelDocModal } from "@/components/inventory/StockDocParts";
 import { dt } from "@/components/pharma-ui";
 import ItemSearchModal from "@/components/inventory/ItemSearchModal";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export default function InitialStockPage() {
   const router = useRouter();
@@ -199,6 +200,7 @@ export default function InitialStockPage() {
 
   const calculatedTotal = (Number(formQty) || 0) * (Number(formUnitPrice) || 0);
 
+  const unchanged = useUnchanged([formBatch, formED, formProductId, formWarehouseId, formQty, formUnitName, formUnitPrice], editModalOpen && "edit");
   return (
     <div className="flex flex-col h-full min-h-0 space-y-1 text-xs select-none">
       {/* 1. TOP HEADER */}
@@ -703,8 +705,8 @@ export default function InitialStockPage() {
               <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200">
                 <button
                   type="submit"
-                  disabled={updateMutation.isPending}
-                  className="h-6 px-3 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] shadow-2xs"
+                  disabled={updateMutation.isPending || unchanged}
+                  className="h-6 px-3 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-[11px] shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {updateMutation.isPending ? "Menyimpan..." : "Simpan Perubahan"}
                 </button>

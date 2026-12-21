@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuthStore } from "@/lib/auth-store";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -91,6 +92,7 @@ export default function OpnamePage() {
 function NewOpname({ warehouses, onClose, onSaved }: { warehouses: { id: string; name: string }[]; onClose: () => void; onSaved: (id: string) => void }) {
   const [h, setH] = useState({ warehouse_id: "", date: today(), category_id: "", rack: "", notes: "", kind: "BIASA", freeze_stock: true });
   const [products, setProducts] = useState<ProductLite[]>([]);
+  const isApotek = useAuthStore((s) => s.user)?.company?.business_type === "APOTEK"; // Apotek: stok tidak dibekukan
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -131,10 +133,12 @@ function NewOpname({ warehouses, onClose, onSaved }: { warehouses: { id: string;
               <option value="SALDO_AWAL">Saldo awal persediaan (lawan Modal)</option>
             </select>
           </Field>
-          <label className="flex items-center gap-2 text-sm mt-6">
-            <input type="checkbox" checked={h.freeze_stock} onChange={(e) => setH({ ...h, freeze_stock: e.target.checked })} />
-            Bekukan stok obat di lembar ini
-          </label>
+          {!isApotek && (
+            <label className="flex items-center gap-2 text-sm mt-6">
+              <input type="checkbox" checked={h.freeze_stock} onChange={(e) => setH({ ...h, freeze_stock: e.target.checked })} />
+              Bekukan stok obat di lembar ini
+            </label>
+          )}
         </div>
         <Field label="Hanya obat tertentu (opsional)">
           <ProductPicker onPick={(p) => setProducts((x) => (x.some((y) => y.id === p.id) ? x : [...x, p]))} />

@@ -14,6 +14,7 @@ import {
 import { api } from "@/lib/api";
 import { TableSortSelect, sortTableData } from "@/components/common/TableSortSelect";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 type CategoryTab =
   | "Aktiva"
@@ -272,6 +273,7 @@ export default function AccountsPage() {
     return 48;
   };
 
+  const unchanged = useUnchanged([accountLevel, modalCategory, parentAccountId, codePrefix, codeSuffix, name, isCashBank, isAccum], modalOpen && editingId);
   return (
     <div className="flex flex-col h-full min-h-0 space-y-1 text-xs select-none bg-[#fafbfc]">
       {/* 1. TOP TITLE HEADER */}
@@ -583,8 +585,8 @@ export default function AccountsPage() {
               <button
                 type="button"
                 onClick={handleSubmit}
-                disabled={!codeSuffix || !name || saveMutation.isPending}
-                className="h-6 px-3 bg-[#00c875] hover:bg-[#00b066] text-white rounded font-bold text-[11px] disabled:opacity-50 transition active:scale-95"
+                disabled={!codeSuffix || !name || saveMutation.isPending || unchanged}
+                className="h-6 px-3 bg-[#00c875] hover:bg-[#00b066] text-white rounded font-bold text-[11px] disabled:opacity-50 transition active:scale-95 disabled:cursor-not-allowed"
               >
                 {saveMutation.isPending ? "Menyimpan..." : "Simpan"}
               </button>

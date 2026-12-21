@@ -8,9 +8,12 @@ import { api, API_BASE_URL } from "@/lib/api";
 /** Obat keras (label merah): boleh dijual eceran di apotek bila resepnya diunggah. Sama dengan needsRx di server. */
 export const isObatKeras = (cls?: string) => ["OBAT_KERAS", "KERAS"].includes(String(cls || "").toUpperCase());
 
-/** Golongan ketat: tidak dijual di kasir, hanya lewat menu Resep Dokter. */
-export const isGolonganKetat = (cls?: string) =>
-  ["NARKOTIKA", "PSIKOTROPIKA", "PREKURSOR", "OOT", "OBAT_KHUSUS_RS"].includes(String(cls || "").toUpperCase());
+/** Tidak dijual di kasir, hanya lewat menu Resep Dokter. */
+export const isGolonganKetat = (cls?: string) => ["NARKOTIKA", "PSIKOTROPIKA"].includes(String(cls || "").toUpperCase());
+
+/** Wajib resep di kasir: ditandai di master item, atau narkotika / psikotropika. Sama dengan mustHaveRx di server. */
+export const needsResep = (p?: { requires_prescription?: boolean; drug_classification?: string }) =>
+  !!p?.requires_prescription || isGolonganKetat(p?.drug_classification);
 
 /** randomUUID tidak ada saat web dibuka lewat http://IP, jadi disusun sendiri. */
 export function newUUID(): string {
@@ -76,7 +79,7 @@ export function ResepFiles({ type, id }: { type: "sales_order" | "sale" | "presc
   return <div className="flex flex-wrap gap-1.5">{data.map((d) => <DocLink key={d.id} doc={d} />)}</div>;
 }
 
-/** Panel unggah resep, tampil saat ada obat keras di transaksi. */
+/** Panel unggah resep. names = obat yang wajib resep; kosong = resep boleh dilampirkan tetapi tidak wajib. */
 export function ResepPanel({ resep, names, className = "" }: { resep: ReturnType<typeof useResep>; names: string[]; className?: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
@@ -87,12 +90,14 @@ export function ResepPanel({ resep, names, className = "" }: { resep: ReturnType
     if (ok.length < picked.length) alert("Resep harus berupa PDF, JPG atau PNG.");
     if (ok.length) resep.setFiles((p) => [...p, ...ok]);
   };
-  const btnCls = "h-7 px-2.5 rounded border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1";
+  const optional = names.length === 0;
+  const tone = resep.ready ? ["bg-emerald-50 border-emerald-300", "text-emerald-900"] : optional ? ["bg-slate-50 border-slate-300", "text-slate-600"] : ["bg-rose-50 border-rose-300", "text-rose-800"];
+  const btnCls = `h-7 px-2.5 rounded border bg-white text-[11px] font-bold inline-flex items-center gap-1 ${optional ? "border-slate-300 hover:bg-slate-100 text-slate-700" : "border-rose-300 hover:bg-rose-50 text-rose-700"}`;
   return (
-    <div className={`rounded border px-3 py-2 text-[11px] space-y-1.5 ${resep.ready ? "bg-emerald-50 border-emerald-300" : "bg-rose-50 border-rose-300"} ${className}`}>
+    <div className={`rounded border px-3 py-2 text-[11px] space-y-1.5 ${tone[0]} ${className}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`font-semibold flex-1 min-w-[200px] ${resep.ready ? "text-emerald-900" : "text-rose-800"}`}>
-          {resep.ready ? "Resep dokter terlampir" : "Obat ini wajib resep dokter (label merah)"}: {names.join(", ")}
+        <span className={`font-semibold flex-1 min-w-[200px] ${tone[1]}`}>
+          {resep.ready ? "Resep dokter terlampir" : optional ? "Resep dokter (opsional)" : "Wajib unggah resep dokter"}{!optional && `: ${names.join(", ")}`}
         </span>
         <button type="button" className={btnCls} onClick={() => fileRef.current?.click()}>
           <Upload className="w-3.5 h-3.5" /> Unggah Resep

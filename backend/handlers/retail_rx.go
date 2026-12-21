@@ -1,6 +1,7 @@
 package handlers
 
-// Aturan pelanggan umum (B2C / eceran apotek): obat keras wajib resep, golongan lebih ketat hanya lewat menu Resep Dokter.
+// Aturan resep di kasir & faktur eceran (unit Apotek maupun PBF): wajib resep hanya untuk obat yang ditandai
+// "Wajib Resep" di master item (antibiotik, dll.), narkotika, dan psikotropika. Dua golongan terakhir hanya lewat menu Resep Dokter.
 
 import (
 	"fmt"
@@ -37,6 +38,17 @@ func isStrictRx(class string) bool {
 	return false
 }
 
+// kasirBlocked: golongan yang tidak dijual di kasir, hanya lewat menu Resep Dokter.
+func kasirBlocked(class string) bool {
+	class = strings.ToUpper(strings.TrimSpace(class))
+	return class == "NARKOTIKA" || class == "PSIKOTROPIKA"
+}
+
+// mustHaveRx: penjualan eceran obat ini harus disertai resep.
+func mustHaveRx(p *models.Product) bool {
+	return p.RequiresPrescription || kasirBlocked(p.DrugClassification)
+}
+
 func isApotekCompany(tx *gorm.DB, companyID uuid.UUID) bool {
 	var bt string
 	tx.Raw("SELECT business_type FROM companies WHERE id = ?", companyID).Scan(&bt)
@@ -53,38 +65,34 @@ func hasResep(tx *gorm.DB, companyID uuid.UUID, ids ...uuid.UUID) bool {
 // checkRetailRx memeriksa penjualan langsung. pos = kasir / eceran; selain itu hanya faktur apotek ke pelanggan umum.
 // docIDs: dokumen yang boleh memuat resepnya. Hasil kosong = boleh dijual.
 func checkRetailRx(tx *gorm.DB, companyID, customerID uuid.UUID, pos bool, items []CheckoutItem, docIDs ...uuid.UUID) string {
-	apotek := isApotekCompany(tx, companyID)
 	if !pos {
 		var facility bool
 		tx.Raw("SELECT COALESCE(is_pharmacy_facility, false) FROM customers WHERE id = ?", customerID).Scan(&facility)
-		if !apotek || facility {
+		if facility { // sarana farmasi memakai Surat Pesanan, bukan resep
 			return ""
 		}
 	}
 	rx := ""
 	for _, it := range items {
 		var p models.Product
-		if tx.Select("id, name, drug_classification, is_sold_in_pharmacy, distribution_channel").First(&p, it.ProductID).Error != nil {
+		if tx.Select("id, name, drug_classification, requires_prescription, is_sold_in_pharmacy, distribution_channel").First(&p, it.ProductID).Error != nil {
 			continue
 		}
 		if pos && (!p.IsSoldInPharmacy || p.DistributionChannel == "PBF_ONLY") {
 			return fmt.Sprintf("Obat '%s' tidak dijual eceran di kasir.", p.Name)
 		}
-		if isStrictRx(p.DrugClassification) {
+		if kasirBlocked(p.DrugClassification) {
 			return fmt.Sprintf("Obat '%s' tergolong %s dan tidak boleh dijual eceran. Gunakan menu Resep Dokter di unit Apotek.", p.Name, p.DrugClassification)
 		}
-		if needsRx(p.DrugClassification) && rx == "" {
+		if mustHaveRx(&p) && rx == "" {
 			rx = p.Name
 		}
 	}
 	if rx == "" {
 		return ""
 	}
-	if !apotek {
-		return fmt.Sprintf("Obat '%s' tergolong obat keras. Penjualan eceran obat keras hanya di unit Apotek dengan resep dokter.", rx)
-	}
 	if !hasResep(tx, companyID, docIDs...) {
-		return fmt.Sprintf("Obat '%s' adalah obat keras (label merah). Unggah foto atau PDF resep dokter dulu.", rx)
+		return fmt.Sprintf("Obat '%s' wajib resep. Unggah foto atau PDF resep dokter dulu.", rx)
 	}
 	return ""
 }

@@ -102,14 +102,14 @@ class ProductCard extends StatelessWidget {
             ],
 
             // Kategori di baris sendiri: nama panjang tidak mendesak kode obat
-            // Obat keras (pelanggan umum) menampilkan tanda wajib resep di tempat yang sama
+            // Obat wajib resep (pelanggan umum) menampilkan tanda wajib resep di tempat yang sama
             if (product.isPrescriptionRequired || (product.categoryName?.isNotEmpty ?? false)) ...[
               const SizedBox(height: 4),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                 decoration: BoxDecoration(color: product.isPrescriptionRequired ? const Color(0xFFFEE2E2) : AppTheme.primaryLight, borderRadius: BorderRadius.circular(4)),
                 child: Text(
-                  product.isPrescriptionRequired ? 'Obat Keras • Resep' : product.categoryName!,
+                  product.isPrescriptionRequired ? 'Wajib Resep' : product.categoryName!,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: product.isPrescriptionRequired ? AppTheme.error : AppTheme.primaryDark),

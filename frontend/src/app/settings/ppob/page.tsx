@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnchanged } from "@/lib/useUnchanged";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Save, Search, Copy, Edit2, ChevronLeft, Check, AlertTriangle } from "lucide-react";
@@ -38,7 +39,11 @@ export default function PPOBPage() {
     setTimeout(() => setToastMsg(null), 3000);
   };
 
+  const [savedRev, setSavedRev] = useState(0);
+  const unchanged = useUnchanged([username, apiKeySandbox, apiKeyProd, mode, itemCode, marginMode, services], `cfg:${savedRev}`);
+
   const handleSave = () => {
+    setSavedRev((v) => v + 1);
     setToastMsg("Pengaturan integrasi PPOB berhasil disimpan!");
     setTimeout(() => setToastMsg(null), 3000);
   };
@@ -253,8 +258,8 @@ export default function PPOBPage() {
         {/* BOTTOM ACTION */}
         <div className="pt-4 border-t border-slate-200">
           <button
-            onClick={handleSave}
-            className="h-8 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-medium rounded flex items-center gap-1.5 shadow-2xs transition"
+            disabled={unchanged} onClick={handleSave}
+            className="disabled:opacity-50 disabled:cursor-not-allowed h-8 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-medium rounded flex items-center gap-1.5 shadow-2xs transition"
           >
             <Save className="w-3.5 h-3.5" />
             <span>Simpan</span>

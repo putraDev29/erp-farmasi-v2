@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Save, Printer, ChevronLeft, Check, AlertTriangle } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export default function MiniPrinterPage() {
   const router = useRouter();
@@ -95,6 +96,7 @@ export default function MiniPrinterPage() {
     }, 1200);
   };
 
+  const unchanged = useUnchanged([printerMode, cashdrawer, autoCutter, paperSize, lineOption, printCopies, emptyLines, alignHeader, alignFooter, pelSalesOption, roundingLabel, notes, enableLogo, logoRatio], Object.keys(settings).length > 0 && `cfg:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <div className="flex flex-col h-full bg-white text-slate-800 text-xs select-none">
       {toastMsg && (
@@ -341,8 +343,8 @@ export default function MiniPrinterPage() {
           </button>
           <button
             onClick={() => saveMutation.mutate()}
-            disabled={saveMutation.isPending}
-            className="h-8 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-medium rounded flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50"
+            disabled={saveMutation.isPending || unchanged}
+            className="h-8 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-medium rounded flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Save className="w-3.5 h-3.5" />
             <span>Simpan</span>

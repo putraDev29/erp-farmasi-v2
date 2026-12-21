@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnchanged } from "@/lib/useUnchanged";
 import React, { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, Save } from "lucide-react";
@@ -53,6 +54,7 @@ export default function IncentiveSchemePage() {
     },
     onError: (e: any) => alert("Gagal menyimpan: " + (e.response?.data?.message || e.message)),
   });
+  const unchanged = useUnchanged(form, !!form && `scheme:${save.isSuccess ? save.submittedAt : 0}`);
 
   if (error) return <div className="p-6 text-xs text-rose-600">{(error as any)?.response?.data?.message || "Gagal memuat aturan"}</div>;
   if (isLoading || !form) return <div className="p-6 text-xs text-slate-500">Memuat aturan...</div>;
@@ -144,7 +146,7 @@ export default function IncentiveSchemePage() {
           <div className="text-slate-500">Omzet = faktur yang sudah lunas di bulan itu, tanpa PPN dan ongkir, dikurangi retur.</div>
         </div>
 
-        <button onClick={() => save.mutate(form)} disabled={save.isPending} className="h-9 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded flex items-center gap-1.5 disabled:opacity-50">
+        <button onClick={() => save.mutate(form)} disabled={save.isPending || unchanged} className="h-9 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded flex items-center gap-1.5 disabled:opacity-50">
           <Save className="w-4 h-4" /> {save.isPending ? "Menyimpan..." : "Simpan Aturan"}
         </button>
       </div>

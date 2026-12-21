@@ -21,7 +21,7 @@ import { api, formatCurrency } from "@/lib/api";
 import { PilihBatchEDModal, SelectedBatchOption } from "./PilihBatchEDModal";
 import { useSPTypes, spDrugClass } from "@/lib/spTypes";
 import { useAuthStore } from "@/lib/auth-store";
-import { isGolonganKetat, isObatKeras } from "./ResepUpload";
+import { isGolonganKetat } from "./ResepUpload";
 
 interface CariObatSalesModalProps {
   isOpen: boolean;
@@ -171,7 +171,6 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
     if (isRetailMode) {
       const cls = String(item.drug_classification || "").toUpperCase();
       if (
-        (isObatKeras(cls) && !isApotek) ||
         isGolonganKetat(cls) ||
         item.distribution_channel === "PBF_ONLY" ||
         item.is_sold_in_pharmacy === false
@@ -179,7 +178,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
         alert(
           `⛔ PERINGATAN REGULASI BPOM & KEFARMASIAN!\n\nObat "${item.name}" tergolong ${formatClassification(
             cls
-          )} (Wajib Resep Dokter).\nObat ini TIDAK BOLEH dijual bebas di kasir retail.\n\nSilakan buat transaksi melalui menu Penjualan Resep / Faktur Penjualan Reguler.`
+          )}. Obat ini hanya lewat Resep Dokter atau tidak dijual eceran.\nObat ini TIDAK BOLEH dijual bebas di kasir retail.\n\nSilakan buat transaksi melalui menu Penjualan Resep / Faktur Penjualan Reguler.`
         );
         return;
       }
@@ -362,7 +361,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                   : "bg-white text-emerald-800"
               }`}
             >
-              Mode: {retailOnly || saleType === "RETAIL_KASIR" ? isApotek ? "Kasir Apotek (obat keras wajib resep)" : "Kasir Retail Bebas (OTC & Alkes Saja)" : saleType === "PBF" ? "PBF / B2B Grosir" : "Apotek Retail & Resep"}
+              Mode: {retailOnly || saleType === "RETAIL_KASIR" ? "Kasir (obat bertanda wajib resep perlu unggah resep)" : saleType === "PBF" ? "PBF / B2B Grosir" : "Apotek Retail & Resep"}
             </span>
           </div>
           <button

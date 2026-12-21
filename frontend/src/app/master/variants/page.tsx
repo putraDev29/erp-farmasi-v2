@@ -1,5 +1,6 @@
 "use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -12,12 +13,14 @@ import {
   Palette
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 import { MasterToolbarButtons } from "@/components/common/MasterToolbarButtons";
 
 export default function VariantsPage() {
   const queryClient = useQueryClient();
 
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const pageSize = 15;
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -30,6 +33,7 @@ export default function VariantsPage() {
     name: "",
     description: "",
   });
+  const unchanged = useUnchanged(formData, isEditing && modalOpen && formData.id);
 
   // Fetch Variants
   const { data: variants = [], isLoading } = useQuery({
@@ -113,7 +117,7 @@ export default function VariantsPage() {
   };
 
   const totalPages = Math.max(1, Math.ceil(variants.length / pageSize));
-  const paginatedData = variants.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedData = printing ? variants : variants.slice((page - 1) * pageSize, page * pageSize);
 
   const renderToolbar = () => (
     <div className="flex items-center gap-1.5 py-1">
@@ -290,8 +294,8 @@ export default function VariantsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saveMutation.isPending}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50"
+                  disabled={saveMutation.isPending || unchanged}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saveMutation.isPending ? "Menyimpan..." : "Simpan Data"}
                 </button>

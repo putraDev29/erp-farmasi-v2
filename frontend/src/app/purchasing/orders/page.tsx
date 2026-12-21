@@ -1419,7 +1419,7 @@ export default function PurchaseOrdersPage() {
               <div className="grid grid-cols-2 gap-4 pt-4 text-center">
                 <div>
                   <p className="text-slate-600 mb-10">Pemesanan Dibuat Oleh,</p>
-                  <p className="font-bold underline">{selectedPO.user?.full_name || "Admin Apotek"}</p>
+                  <p className="font-bold underline">{selectedPO.user?.full_name || "( .................... )"}</p>
                 </div>
                 <div>
                   <p className="text-slate-600 mb-10">Disetujui Supplier,</p>

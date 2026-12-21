@@ -94,20 +94,21 @@ func marketplaceWarehouse(companyID uuid.UUID, branchID *uuid.UUID) *models.Ware
 }
 
 type customerProduct struct {
-	ID           uuid.UUID `json:"id"`
-	Code         string    `json:"code"`
-	Name         string    `json:"name"`
-	Barcode      string    `json:"barcode"`
-	UnitID       uuid.UUID `json:"unit_id"`
-	UnitName     string    `json:"unit_name"`
-	SellingPrice float64   `json:"selling_price"`
-	Stock        float64   `json:"stock"`
-	BrandName    string    `json:"brand_name"`
-	CategoryName string    `json:"category_name"`
-	DrugClass    string    `json:"drug_class"`
-	ImageURL     string    `json:"image_url"`
-	SPType       string    `json:"sp_type" gorm:"-"`                  // REGULER atau golongan yang wajib SP tersendiri
-	NeedsRx      bool      `json:"is_prescription_required" gorm:"-"` // pelanggan umum: obat keras wajib resep
+	ID                   uuid.UUID `json:"id"`
+	Code                 string    `json:"code"`
+	Name                 string    `json:"name"`
+	Barcode              string    `json:"barcode"`
+	UnitID               uuid.UUID `json:"unit_id"`
+	UnitName             string    `json:"unit_name"`
+	SellingPrice         float64   `json:"selling_price"`
+	Stock                float64   `json:"stock"`
+	BrandName            string    `json:"brand_name"`
+	CategoryName         string    `json:"category_name"`
+	DrugClass            string    `json:"drug_class"`
+	ImageURL             string    `json:"image_url"`
+	SPType               string    `json:"sp_type" gorm:"-"`                  // REGULER atau golongan yang wajib SP tersendiri
+	NeedsRx              bool      `json:"is_prescription_required" gorm:"-"` // pelanggan umum: aturan sama dengan kasir
+	RequiresPrescription bool      `json:"-"`
 }
 
 // customerProducts: obat yang dijual ke pelanggan aplikasi.
@@ -131,14 +132,15 @@ func customerProducts(companyID, warehouseID uuid.UUID, retail bool, where strin
 	err := database.DB.Raw(`SELECT p.id, p.code, p.name, COALESCE(p.barcode, '') AS barcode, p.base_unit_id AS unit_id, COALESCE(u.name, 'Pcs') AS unit_name, p.selling_price,
 			GREATEST(0, COALESCE((SELECT SUM(sb.qty - sb.reserved_qty) FROM stock_balances sb WHERE sb.product_id = p.id AND sb.warehouse_id = ?), 0)
 			- `+services.HeldStockSQL("p.id", " AND hs.warehouse_id = ?")+` - `+services.BlockedStockSQL("p.id", " AND xb.warehouse_id = ?")+`) AS stock,
-			COALESCE(b.name, '') AS brand_name, COALESCE(cat.name, '') AS category_name, UPPER(COALESCE(p.drug_classification, '')) AS drug_class,
+			COALESCE(b.name, '') AS brand_name, COALESCE(cat.name, '') AS category_name, UPPER(COALESCE(p.drug_classification, '')) AS drug_class, p.requires_prescription,
 			COALESCE((SELECT pi.image_url FROM product_images pi WHERE pi.product_id = p.id AND pi.deleted_at IS NULL ORDER BY pi.order_index LIMIT 1), '') AS image_url
 		FROM products p LEFT JOIN units u ON u.id = p.base_unit_id LEFT JOIN categories cat ON cat.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id
 		WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.is_active = true AND p.base_unit_id IS NOT NULL AND p.selling_price > 0`+rule+where, all...).Scan(&rows).Error
 	for i := range rows {
 		rows[i].SPType = "REGULER"
 		if retail {
-			rows[i].NeedsRx = needsRx(rows[i].DrugClass)
+			// sama dengan kasir (mustHaveRx)
+			rows[i].NeedsRx = rows[i].RequiresPrescription || kasirBlocked(rows[i].DrugClass)
 			continue
 		}
 		if sp, ok := specialSPClass[rows[i].DrugClass]; ok {
@@ -310,7 +312,7 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 	}
 	spType := prods[0].SPType
 	total := 0.0
-	rx := "" // obat keras pertama: wajib resep
+	rx := "" // obat pertama yang wajib resep
 	lines := make([]saleLine, 0, len(prods))
 	for _, p := range prods {
 		if p.SPType != spType {
@@ -334,7 +336,7 @@ func (h *SalesHandler) CustomerAppCreateOrder(c *gin.Context) {
 
 	if retail {
 		if rx != "" && len(files) == 0 {
-			bad("Unggah resep dokter: " + rx + " adalah obat keras (label merah)")
+			bad("Unggah resep dokter: " + rx + " wajib resep")
 			return
 		}
 		if rx == "" {

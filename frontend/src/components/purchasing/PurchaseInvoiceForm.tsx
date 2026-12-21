@@ -1,5 +1,6 @@
 "use client";
 
+import { useDimensions, VolumeText } from "@/components/common/Dimension";
 import { useGoBack } from "@/lib/navigation";
 import { withBusy } from "@/lib/busy";
 import ItemDiscountBreakdown from "@/components/common/ItemDiscountBreakdown";
@@ -50,6 +51,7 @@ import RequiredSupplierInvoiceModal from "@/components/common/RequiredSupplierIn
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
 import { useFormDraft } from "@/lib/formDraft";
 import { FormWeight } from "@/components/common/Weight";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export interface InvoiceItemRow {
   product_id: string;
@@ -1014,10 +1016,12 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   };
 
   // Draft otomatis (jaringan putus / PC mati / logout otomatis)
+  const dims = useDimensions(items);
+  const formData = { includeBiayaData, invoiceDate, selectedSupplier, warehouseId, ppnType, selectedPO, pbfInvoiceNo, pbfDeliveryOrderNo, taxInvoiceNo, items, notes, deliveryMethod, spType, dueDate, taxPercent, taxCheckbox, nominalDiscount, discountPercent, notaDiscountPercent, extraFee, extraFeeCheckbox, paidAmount, paymentStatus, payAccount, dpAmount, bayarTunai, bayarDeposit, bayarKredit, cashAccountId, notaModeChoice };
   const formDraft = useFormDraft({
     key: `pi:${isEdit && invoiceId ? invoiceId : "new"}`,
     label: "Pembelian",
-    data: { includeBiayaData, invoiceDate, selectedSupplier, warehouseId, ppnType, selectedPO, pbfInvoiceNo, pbfDeliveryOrderNo, taxInvoiceNo, items, notes, deliveryMethod, spType, dueDate, taxPercent, taxCheckbox, nominalDiscount, discountPercent, notaDiscountPercent, extraFee, extraFeeCheckbox, paidAmount, paymentStatus, payAccount, dpAmount, bayarTunai, bayarDeposit, bayarKredit, cashAccountId, notaModeChoice },
+    data: formData,
     apply: (d: any) => {
       if ("includeBiayaData" in d) setIncludeBiayaData(d.includeBiayaData as any);
       if ("invoiceDate" in d) setInvoiceDate(d.invoiceDate as any);
@@ -1054,6 +1058,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
     hasContent: items.length > 0 || Boolean(selectedSupplier),
   });
 
+  const unchanged = useUnchanged(formData, isEdit && items.length > 0 && `${invoiceId}:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs select-none gap-1 overflow-y-auto md:overflow-hidden">
       {formDraft.banner}
@@ -1362,6 +1367,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                   <th className="py-0.5 px-2 border-r border-slate-200 text-right">Jml Pes...</th>
                   <th className="py-0.5 px-2 border-r border-slate-200 text-right">Jumlah</th>
                   <th className="py-0.5 px-1.5 border-r border-slate-200 text-center">Satuan</th>
+                  <th className="py-0.5 px-2 border-r border-slate-200 text-center" title="Panjang × lebar × tinggi satuan terkecil">Dimensi</th>
                   <th className="py-0.5 px-2 border-r border-slate-200 text-right">Harga</th>
                   <th className="py-0.5 px-1.5 border-r border-slate-200 text-right">Pot %</th>
                   <th className="py-0.5 px-2 text-right">Total</th>
@@ -1370,7 +1376,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="py-16 text-center text-slate-400 font-normal">
+                    <td colSpan={11} className="py-16 text-center text-slate-400 font-normal">
                       No data
                     </td>
                   </tr>
@@ -1410,6 +1416,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                         <td className="py-0.5 px-1.5 text-center border-r border-slate-200">
                           {it.unit_name}
                         </td>
+                        <td className="py-0.5 px-2 border-r border-slate-200 text-center whitespace-nowrap text-slate-600">{dims.label(it) || "-"}</td>
                         <td className="py-0.5 px-1 text-right font-mono border-r border-slate-200">
                           <CurrencyInput
                             disabled={isVerifiedByAdmin}
@@ -1602,7 +1609,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
 
       {/* 5. Bottom Calculation & Notes matching Gambar 1 / Pesanan Pembelian */}
       <div className="bg-slate-50/70 border border-slate-300 rounded p-1 sm:p-1.5 space-y-1 text-xs shadow-2xs shrink-0">
-        <div className="text-[11px] text-slate-600">Total berat: <FormWeight rows={items} saved={existingInvoice?.items} className="font-semibold text-slate-800" /></div>
+        <div className="text-[11px] text-slate-600">Total berat: <FormWeight rows={items} saved={existingInvoice?.items} className="font-semibold text-slate-800" /> · <VolumeText dims={dims} /></div>
         {/* ROW 1: Tanggal Kirim | Item | Terima | Sub Total | Pjk % | Nom Pajak */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-1.5 items-end">
           {/* Tanggal Kirim / Jatuh Tempo */}
@@ -1921,8 +1928,8 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
               setPendingShouldVerify(false);
               setIsMasterCostModalOpen(true);
             }}
-            disabled={saveMutation.isPending || isVerifiedByAdmin}
-            className={`h-6 px-2.5 font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 ${
+            disabled={saveMutation.isPending || isVerifiedByAdmin || unchanged}
+            className={`disabled:cursor-not-allowed h-6 px-2.5 font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 ${
               isVerifiedByAdmin
                 ? "bg-slate-200 text-slate-400 border border-slate-300 cursor-not-allowed opacity-50"
                 : "bg-slate-600 hover:bg-slate-700 text-white disabled:opacity-50"
@@ -1940,7 +1947,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
           {/* [💾 Simpan Pembelian] (Membuka Modal Persetujuan Simpan) */}
           <button
             type="button"
-            disabled={saveMutation.isPending || isVerifiedByAdmin}
+            disabled={saveMutation.isPending || isVerifiedByAdmin || unchanged}
             onClick={() => {
               if (isVerifiedByAdmin) {
                 alert("Faktur pembelian sudah diverifikasi & disetujui Admin. Tidak boleh ada perubahan.");
@@ -1957,7 +1964,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
               setPendingShouldVerify(false);
               setIsMasterCostModalOpen(true);
             }}
-            className={`h-6 px-3 font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 ${
+            className={`disabled:cursor-not-allowed h-6 px-3 font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 ${
               isVerifiedByAdmin
                 ? "bg-slate-200 text-slate-400 border border-slate-300 cursor-not-allowed opacity-50"
                 : "bg-[#009b62] hover:bg-[#008754] text-white disabled:opacity-50 cursor-pointer"

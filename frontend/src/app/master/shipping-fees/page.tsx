@@ -1,5 +1,6 @@
 "use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -14,6 +15,7 @@ import {
   Truck
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 import { MasterToolbarButtons } from "@/components/common/MasterToolbarButtons";
 
 export default function ShippingFeesPage() {
@@ -28,6 +30,7 @@ export default function ShippingFeesPage() {
   const [sortBy, setSortBy] = useState("expedition");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const pageSize = 15;
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -45,6 +48,7 @@ export default function ShippingFeesPage() {
     cost_3: 0,
     notes: "",
   });
+  const unchanged = useUnchanged(formData, isEditing && modalOpen && formData.id);
 
   // Fetch Shipping Fees
   const { data: fees = [], isLoading } = useQuery({
@@ -156,7 +160,7 @@ export default function ShippingFeesPage() {
   };
 
   const totalPages = Math.max(1, Math.ceil(fees.length / pageSize));
-  const paginatedData = fees.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedData = printing ? fees : fees.slice((page - 1) * pageSize, page * pageSize);
 
   const renderToolbar = () => (
     <div className="flex items-center gap-1.5 py-1">
@@ -498,8 +502,8 @@ export default function ShippingFeesPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saveMutation.isPending}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50"
+                  disabled={saveMutation.isPending || unchanged}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saveMutation.isPending ? "Menyimpan..." : "Simpan Data"}
                 </button>

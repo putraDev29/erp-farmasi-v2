@@ -22,6 +22,7 @@ import { api } from "@/lib/api";
 import { fmtWeight } from "@/components/common/Weight";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { CurrencyInput } from "@/components/common/CurrencyInput";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 interface ItemDiscountRow {
   group_code: string;
@@ -197,6 +198,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
   const [distributionChannel, setDistributionChannel] = useState<string>("ALL");
   const [isSoldInPharmacy, setIsSoldInPharmacy] = useState<boolean>(true);
   const [drugClassification, setDrugClassification] = useState<string>("OBAT_KERAS");
+  const [requiresPrescription, setRequiresPrescription] = useState<boolean>(false);
   const [bpomNumber, setBpomNumber] = useState<string>("");
   const [storageLocation, setStorageLocation] = useState<string>("");
 
@@ -219,6 +221,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
       setNotes(initialData.notes || initialData.description || "");
 
       setDistributionChannel(initialData.distribution_channel || "ALL");
+      setRequiresPrescription(Boolean(initialData.requires_prescription));
       setIsSoldInPharmacy(initialData.is_sold_in_pharmacy !== undefined ? Boolean(initialData.is_sold_in_pharmacy) : true);
       setDrugClassification(initialData.drug_classification || "OBAT_KERAS");
       setBpomNumber(initialData.bpom_number || "");
@@ -753,6 +756,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
 
       distribution_channel: distributionChannel,
       is_sold_in_pharmacy: isSoldInPharmacy,
+      requires_prescription: requiresPrescription || ["NARKOTIKA", "PSIKOTROPIKA"].includes(drugClassification),
       drug_classification: drugClassification,
       bpom_number: bpomNumber.trim(),
       storage_location: storageLocation.trim(),
@@ -897,6 +901,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
     { id: "data-pajak", label: "Data Pendukung Pajak" },
   ];
 
+  const unchanged = useUnchanged([itemType, isSerial, code, name, categoryID, subCategoryID, brandID, rack, batchNumber, expiredDate, salesStatus, minStock, supplierID, notes, lockPriceOnSale, pricingType, baseUnitID, barcode, sku, purchasePrice, markupPercent, sellingPrice, points, salesCommission, pricingRows, weight, length, width, height, discounts, cogsAccountID, salesAccountID, serviceRevenueAccountID, inventoryAccountID, nonInventoryExpenseAccountID, wipInventoryAccountID, assemblyLaborAccountID, assemblyOverheadAccountID, images, canShare, youtubeVideoID, itemCondition, shareWarehouseID, subDescription, longDescription, syncMarketplace, marketplaceCode, taxType, taxIncludePercent, taxReferenceCode, taxGoodsServicesOption, distributionChannel, isSoldInPharmacy, drugClassification, requiresPrescription, bpomNumber, storageLocation], isEdit && initialData?.id && `${initialData.id}:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <form onSubmit={handleSubmit} className="flex flex-col h-full min-h-0 bg-white border border-slate-200 rounded shadow-sm text-xs select-none">
       {/* Error alert if any */}
@@ -1176,6 +1181,19 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                     <option value="BMHP">Bahan Medis Habis Pakai (BMHP)</option>
                     <option value="BAHAN_BAKU">Bahan Baku Obat</option>
                   </select>
+                  <label className="mt-2 flex items-start gap-2 font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={requiresPrescription || ["NARKOTIKA", "PSIKOTROPIKA"].includes(drugClassification)}
+                      disabled={["NARKOTIKA", "PSIKOTROPIKA"].includes(drugClassification)}
+                      onChange={(e) => setRequiresPrescription(e.target.checked)}
+                    />
+                    <span>
+                      Wajib Resep
+                      <span className="block font-normal text-slate-500">Centang untuk antibiotik atau obat lain yang harus pakai resep. Narkotika dan psikotropika selalu wajib.</span>
+                    </span>
+                  </label>
                   {/* Logo Obat — visual icon berdasarkan golongan */}
                   <div className="mt-2 flex items-center gap-2.5">
                     {drugClassification === "OBAT_BEBAS" && (
@@ -2355,8 +2373,8 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
       <div className="shrink-0 p-2.5 bg-slate-50/80 border-t border-slate-200 flex items-center">
         <button
           type="submit"
-          disabled={saveMutation.isPending}
-          className="h-7 px-4 bg-[#009b62] hover:bg-[#008754] text-white font-bold rounded-lg flex items-center gap-1.5 text-xs shadow-xs transition active:scale-95 disabled:opacity-50"
+          disabled={saveMutation.isPending || unchanged}
+          className="h-7 px-4 bg-[#009b62] hover:bg-[#008754] text-white font-bold rounded-lg flex items-center gap-1.5 text-xs shadow-xs transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Save className="w-3.5 h-3.5" />
           <span>{saveMutation.isPending ? "Menyimpan..." : "Simpan"}</span>

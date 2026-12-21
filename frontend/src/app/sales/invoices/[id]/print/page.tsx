@@ -1,5 +1,6 @@
 "use client";
 
+import { useDimensions } from "@/components/common/Dimension";
 import { useGoBack } from "@/lib/navigation";
 import React, { useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -25,6 +26,7 @@ export default function SalesInvoicePrintPage() {
   });
 
   const sale = printData?.sale;
+  const dims = useDimensions(sale?.items || []);
   const company = printData?.company;
   const isAlreadyPrinted = sale?.is_printed || (sale?.print_count || 0) > 0;
 
@@ -72,7 +74,7 @@ export default function SalesInvoicePrintPage() {
   };
 
   const formatBatchED = (item: any) => {
-    const batch = item.batch_number || item.product?.batch_number || "BATCH-REG";
+    const batch = item.batch_number || item.product?.batch_number || "-";
     let edStr = "-";
     if (item.expired_date) {
       const ed = new Date(item.expired_date);
@@ -83,8 +85,8 @@ export default function SalesInvoicePrintPage() {
       const pad = (n: number) => String(n).padStart(2, "0");
       edStr = `${pad(ed.getMonth() + 1)}.${String(ed.getFullYear()).slice(-2)}`;
     }
-    const rack = item.product?.rack || "PR1";
-    return `${rack} | ${batch} (${edStr})`;
+    const rack = item.product?.rack;
+    return `${rack ? `${rack} | ` : ""}${batch} (${edStr})`;
   };
 
   const handlePrint = () => {
@@ -227,18 +229,17 @@ export default function SalesInvoicePrintPage() {
             <div className="grid grid-cols-12 gap-0.5">
               <span className="col-span-4 text-slate-700">Kepada Yth.</span>
               <span className="col-span-1">:</span>
-              <span className="col-span-7 font-bold uppercase">{sale.customer?.name || "APOTEK DIAN"}</span>
+              <span className="col-span-7 font-bold uppercase">{sale.customer?.name || "-"}</span>
 
               <span className="col-span-4 text-slate-700">Alamat</span>
               <span className="col-span-1">:</span>
               <span className="col-span-7 leading-tight">
-                {sale.customer?.address ||
-                  "JL. ARUNG RAJA, KP. AIR RAYA, KEC. SERASAN, KEL. SERASAN, KAB. NATUNA"}
+                {sale.customer?.address || "-"}
               </span>
 
               <span className="col-span-4 text-slate-700">NPWP</span>
               <span className="col-span-1">:</span>
-              <span className="col-span-7">{sale.customer?.npwp || "2103064806890001"}</span>
+              <span className="col-span-7">{sale.customer?.npwp || "-"}</span>
             </div>
           </div>
         </div>
@@ -253,6 +254,7 @@ export default function SalesInvoicePrintPage() {
                 <th className="py-1 px-1 w-44">Batch/ED</th>
                 <th className="py-1 px-1 w-12 text-right">Jml</th>
                 <th className="py-1 px-1 w-12 text-center">Satuan</th>
+                <th className="py-1 px-1 w-28 text-center">Dimensi</th>
                 <th className="py-1 px-1 w-24 text-right">Harga</th>
                 <th className="py-1 px-1 w-14 text-right">Pot</th>
                 <th className="py-1 px-1 w-28 text-right">Total</th>
@@ -261,13 +263,13 @@ export default function SalesInvoicePrintPage() {
             <tbody>
               {sale.items && sale.items.length > 0 ? (
                 sale.items.map((item: any, idx: number) => {
-                  const lineTotal = item.total_amount || item.qty * item.unit_price - (item.discount || 0);
+                  const lineTotal = item.total_amount ?? item.qty * item.unit_price - (item.discount || 0);
 
                   return (
                     <tr key={item.id || idx} className="align-top leading-snug">
                       <td className="py-0.5 px-1 text-center">{idx + 1}</td>
                       <td className="py-0.5 px-1 font-semibold uppercase">
-                        {item.product?.name || "OBAT"}
+                        {item.product?.name || "-"}
                         {item.product?.drug_classification === "PREKURSOR" && " (PREKURSOR)"}
                         {item.product?.drug_classification === "NARKOTIKA" && " (NARKOTIKA)"}
                         {item.product?.drug_classification === "PSIKOTROPIKA" && " (PSIKOTROPIKA)"}
@@ -277,8 +279,9 @@ export default function SalesInvoicePrintPage() {
                       </td>
                       <td className="py-0.5 px-1 text-right">{formatDotMatrixNum(item.qty)}</td>
                       <td className="py-0.5 px-1 text-center uppercase">
-                        {item.unit?.name || item.unit?.code || "BOX"}
+                        {item.unit?.name || item.unit?.code || "-"}
                       </td>
+                      <td className="py-0.5 px-1 text-center whitespace-nowrap">{dims.label(item) || "-"}</td>
                       <td className="py-0.5 px-1 text-right">{formatDotMatrixNum(item.unit_price)}</td>
                       <td className="py-0.5 px-1 text-right">{formatDotMatrixNum(item.discount || 0)}</td>
                       <td className="py-0.5 px-1 text-right font-medium">{formatDotMatrixNum(lineTotal)}</td>
@@ -287,7 +290,7 @@ export default function SalesInvoicePrintPage() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={8} className="text-center py-4 text-slate-400">
+                  <td colSpan={9} className="text-center py-4 text-slate-400">
                     Tidak ada rincian item obat.
                   </td>
                 </tr>
@@ -348,6 +351,13 @@ export default function SalesInvoicePrintPage() {
                 {formatDotMatrixNum(sale.tax_amount || 0)}
               </span>
             </div>
+            {Number(sale.shipping_fee) > 0 && (
+              <div className="flex justify-between">
+                <span>Ongkos Kirim</span>
+                <span>:</span>
+                <span className="font-medium text-right w-28">{formatDotMatrixNum(sale.shipping_fee)}</span>
+              </div>
+            )}
             <div className="flex justify-between border-t border-dashed border-black pt-1 font-bold text-xs">
               <span>Total Akhir</span>
               <span>:</span>
@@ -360,11 +370,11 @@ export default function SalesInvoicePrintPage() {
         <div className="grid grid-cols-12 gap-2 border-t border-dashed border-black mt-2 pt-1 text-[9.5px]">
           <div className="col-span-6 space-y-0.5">
             <div className="font-bold">
-              KET : {sale.notes ? sale.notes.toUpperCase() : "KIRIM HARI INI"}
+              KET : {sale.notes ? sale.notes.toUpperCase() : "-"}
             </div>
             <div className="italic">*Wajib di TTD dan Nama Picker dan Checker</div>
             <div className="font-mono text-slate-700">
-              {formatDateTime(sale.printed_at || sale.date)} {sale.user?.username || "ALTHA"}
+              {formatDateTime(sale.printed_at || sale.date)} {sale.user?.username || ""}
             </div>
           </div>
 

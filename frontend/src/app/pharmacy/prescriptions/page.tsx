@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { withBusy } from "@/lib/busy";
 import { useAuthStore } from "@/lib/auth-store";
 import { useAccess } from "@/lib/access";
-import { isGolonganKetat, isObatKeras, newUUID, ResepFiles, ResepPanel, useResep } from "@/components/sales/ResepUpload";
+import { isObatKeras, needsResep, newUUID, ResepFiles, ResepPanel, useResep } from "@/components/sales/ResepUpload";
 import {
   btn, Card, dt, errMsg, esc, Field, inputCls, Modal, monthStart, Notice, Page, printHTML, ProductLite, ProductPicker, rp, Table, today, useWarehouses,
 } from "@/components/pharma-ui";
@@ -241,7 +241,7 @@ function PrescriptionForm({ iterFrom, onClose, onSaved }: { iterFrom: Prescripti
   const [customers, setCustomers] = useState<{ id: string; code: string; name: string }[]>([]);
   const [rxId] = useState(newUUID);
   // Tebus iter memakai berkas resep asalnya
-  const rxNames = iterFrom ? [] : items.filter((i) => isObatKeras(i.product?.drug_classification) || isGolonganKetat(i.product?.drug_classification)).map((i) => i.product.name);
+  const rxNames = iterFrom ? [] : items.filter((i) => needsResep(i.product) || isObatKeras(i.product?.drug_classification) || ["PREKURSOR", "OOT", "OBAT_KHUSUS_RS"].includes(i.product?.drug_classification || "")).map((i) => i.product.name);
   const resep = useResep("prescription", rxId, rxNames.length > 0);
 
   useEffect(() => {

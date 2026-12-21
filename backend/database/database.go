@@ -74,6 +74,8 @@ func MigrateDB(db *gorm.DB) error {
 	db.Exec("UPDATE sales SET customer_sp_number = 'SP/' || REPLACE(REPLACE(invoice_no, 'INV/', ''), 'POS/', '') WHERE (customer_sp_number IS NULL OR customer_sp_number = '') AND invoice_no IS NOT NULL;")
 	db.Exec("UPDATE sales_orders SET customer_sp_number = 'SP/' || REPLACE(order_no, 'SO/', '') WHERE (customer_sp_number IS NULL OR customer_sp_number = '') AND order_no IS NOT NULL;")
 
+	firstRxColumn := db.Migrator().HasTable(&models.Product{}) && !db.Migrator().HasColumn(&models.Product{}, "requires_prescription")
+
 	err := db.AutoMigrate(
 		// Core & IAM
 		&models.Company{},
@@ -188,6 +190,8 @@ func MigrateDB(db *gorm.DB) error {
 		&models.SalesTarget{},
 		&models.IncentiveDeduction{},
 		&models.CustomerVisit{},
+		&models.UnitRack{},
+		&models.RackStock{},
 		&models.CustomerSalesLog{},
 		// Persetujuan owner & WhatsApp
 		&models.WaSetting{},
@@ -223,7 +227,11 @@ func MigrateDB(db *gorm.DB) error {
 		// Documents & PBF Compliance Attachments
 		&models.DocumentAttachment{},
 	)
-
+	// Sekali saja saat kolom wajib resep dibuat: tandai antibiotik, psikotropika & narkotika dari kategori / golongannya
+	if err == nil && firstRxColumn {
+		err = db.Exec(`UPDATE products p SET requires_prescription = true WHERE UPPER(COALESCE(p.drug_classification, '')) IN ('NARKOTIKA', 'PSIKOTROPIKA')
+			OR EXISTS (SELECT 1 FROM categories c WHERE c.id = p.category_id AND c.name ~* 'antibiotik|psikotropi|narkoti')`).Error
+	}
 	if err != nil {
 		return fmt.Errorf("migration failed: %w", err)
 	}

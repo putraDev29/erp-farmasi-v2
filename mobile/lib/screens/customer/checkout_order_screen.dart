@@ -301,7 +301,7 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
     ]);
   }
 
-  /// Isi checkout pelanggan umum: cabang, alamat, dan resep bila ada obat keras.
+  /// Isi checkout pelanggan umum: cabang, alamat, dan resep bila ada obat wajib resep.
   List<Widget> _retailCards(List<CartItemModel> items) {
     final branch = context.watch<CatalogProvider>().branch;
     final rx = items.where((i) => i.product.isPrescriptionRequired).toList();
@@ -323,7 +323,7 @@ class _CheckoutOrderScreenState extends State<CheckoutOrderScreen> {
         _card([
           const Text('Resep Dokter *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          Text('Obat keras (label merah) wajib resep: ${rx.map((i) => i.product.name).join(', ')}. Apoteker memeriksa resep sebelum pesanan diproses.',
+          Text('Wajib resep dokter: ${rx.map((i) => i.product.name).join(', ')}. Apoteker memeriksa resep sebelum pesanan diproses.',
               style: const TextStyle(fontSize: 12, color: AppTheme.error, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           ..._filePicker(_rx, 'Resep'),

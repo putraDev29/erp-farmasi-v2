@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 type TabType = "Data Item" | "Pembelian" | "Penjualan" | "Hutang Piutang" | "Lain Lain";
 
@@ -265,6 +266,7 @@ export default function AccountSettingsPage() {
 
   const tabs: TabType[] = ["Pembelian", "Penjualan", "Hutang Piutang", "Data Item", "Lain Lain"];
 
+  const unchanged = useUnchanged(settingsMap, serverSettings.length > 0 && `set:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <div className="flex flex-col h-full min-h-0 space-y-2 text-xs select-none">
       {/* 1. Header Ringkas (Simple & Tidak Memakan Tempat) */}
@@ -290,8 +292,8 @@ export default function AccountSettingsPage() {
         <button
           type="button"
           onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending}
-          className="h-7 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50 cursor-pointer"
+          disabled={saveMutation.isPending || unchanged}
+          className="h-7 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
         >
           <Save className="w-3.5 h-3.5 stroke-[2.5]" />
           <span>{saveMutation.isPending ? "Menyimpan..." : "Simpan Pengaturan"}</span>
@@ -371,8 +373,8 @@ export default function AccountSettingsPage() {
           <button
             type="button"
             onClick={() => saveMutation.mutate()}
-            disabled={saveMutation.isPending}
-            className="text-emerald-700 hover:text-emerald-800 font-bold flex items-center gap-1 cursor-pointer"
+            disabled={saveMutation.isPending || unchanged}
+            className="text-emerald-700 hover:text-emerald-800 font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
             <span>Simpan Perubahan</span>

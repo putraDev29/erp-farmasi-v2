@@ -77,7 +77,9 @@ flutter build apk --release --dart-define=API_URL=https://erp.perusahaan.co.id/a
 | Memeriksa cadangan | `ls -lh backups/harian` dan `docker compose logs backup` |
 | Authenticator superadmin hilang | `docker compose exec backend ./server reset-2fa <username>` |
 
-**Cadangan.** Database dan berkas unggahan dicadangkan setiap hari ke `backups/harian`; dump database disimpan 14 hari. Salin juga ke luar VPS secara rutin, karena cadangan ini ikut hilang bila VPS rusak.
+**Cadangan.** Database dan berkas unggahan dicadangkan setiap hari ke `backups/harian`; dump database disimpan 14 hari. Berkas unggahan disalin ke `backups/harian/uploads`, hanya yang baru atau berubah, dan tidak ikut dihapus bila berkas aslinya dihapus. Salin juga ke luar VPS secara rutin, karena cadangan ini ikut hilang bila VPS rusak.
+
+Memulihkan berkas unggahan: `docker compose cp backups/harian/uploads/. backend:/app/uploads/`
 
 **Ganti domain.** Ubah `DOMAIN` di `.env`, lalu `docker compose up -d --build`. Aplikasi HP juga harus di-build ulang.
 

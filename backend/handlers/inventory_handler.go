@@ -622,6 +622,7 @@ func (h *InventoryHandler) VerifyItemEntry(c *gin.Context) {
 			WarehouseID:  entry.WarehouseID,
 			ProductID:    it.ProductID,
 			DocType:      "ITEM_IN",
+			UnitID:       it.UnitID,
 			DocNo:        entry.DocNo,
 			MovementType: "IN",
 			Qty:          it.Qty,

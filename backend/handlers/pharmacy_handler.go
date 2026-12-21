@@ -212,7 +212,7 @@ func (h *PharmacyHandler) CreatePrescription(c *gin.Context) {
 			fail(http.StatusBadRequest, fmt.Sprintf("Obat '%s' hanya untuk distribusi PBF, tidak dapat diserahkan di apotek", p.Name))
 			return
 		}
-		if rxName == "" && (needsRx(p.DrugClassification) || isStrictRx(p.DrugClassification)) {
+		if rxName == "" && (p.RequiresPrescription || needsRx(p.DrugClassification) || isStrictRx(p.DrugClassification)) {
 			rxName = p.Name
 		}
 		price := it.UnitPrice

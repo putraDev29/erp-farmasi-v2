@@ -105,7 +105,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   if (product.isPrescriptionRequired)
                     const Padding(
                       padding: EdgeInsets.only(top: 6),
-                      child: Text('Obat keras (label merah). Siapkan foto resep dokter saat checkout.',
+                      child: Text('Wajib resep dokter. Siapkan foto resep saat checkout.',
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.error)),
                     ),
                   const SizedBox(height: 16),

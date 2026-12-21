@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnchanged } from "@/lib/useUnchanged";
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, History, KeyRound, Lock, MessageCircle, Plus, QrCode, Settings2, Trash2 } from "lucide-react";
@@ -188,12 +189,14 @@ function SettingsForm({ data, connected, act }: { data: any; connected: boolean;
   const [enabled, setEnabled] = useState<boolean>(data.approval_enabled);
   const [rec, setRec] = useState<{ name: string; phone: string }[]>(data.recipients.length ? data.recipients : [{ name: "", phone: "" }]);
   const [scopes, setScopes] = useState<string[]>(data.scopes);
+  const [savedRev, setSavedRev] = useState(0);
+  const unchanged = useUnchanged([enabled, rec, scopes], `wa:${savedRev}`);
   const setRow = (i: number, p: Partial<{ name: string; phone: string }>) => setRec((l) => l.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const input = "h-9 border border-slate-300 rounded-lg px-3 min-w-0";
   return (
     <form className="max-w-2xl border border-slate-200 rounded-xl p-5 space-y-5 bg-white" onSubmit={(e) => {
       e.preventDefault();
-      act(() => api.put("/whatsapp/settings", { approval_enabled: enabled, recipients: rec.filter((r) => r.name.trim() || r.phone.trim()), scopes }), ["wa-settings"]);
+      act(() => api.put("/whatsapp/settings", { approval_enabled: enabled, recipients: rec.filter((r) => r.name.trim() || r.phone.trim()), scopes }).then((r) => { setSavedRev((v) => v + 1); return r; }), ["wa-settings"]);
     }}>
       <label className="flex items-start gap-3 cursor-pointer">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="mt-0.5 w-4 h-4" />
@@ -220,7 +223,7 @@ function SettingsForm({ data, connected, act }: { data: any; connected: boolean;
           </label>
         ))}
       </fieldset>
-      <button type="submit" className={primary}>Simpan</button>
+      <button type="submit" disabled={unchanged} className={`${primary} disabled:opacity-50 disabled:cursor-not-allowed`}>Simpan</button>
     </form>
   );
 }

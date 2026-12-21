@@ -55,7 +55,7 @@ export default function IncentiveTargetsPage() {
           {locked ? <span className="flex items-center gap-1 text-slate-600"><Lock className="w-3.5 h-3.5" /> Insentif bulan ini sudah dikunci</span> : (
             <>
               <button onClick={copyPrev} className="h-8 px-3 border border-slate-300 rounded bg-white hover:bg-slate-50 flex items-center gap-1.5"><Copy className="w-3.5 h-3.5" /> Salin dari {periodLabel(before(period))}</button>
-              <button disabled={save.isPending || !rows.length} onClick={() => save.mutate()} className="h-8 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-semibold flex items-center gap-1.5 disabled:opacity-50"><Save className="w-4 h-4" /> {save.isPending ? "Menyimpan..." : "Simpan Target"}</button>
+              <button disabled={save.isPending || !rows.length || !dirty} onClick={() => save.mutate()} className="h-8 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-semibold flex items-center gap-1.5 disabled:opacity-50"><Save className="w-4 h-4" /> {save.isPending ? "Menyimpan..." : "Simpan Target"}</button>
             </>
           )}
         </div>

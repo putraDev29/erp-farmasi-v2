@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 const PAGE_SIZE = 15;
 
@@ -294,6 +295,7 @@ export default function UsersPage() {
     return users.slice(start, start + PAGE_SIZE);
   }, [users, currentPage]);
 
+  const unchanged = useUnchanged([userId, password, namaUser, email, kelompokUser, loginGudangDept, aktifPeriodeLogin, jamDari, jamSampai, aksesGudang, loginDenganShift, deviceIdWa, branchId, isOwnerUser], modalOpen && modalMode === "edit" && selectedUserId);
   return (
     <div className="flex flex-col h-full bg-[#f8fafc] text-slate-800 text-xs select-none">
       {/* Toast Alert */}
@@ -780,8 +782,8 @@ export default function UsersPage() {
 
                 <button
                   type="submit"
-                  disabled={createMutation.isPending || updateMutation.isPending}
-                  className="h-7 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50 text-[11px]"
+                  disabled={createMutation.isPending || updateMutation.isPending || unchanged}
+                  className="h-7 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50 text-[11px] disabled:cursor-not-allowed"
                 >
                   {createMutation.isPending || updateMutation.isPending ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />

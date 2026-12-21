@@ -272,7 +272,7 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
           <ChangePasswordForm onClose={() => setPwOpen(false)} />
         </div>
       )}
-    <header className="h-13 sm:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 flex items-center justify-between px-3 sm:px-6 select-none shadow-[0_1px_3px_rgba(0,0,0,0.02)] shrink-0 py-1.5">
+    <header className="print:hidden h-13 sm:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 flex items-center justify-between px-3 sm:px-6 select-none shadow-[0_1px_3px_rgba(0,0,0,0.02)] shrink-0 py-1.5">
       {/* Left: Hamburger + Modern Breadcrumb Title */}
       <div className="flex items-center gap-2.5 min-w-0">
         <button

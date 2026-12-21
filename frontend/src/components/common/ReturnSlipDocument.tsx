@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { UnitLetterhead } from "@/components/common/UnitLetterhead";
 import { formatCurrency, formatDate, formatDateOnly } from "@/lib/api";
 
 export type ReturnSlipMode = "purchase" | "sales";
@@ -22,26 +23,22 @@ export function ReturnSlipDocument({ mode, ret }: { mode: ReturnSlipMode; ret: a
 
   const signatures = isPurchase
     ? [
-        { title: "1. Dibuat Oleh (Admin),", name: ret.user?.full_name || ret.user?.username || "Admin Apotek", date: ret.date },
-        { title: "2. Diperiksa Fisik (Gudang),", name: ret.warehouse_verifier?.full_name || "Petugas Gudang", date: ret.warehouse_verified_at },
-        { title: "3. Disetujui (Apoteker/Pimpinan),", name: ret.admin_approver?.full_name || "Apoteker Penanggung Jawab", date: ret.admin_approved_at },
+        { title: "1. Dibuat Oleh (Admin),", name: ret.user?.full_name || ret.user?.username || null, date: ret.date },
+        { title: "2. Diperiksa Fisik (Gudang),", name: ret.warehouse_verifier?.full_name || null, date: ret.warehouse_verified_at },
+        { title: "3. Disetujui (Apoteker/Pimpinan),", name: ret.admin_approver?.full_name || null, date: ret.admin_approved_at },
         { title: "4. Diterima Oleh (Distributor PBF),", name: null, note: "Cap / Tanda Tangan PBF" },
       ]
     : [
         { title: "1. Diserahkan Oleh (Pelanggan),", name: null, note: "Tanda Tangan Pelanggan" },
-        { title: "2. Dibuat Oleh (Admin),", name: ret.user?.full_name || ret.user?.username || "Admin Apotek", date: ret.date },
-        { title: "3. Diperiksa Fisik (Gudang),", name: ret.warehouse_verifier?.full_name || "Petugas Gudang", date: ret.warehouse_verified_at },
-        { title: "4. Disetujui (Apoteker/Pimpinan),", name: ret.admin_approver?.full_name || "Apoteker Penanggung Jawab", date: ret.admin_approved_at },
+        { title: "2. Dibuat Oleh (Admin),", name: ret.user?.full_name || ret.user?.username || null, date: ret.date },
+        { title: "3. Diperiksa Fisik (Gudang),", name: ret.warehouse_verifier?.full_name || null, date: ret.warehouse_verified_at },
+        { title: "4. Disetujui (Apoteker/Pimpinan),", name: ret.admin_approver?.full_name || null, date: ret.admin_approved_at },
       ];
 
   return (
     <div className="border border-slate-200 p-6 rounded-xl bg-white space-y-4 text-xs font-sans text-slate-800 print:border-none print:p-0">
-      <div className="flex justify-between items-start border-b border-slate-300 pb-3">
-        <div>
-          <h2 className="text-base font-extrabold text-slate-900">PT FARMASI MEDIKA NUSANTARA</h2>
-          <p className="text-[11px] text-slate-500">Jl. Farmasi Raya No. 128, Jakarta Pusat</p>
-          <p className="text-[11px] text-slate-500">Izin PBF / SIA: 442/0129/SIA/DPMPTSP/2026 • Telp: (021) 555-8899</p>
-        </div>
+      <UnitLetterhead branchId={ret.branch_id} />
+      <div className="flex justify-end border-b border-slate-300 pb-3">
         <div className="text-right">
           <h3 className="text-sm font-bold text-rose-600">
             {isPurchase ? "SURAT PENGEMBALIAN BARANG (RETUR)" : "BUKTI PENERIMAAN RETUR PENJUALAN"}
@@ -60,7 +57,7 @@ export function ReturnSlipDocument({ mode, ret }: { mode: ReturnSlipMode; ret: a
             {isPurchase ? "Distributor / Supplier PBF Tujuan :" : "Pelanggan Pengirim Retur :"}
           </p>
           <p className="font-bold text-slate-900 text-xs">{party?.name || "-"}</p>
-          <p className="text-slate-500 text-[10.5px]">{party?.address || (isPurchase ? "Alamat Supplier" : "Alamat Pelanggan")}</p>
+          <p className="text-slate-500 text-[10.5px]">{party?.address || "-"}</p>
           <p className="text-slate-500 text-[10.5px]">Telp: {party?.phone || "-"}</p>
           {source?.invoice_no && (
             <p className="text-slate-500 text-[10.5px]">
@@ -72,7 +69,7 @@ export function ReturnSlipDocument({ mode, ret }: { mode: ReturnSlipMode; ret: a
           <p className="font-semibold text-slate-600 text-[10.5px]">
             {isPurchase ? "Gudang Pengirim Apotek :" : "Gudang Penerima Apotek :"}
           </p>
-          <p className="font-bold text-slate-900 text-xs">{ret.warehouse?.name || "Gudang Utama"}</p>
+          <p className="font-bold text-slate-900 text-xs">{ret.warehouse?.name || "-"}</p>
           <p className="text-slate-500 text-[10.5px]">
             Alasan Retur: <strong>{ret.reason || "-"}</strong>
           </p>
@@ -108,11 +105,11 @@ export function ReturnSlipDocument({ mode, ret }: { mode: ReturnSlipMode; ret: a
               </td>
               <td className="border border-slate-300 p-1.5 text-center">
                 <span className="px-1 py-0.2 bg-slate-100 rounded text-[9.5px]">
-                  {it.item_condition || it.condition || "BAIK"}
+                  {it.item_condition || it.condition || "-"}
                 </span>
               </td>
               <td className="border border-slate-300 p-1.5 text-right font-bold text-rose-700">
-                {it.qty} {it.unit?.name || "PCS"}
+                {it.qty} {it.unit?.name || ""}
               </td>
               <td className="border border-slate-300 p-1.5 text-right font-mono">{formatCurrency(it.unit_price)}</td>
               <td className="border border-slate-300 p-1.5 text-right font-semibold font-mono">

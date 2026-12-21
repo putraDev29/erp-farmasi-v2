@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +33,7 @@ export default function CashTransferPage() {
   const [endDate, setEndDate] = useState(() => { const n = new Date(); return (d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date(n.getFullYear(), n.getMonth()+1, 0)); });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const pageSize = 20;
 
   // Form State (Kas Transfer Baru - Screenshot 12)
@@ -76,7 +78,7 @@ export default function CashTransferPage() {
   }, [transactions, selectedAccountFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const paginated = printing ? filtered : filtered.slice((page - 1) * pageSize, page * pageSize);
 
   // Selected cash account balance
   const selectedCashAccount = useMemo(() => {

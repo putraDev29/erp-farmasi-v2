@@ -98,48 +98,6 @@ export const FakturPenjualanDotMatrixModal: React.FC<FakturPenjualanDotMatrixMod
     }
   };
 
-  // Format date helper: DD/MM/YYYY HH:mm:ss
-  const formatDateTime = (dateStr?: string | Date) => {
-    if (!dateStr) return "-";
-    const d = new Date(dateStr);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(
-      d.getHours()
-    )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  };
-
-  const formatDateOnly = (dateStr?: string | Date) => {
-    if (!dateStr) return "-";
-    const d = new Date(dateStr);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-  };
-
-  // Format currency with Indonesian dot/comma decimal
-  const formatDotMatrixNum = (num: number) => {
-    return Number(num || 0).toLocaleString("id-ID", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  };
-
-  const formatBatchED = (item: any) => {
-    const batch = item.batch_number || item.product?.batch_number || "BATCH-REG";
-    let edStr = "-";
-    if (item.expired_date) {
-      const ed = new Date(item.expired_date);
-      const pad = (n: number) => String(n).padStart(2, "0");
-      edStr = `${pad(ed.getMonth() + 1)}.${String(ed.getFullYear()).slice(-2)}`;
-    } else if (item.product?.expired_date) {
-      const ed = new Date(item.product.expired_date);
-      const pad = (n: number) => String(n).padStart(2, "0");
-      edStr = `${pad(ed.getMonth() + 1)}.${String(ed.getFullYear()).slice(-2)}`;
-    }
-
-    const rack = item.product?.rack || "PR1";
-    return `${rack} | ${batch} (${edStr})`;
-  };
-
   const handlePrintClick = () => {
     if (isAlreadyPrinted) {
       alert(

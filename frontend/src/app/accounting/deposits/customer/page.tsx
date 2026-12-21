@@ -1,5 +1,6 @@
 "use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -30,6 +31,7 @@ export default function DepositCustomerPage() {
   const [keyword, setKeyword] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const pageSize = 20;
 
   // Form State (Deposit Pelanggan Baru - Screenshot 13)
@@ -98,7 +100,7 @@ export default function DepositCustomerPage() {
   }, [deposits, keyword]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const paginated = printing ? filtered : filtered.slice((page - 1) * pageSize, page * pageSize);
 
   // Selected cash account balance
   const selectedCashAccount = useMemo(() => {

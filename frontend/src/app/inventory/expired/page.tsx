@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { TableSortSelect, sortTableData } from "@/components/common/TableSortSelect";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 type FilterType = "all" | "no_batch" | "expired" | "1_week" | "2_weeks" | "30_days" | "2_months" | "3_months";
 
@@ -217,6 +218,7 @@ export default function ExpiredDrugsPage() {
     );
   };
 
+  const unchanged = useUnchanged([editBatch, editDate], !!editingItem && "edit");
   return (
     <div className="flex flex-col h-full min-h-0 space-y-4 text-xs select-none p-1 sm:p-2">
       {/* Header & Title */}
@@ -746,8 +748,8 @@ export default function ExpiredDrugsPage() {
               <button
                 type="button"
                 onClick={handleSaveEdit}
-                disabled={isUpdating || !editBatch.trim() || !editDate}
-                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm transition disabled:opacity-50"
+                disabled={isUpdating || !editBatch.trim() || !editDate || unchanged}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isUpdating ? "Menyimpan..." : "Simpan Perubahan"}
               </button>

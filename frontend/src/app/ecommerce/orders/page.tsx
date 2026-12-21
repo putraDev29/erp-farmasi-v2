@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { api, API_BASE_URL, formatCurrency, formatDate } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
-import { isObatKeras, ResepFiles } from "@/components/sales/ResepUpload";
+import { isObatKeras, needsResep, ResepFiles } from "@/components/sales/ResepUpload";
 
 /** Surat Pesanan yang dilampirkan pelanggan (diunggah atau dibuat otomatis). */
 function SpFiles({ orderId }: { orderId: string }) {
@@ -729,7 +729,7 @@ function MarketplaceOrders() {
               {isB2C(selectedOrder) ? (
               <div className="p-3 rounded-lg border border-slate-200 space-y-2 text-[11px]">
                 <div className="font-bold text-slate-700 text-xs">Resep Dokter</div>
-                {selectedOrder.customer_sp_source === "RESEP" ? <ResepFiles type="sales_order" id={selectedOrder.id} /> : <span className="text-slate-500">Tidak ada obat keras, tidak perlu resep.</span>}
+                {selectedOrder.customer_sp_source === "RESEP" ? <ResepFiles type="sales_order" id={selectedOrder.id} /> : <span className="text-slate-500">Tidak ada obat wajib resep.</span>}
               </div>
               ) : (
               <div className="p-3 rounded-lg border border-slate-200 space-y-2 text-[11px]">
@@ -771,7 +771,7 @@ function MarketplaceOrders() {
                       {(selectedOrder.items || []).map((it: any, iIdx: number) => (
                         <tr key={it.id || iIdx} className="hover:bg-slate-50">
                           <td className="py-1.5 px-2.5">
-                            <div className="font-bold text-slate-800">{it.product?.name || "Item Obat"}{isB2C(selectedOrder) && isObatKeras(it.product?.drug_classification) && <span className="ml-1 px-1 rounded bg-rose-100 text-rose-700 text-[10px]">Obat Keras</span>}</div>
+                            <div className="font-bold text-slate-800">{it.product?.name || "Item Obat"}{isB2C(selectedOrder) && (needsResep(it.product) || isObatKeras(it.product?.drug_classification)) && <span className="ml-1 px-1 rounded bg-rose-100 text-rose-700 text-[10px]">Wajib Resep</span>}</div>
                             <div className="text-[10px] text-slate-400">Kode: {it.product?.code || "-"}</div>
                           </td>
                           <td className="py-1.5 px-2.5 text-center font-bold text-sky-700">

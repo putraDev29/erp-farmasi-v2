@@ -33,6 +33,7 @@ import {
   isValidNpwp16,
   type KeluaranInvoice,
 } from "@/lib/coretax";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 type TaxFilter = "all" | "true" | "false";
 type TypeFilter = "all" | "BACKOFFICE" | "POS";
@@ -197,6 +198,7 @@ export default function SalesTaxInvoicesPage() {
   const td = "py-0.5 px-2 border-r border-slate-100";
   const th = "py-1 px-2 border-r border-slate-200";
 
+  const unchanged = useUnchanged(editNo, editing?.tax_invoice_no && editing.id);
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs gap-1.5 overflow-hidden">
       {/* Header */}
@@ -469,7 +471,7 @@ export default function SalesTaxInvoicesPage() {
               <p className="text-[10px] text-slate-500">Isi setelah faktur di-upload & disetujui di Coretax. Kosongkan lalu simpan untuk menghapus.</p>
               <div className="flex justify-end gap-2 pt-1">
                 <button type="button" onClick={() => setEditing(null)} className="h-7 px-3 border border-slate-300 rounded hover:bg-slate-50">Batal</button>
-                <button type="submit" disabled={saveTaxNo.isPending} className="h-7 px-3 bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold rounded inline-flex items-center gap-1 disabled:opacity-50">
+                <button type="submit" disabled={saveTaxNo.isPending || unchanged} className="h-7 px-3 bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold rounded inline-flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed">
                   <Save className="w-3.5 h-3.5" />
                   {saveTaxNo.isPending ? "Menyimpan..." : "Simpan"}
                 </button>

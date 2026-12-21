@@ -165,6 +165,23 @@ export default function PurchaseTaxInvoicesPage() {
     [docs]
   );
 
+  // DPP pembelian ber-PPN: faktur pajaknya sudah terbit (No. Faktur Pajak sudah diinput) atau belum
+  const dpp = useMemo(() => {
+    const empty = () => ({ count: 0, base: 0, vat: 0 });
+    const sum = { issued: empty(), pending: empty(), total: empty() };
+    docs
+      .filter((d) => num(d.purchase.tax_amount) > 0)
+      .forEach((d) => {
+        const issued = (d.purchase.tax_invoice_no || "").trim() !== "";
+        [issued ? sum.issued : sum.pending, sum.total].forEach((t) => {
+          t.count += 1;
+          t.base += d.TotalTaxBase;
+          t.vat += d.TotalVAT;
+        });
+      });
+    return sum;
+  }, [docs]);
+
   const totalPages = Math.max(1, Math.ceil(docs.length / pageSize));
   const pageRows = useMemo(() => docs.slice((page - 1) * pageSize, page * pageSize), [docs, page]);
 
@@ -443,6 +460,21 @@ export default function PurchaseTaxInvoicesPage() {
             </tfoot>
           )}
         </table>
+      </div>
+
+      {/* Total DPP pembelian ber-PPN */}
+      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+        {[
+          { label: "DPP Faktur Pajak Sudah Terbit", t: dpp.issued, cls: "border-emerald-200 bg-emerald-50/60 text-emerald-800" },
+          { label: "DPP Faktur Pajak Belum Terbit", t: dpp.pending, cls: "border-amber-200 bg-amber-50/60 text-amber-800" },
+          { label: "Total DPP Pembelian ber-PPN", t: dpp.total, cls: "border-slate-300 bg-slate-50 text-slate-800" },
+        ].map((c) => (
+          <div key={c.label} className={`border rounded px-2 py-1 ${c.cls}`}>
+            <div className="text-[10px] font-semibold">{c.label}</div>
+            <div className="text-sm font-bold font-mono">{isLoading ? "..." : formatCurrency(c.t.base)}</div>
+            <div className="text-[10px] opacity-80">{c.t.count} dokumen · PPN {formatCurrency(c.t.vat)}</div>
+          </div>
+        ))}
       </div>
 
       {/* Pagination */}

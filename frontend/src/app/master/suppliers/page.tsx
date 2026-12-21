@@ -1,5 +1,6 @@
 "use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,6 +18,7 @@ import {
   AlertCircle
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
@@ -31,6 +33,7 @@ export default function SuppliersPage() {
   const [sortBy, setSortBy] = useState("created_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const pageSize = 15;
 
   // Selected item for toolbar actions
@@ -63,6 +66,7 @@ export default function SuppliersPage() {
     npwp: "",
     pbf_type: "PBF Pusat",
   });
+  const unchanged = useUnchanged(formData, isEditing && modalOpen && formData.id);
 
   // Fetch Suppliers
   const { data: suppliers = [], isLoading } = useQuery({
@@ -193,7 +197,7 @@ export default function SuppliersPage() {
   // Pagination & Sort slice
   const sortedSuppliers = sortTableData(suppliers, sortOption);
   const totalPages = Math.max(1, Math.ceil(sortedSuppliers.length / pageSize));
-  const paginatedData = sortedSuppliers.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedData = printing ? sortedSuppliers : sortedSuppliers.slice((page - 1) * pageSize, page * pageSize);
 
   const renderToolbar = () => (
     <div className="flex items-center gap-2 py-1">
@@ -668,8 +672,8 @@ export default function SuppliersPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saveMutation.isPending}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50"
+                  disabled={saveMutation.isPending || unchanged}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saveMutation.isPending ? "Menyimpan..." : "Simpan Data"}
                 </button>

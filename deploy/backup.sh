@@ -13,7 +13,24 @@ while true; do
     sleep 300
     continue
   fi
-  tar -czf /backups/uploads.tmp -C /uploads . && mv /backups/uploads.tmp /backups/uploads.tar.gz
+  # Berkas unggahan: hanya yang baru atau berubah yang disalin ke /backups/uploads.
+  # Yang sudah dihapus dari aplikasi tetap tersimpan di cadangan. Disalin ke .part dulu,
+  # supaya salinan yang terputus tidak dianggap sudah jadi.
+  find /uploads -type f | {
+    baru=0
+    gagal=0
+    while IFS= read -r f; do
+      d="/backups/uploads${f#/uploads}"
+      if [ -f "$d" ] && ! [ "$f" -nt "$d" ]; then continue; fi
+      if mkdir -p "${d%/*}" && cp -p "$f" "$d.part" && mv "$d.part" "$d"; then
+        baru=$((baru + 1))
+      else
+        rm -f "$d.part"
+        gagal=$((gagal + 1))
+      fi
+    done
+    echo "cadangan berkas: $baru disalin, $gagal gagal"
+  }
   find /backups -name 'db-*.dump' -mtime +14 -delete
   sleep 86400
 done

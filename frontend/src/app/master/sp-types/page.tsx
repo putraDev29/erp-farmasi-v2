@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Pencil, Search, X, FileSignature } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 import { MasterToolbarButtons } from "@/components/common/MasterToolbarButtons";
 import { useSPTypes, SPTypeMaster } from "@/lib/spTypes";
 
@@ -52,6 +53,7 @@ export default function SPTypesPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [formData, setFormData] = useState({ ...emptyForm });
+  const unchanged = useUnchanged(formData, modalOpen && formData.id);
   const isEditing = !!formData.id;
 
   const q = search.trim().toLowerCase();
@@ -395,8 +397,8 @@ export default function SPTypesPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saveMutation.isPending}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm disabled:opacity-50"
+                  disabled={saveMutation.isPending || unchanged}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saveMutation.isPending ? "Menyimpan..." : "Simpan Data"}
                 </button>

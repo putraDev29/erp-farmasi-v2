@@ -42,6 +42,11 @@ type StockMutationParams struct {
 	ExactBatch bool
 	// FromQuarantine: barang keluar mengambil stok karantina lebih dulu (pemusnahan & retur ke supplier).
 	FromQuarantine bool
+	// UnitID: bila diisi, Qty & UnitCost dalam satuan itu. Stok bergerak dalam satuan dasar dan hasil
+	// potong batch dikembalikan lagi dalam satuan itu.
+	UnitID *uuid.UUID
+	// RackUnitID: satuan yang diambil dari rak bila Qty sudah satuan dasar (picking). Kosong = UnitID.
+	RackUnitID *uuid.UUID
 }
 
 // isSaleOut: barang keluar ke pelanggan. Obat kedaluwarsa tidak boleh ikut keluar lewat jalur ini.
@@ -111,6 +116,15 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 	}
 	if err := OpnameFreezeCheck(tx, params.WarehouseID, params.ProductID, params.DocType); err != nil {
 		return nil, nil, err
+	}
+	mult := 1.0
+	if params.UnitID != nil {
+		mult = UnitMultiplier(tx, params.ProductID, *params.UnitID)
+		params.Qty *= mult
+		params.UnitCost /= mult
+		if params.RackUnitID == nil {
+			params.RackUnitID = params.UnitID
+		}
 	}
 	// Mutasi stok selalu milik cabang pemilik gudang (bukan sekadar cabang user yang login)
 	var whBranch models.Warehouse
@@ -467,6 +481,15 @@ func MutateStockWithBatches(tx *gorm.DB, params StockMutationParams) (*models.St
 			balance.ExpiredDate = &expCopy
 			tx.Save(&balance)
 		}
+	}
+
+	if err := syncRack(tx, params, balance.Qty); err != nil {
+		return nil, nil, err
+	}
+
+	for i := range deductedBatches {
+		deductedBatches[i].Qty /= mult
+		deductedBatches[i].CostPrice *= mult
 	}
 
 	return &balance, deductedBatches, nil

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnchanged } from "@/lib/useUnchanged";
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, GitBranch, Pencil, Pill, Plus, Trash2, X } from "lucide-react";
@@ -148,6 +149,9 @@ export default function BusinessUnitsPage() {
     );
     setUnitModal({ edit });
   };
+
+  const unitUnchanged = useUnchanged(unitForm, unitModal?.edit?.id);
+  const branchUnchanged = useUnchanged(branchForm, branchModal?.edit?.id);
 
   const saveUnit = async () => {
     setSaving(true);
@@ -543,8 +547,8 @@ Item dengan kode yang sudah ada tidak diubah.`)) return;
               </button>
               <button
                 onClick={saveUnit}
-                disabled={saving}
-                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-60"
+                disabled={saving || unitUnchanged}
+                className="disabled:cursor-not-allowed px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-60"
               >
                 {saving ? "Menyimpan..." : "Simpan"}
               </button>
@@ -613,8 +617,8 @@ Item dengan kode yang sudah ada tidak diubah.`)) return;
               </button>
               <button
                 onClick={saveBranch}
-                disabled={saving}
-                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-60"
+                disabled={saving || branchUnchanged}
+                className="disabled:cursor-not-allowed px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-60"
               >
                 {saving ? "Menyimpan..." : "Simpan"}
               </button>

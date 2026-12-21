@@ -26,6 +26,7 @@ import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
 import { useFormDraft } from "@/lib/formDraft";
 import { FormWeight } from "@/components/common/Weight";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export interface SalesOrderItemRow {
   product_id: string;
@@ -714,7 +715,11 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
       ]);
       const so = soRes.data?.data;
       const companies = compRes?.data?.data;
-      const company = Array.isArray(companies) ? companies[0] : companies;
+      const list = Array.isArray(companies) ? companies : [companies];
+      const unit = list.find((c: any) => c?.id === so?.company_id) || list[0];
+      const branch = unit?.branches?.find((b: any) => b.id === so?.branch_id);
+      // apotek: kop memakai alamat cabang pembuat pesanan
+      const company = unit?.business_type === "APOTEK" && branch ? { ...unit, address: branch.address || unit.address, phone: branch.phone || unit.phone } : unit;
       if (!printSalesOrderDocument(so, company)) {
         alert("Jendela cetak diblokir browser. Izinkan pop-up untuk aplikasi ini lalu hubungi admin untuk cetak ulang.");
       }
@@ -865,10 +870,11 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   const selectedItem = selectedRowIndex !== null ? items[selectedRowIndex] : null;
 
   // Draft otomatis (jaringan putus / PC mati / logout otomatis)
+  const formData = { dpAmount, cashAccountId, bayarTunai, bayarDeposit, bayarKredit, orderDate, selectedCustomer, mergeOrderIds, warehouseId, salesRepId, ppnType, spType, spNumber, pbfOriginInvoiceNo, items, deliveryDate, notes, deliveryMethod, taxPercent, taxCheckbox, nominalDiscount, discountPercent, notaDiscountPercent, extraFee, extraFeeCheckbox };
   const formDraft = useFormDraft({
     key: `so:${isEdit && orderId ? orderId : "new"}`,
     label: "Pesanan Penjualan",
-    data: { dpAmount, cashAccountId, bayarTunai, bayarDeposit, bayarKredit, orderDate, selectedCustomer, mergeOrderIds, warehouseId, salesRepId, ppnType, spType, spNumber, pbfOriginInvoiceNo, items, deliveryDate, notes, deliveryMethod, taxPercent, taxCheckbox, nominalDiscount, discountPercent, notaDiscountPercent, extraFee, extraFeeCheckbox },
+    data: formData,
     apply: (d: any) => {
       if ("dpAmount" in d) setDpAmount(d.dpAmount as any);
       if ("cashAccountId" in d) setCashAccountId(d.cashAccountId as any);
@@ -900,6 +906,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
     hasContent: items.length > 0 || Boolean(selectedCustomer),
   });
 
+  const unchanged = useUnchanged(formData, isEdit && items.length > 0 && `${orderId}:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs select-none gap-1 overflow-y-auto md:overflow-hidden">
       {formDraft.banner}
@@ -1718,7 +1725,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
           {/* 💾 Simpan (Membuka Modal Persetujuan Simpan) */}
           <button
             type="button"
-            disabled={saveMutation.isPending || isGudang || isCompleted}
+            disabled={saveMutation.isPending || isGudang || isCompleted || unchanged}
             onClick={() => {
               if (isCompleted) {
                 alert(SO_LOCKED_TEXT);

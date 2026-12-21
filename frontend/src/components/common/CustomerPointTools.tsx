@@ -58,6 +58,9 @@ export function PointOpeningBalanceModal({ defaultDate, onClose }: { defaultDate
     },
   });
   const rows: any[] = data?.items || [];
+  // pelanggan yang sudah punya saldo awal: Simpan baru aktif bila isiannya beda
+  const saved = rows.find((r) => r.customer_id === customerId);
+  const unchanged = !!saved && date === String(saved.date).slice(0, 10) && Number(points) === Number(saved.points) && notes === (saved.notes || "");
 
   const filteredCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
@@ -168,8 +171,8 @@ export function PointOpeningBalanceModal({ defaultDate, onClose }: { defaultDate
           <button
             type="button"
             onClick={handleSave}
-            disabled={saveMutation.isPending}
-            className="h-7 px-3 bg-[#009b62] hover:bg-[#008754] text-white font-semibold rounded inline-flex items-center gap-1 disabled:opacity-50"
+            disabled={saveMutation.isPending || unchanged}
+            className="h-7 px-3 bg-[#009b62] hover:bg-[#008754] text-white font-semibold rounded inline-flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Save className="w-3.5 h-3.5" />
             Simpan

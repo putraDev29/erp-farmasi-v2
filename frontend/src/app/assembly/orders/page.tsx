@@ -16,6 +16,7 @@ import {
   ChevronLeft as BackIcon,
 } from "lucide-react";
 import { api, formatDate } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export default function AssemblyOrdersPage() {
   const router = useRouter();
@@ -320,6 +321,7 @@ export default function AssemblyOrdersPage() {
     </div>
   );
 
+  const unchanged = useUnchanged([formWarehouseId, formCustomerId, formCustomerCode, formCustomerName, formProductId, formProductName, formOrderedQty, formDate, formNotes], editModalOpen && "edit");
   return (
     <div className="flex flex-col h-full min-h-0 space-y-1 text-xs select-none">
       {/* 1. TOP HEADER BAR */}
@@ -756,8 +758,8 @@ export default function AssemblyOrdersPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={updateMutation.isPending}
-                  className="h-6 px-4 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-xs transition disabled:opacity-50"
+                  disabled={updateMutation.isPending || unchanged}
+                  className="h-6 px-4 bg-[#3b82f6] hover:bg-blue-600 text-white font-semibold rounded text-xs transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {updateMutation.isPending ? "Menyimpan..." : "Simpan Perubahan"}
                 </button>

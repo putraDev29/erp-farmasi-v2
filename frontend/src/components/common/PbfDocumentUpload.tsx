@@ -532,6 +532,9 @@ export default function PbfDocumentUpload({
   };
 
   // Submit edit modal
+  const editUnchanged = !!editDoc && !editReplacementFile && editDocType === editDoc.document_type && editNotes === (editDoc.notes || "") &&
+    editExpiryDate === (editDoc.expiry_date ? editDoc.expiry_date.split("T")[0] : "");
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editDoc) return;
@@ -1474,7 +1477,7 @@ export default function PbfDocumentUpload({
               <div className="pt-2 flex items-center gap-2">
                 <button
                   type="submit"
-                  disabled={isEditing}
+                  disabled={isEditing || editUnchanged}
                   className="flex-1 h-8 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded flex items-center justify-center gap-1.5 shadow-2xs transition disabled:opacity-50"
                 >
                   {isEditing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}

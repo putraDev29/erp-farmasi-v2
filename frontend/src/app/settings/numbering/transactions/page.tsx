@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnchanged } from "@/lib/useUnchanged";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Save, ChevronLeft, Check, AlertTriangle, Lightbulb, RotateCcw, Plus } from "lucide-react";
@@ -78,7 +79,11 @@ export default function SettingNomorTransaksiPage() {
     }
   };
 
+  const [savedRev, setSavedRev] = useState(0);
+  const unchanged = useUnchanged([seg1, seg2, seg3, seg4, seg5, seg6, seg7, digitCount, lastNumber, autoReset], `cfg:${savedRev}`);
+
   const handleSave = () => {
+    setSavedRev((v) => v + 1);
     setToastMsg("Pengaturan format nomor transaksi berhasil disimpan!");
     setTimeout(() => setToastMsg(null), 3000);
   };
@@ -327,9 +332,9 @@ export default function SettingNomorTransaksiPage() {
         {/* BOTTOM ACTION BUTTONS */}
         <div className="flex items-center gap-2 pt-3 border-t border-slate-200">
           <button
-            onClick={handleSave}
+            disabled={unchanged} onClick={handleSave}
             type="button"
-            className="h-8 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-medium rounded flex items-center gap-1.5 shadow-2xs transition"
+            className="disabled:opacity-50 disabled:cursor-not-allowed h-8 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-medium rounded flex items-center gap-1.5 shadow-2xs transition"
           >
             <Save className="w-3.5 h-3.5" />
             <span>Simpan</span>

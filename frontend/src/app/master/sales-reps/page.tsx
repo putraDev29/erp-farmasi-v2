@@ -1,5 +1,6 @@
 "use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -15,6 +16,7 @@ import {
   UserCheck
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 import { SALES_LEVELS, LEVEL_RANK, rupiah } from "@/components/sales/incentiveShared";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
@@ -42,6 +44,7 @@ export default function SalesRepsPage() {
   const [sortBy, setSortBy] = useState("created_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const pageSize = 15;
 
   // Selected Row for toolbar
@@ -65,6 +68,7 @@ export default function SalesRepsPage() {
     user_id: "",
     ...EMPTY_STRUCT,
   });
+  const unchanged = useUnchanged(formData, isEditing && modalOpen && formData.id);
 
   // Akun login yang bisa dihubungkan (role Sales)
   const { data: salesUsers = [] } = useQuery({
@@ -224,7 +228,7 @@ export default function SalesRepsPage() {
     getDate: (s: any) => s.created_at,
   });
   const totalPages = Math.max(1, Math.ceil(sortedSalesReps.length / pageSize));
-  const paginatedData = sortedSalesReps.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedData = printing ? sortedSalesReps : sortedSalesReps.slice((page - 1) * pageSize, page * pageSize);
 
   const renderToolbar = () => (
     <div className="flex items-center gap-2 py-1">
@@ -677,8 +681,8 @@ export default function SalesRepsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saveMutation.isPending}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50"
+                  disabled={saveMutation.isPending || unchanged}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saveMutation.isPending ? "Menyimpan..." : "Simpan Data"}
                 </button>

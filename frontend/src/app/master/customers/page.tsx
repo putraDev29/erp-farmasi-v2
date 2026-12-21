@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +25,7 @@ import {
   FileText
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
@@ -47,6 +49,7 @@ function CustomersContent() {
   const [sortBy, setSortBy] = useState("created_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const pageSize = 15;
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PENDING_VERIFY" | "VERIFIED" | "PHARMACY" | "GENERAL">("ALL");
 
@@ -127,6 +130,7 @@ function CustomersContent() {
     apj_phone: "",
     apj_email: "",
   });
+  const unchanged = useUnchanged(formData, isEditing && modalOpen && formData.id);
 
   // Fetch Customers
   const { data: customers = [], isLoading } = useQuery({
@@ -518,7 +522,7 @@ function CustomersContent() {
     if (focusIndex >= 0) setPage(Math.floor(focusIndex / pageSize) + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, focusIndex >= 0]);
-  const paginatedData = sortedCustomers.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedData = printing ? sortedCustomers : sortedCustomers.slice((page - 1) * pageSize, page * pageSize);
 
   const renderToolbar = (withExtraActions = false) => (
     <div className="flex flex-wrap items-center justify-between gap-2 py-1">
@@ -1815,8 +1819,8 @@ function CustomersContent() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saveMutation.isPending}
-                  className="px-5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded shadow-sm transition disabled:opacity-50 text-xs"
+                  disabled={saveMutation.isPending || unchanged}
+                  className="px-5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded shadow-sm transition disabled:opacity-50 text-xs disabled:cursor-not-allowed"
                 >
                   {saveMutation.isPending ? "Menyimpan..." : "Simpan Data"}
                 </button>

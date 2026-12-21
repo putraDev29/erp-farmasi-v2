@@ -180,7 +180,7 @@ func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
 		Rack        string      `json:"rack"`
 		ProductIDs  []uuid.UUID `json:"product_ids"`
 		Kind        string      `json:"kind"`         // BIASA (bawaan) atau SALDO_AWAL
-		FreezeStock *bool       `json:"freeze_stock"` // bawaan true: obat di lembar dibekukan sampai selesai
+		FreezeStock *bool       `json:"freeze_stock"` // bawaan true (Apotek selalu false): obat di lembar dibekukan sampai selesai
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data stock opname tidak valid", err.Error())
@@ -193,7 +193,7 @@ func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Jenis opname tidak dikenal", nil)
 		return
 	}
-	freeze := req.FreezeStock == nil || *req.FreezeStock
+	freeze := (req.FreezeStock == nil || *req.FreezeStock) && !isApotekCompany(database.DB, companyID)
 	var op models.StockOpname
 	ok := stockTx(c, func(tx *gorm.DB) error {
 		wh, err := companyWarehouse(tx, companyID, req.WarehouseID)

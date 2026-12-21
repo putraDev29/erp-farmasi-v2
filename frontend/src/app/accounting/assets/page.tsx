@@ -18,6 +18,7 @@ import {
 import { api, formatCurrency, formatDateOnly } from "@/lib/api";
 import { addMonths, periodLabel, splitAssetAccounts, todayStr } from "@/lib/assets";
 import SearchableAccountSelect from "@/components/common/SearchableAccountSelect";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export default function FixedAssetsPage() {
   const router = useRouter();
@@ -299,6 +300,7 @@ export default function FixedAssetsPage() {
     </div>
   );
 
+  const unchanged = useUnchanged([namaAset, jumlahAset, nilaiAset, umurBulan, nilaiSisa, akumAwal, tglPerolehan, bulanMulai, akunAsetId, akunBebanId, akunAkumId, grupAsetId, nonDepresiasi, nonJurnal, kreditAkunId], viewMode === "form" && editingId);
   return (
     <div className="flex flex-col h-full min-h-0 space-y-1 text-xs select-none bg-[#fafbfc]">
       {/* 1. Header */}
@@ -659,8 +661,8 @@ export default function FixedAssetsPage() {
             <button
               type="button"
               onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending}
-              className="h-6 px-4 bg-[#00c875] hover:bg-[#00b066] text-white font-bold rounded text-[11px] inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50"
+              disabled={saveMutation.isPending || unchanged}
+              className="h-6 px-4 bg-[#00c875] hover:bg-[#00b066] text-white font-bold rounded text-[11px] inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Save className="w-3.5 h-3.5" />
               <span>Simpan</span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -33,6 +34,7 @@ export default function SalesDeliveriesPage() {
   // Selection & Pagination
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const printing = usePrintAll(page, setPage);
   const pageSize = 15;
 
   const [trackModalOpen, setTrackModalOpen] = useState(false);
@@ -65,7 +67,7 @@ export default function SalesDeliveriesPage() {
     getDate: (item: any) => item.created_at || item.delivery_date,
   });
   const totalPages = Math.max(1, Math.ceil(sortedDeliveries.length / pageSize));
-  const paginatedDeliveries = sortedDeliveries.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedDeliveries = printing ? sortedDeliveries : sortedDeliveries.slice((page - 1) * pageSize, page * pageSize);
 
   const selectedDelivery = deliveries.find((d: any) => d.id === selectedId);
 

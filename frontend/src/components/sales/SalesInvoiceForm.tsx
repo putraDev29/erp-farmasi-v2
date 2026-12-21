@@ -1,5 +1,6 @@
 "use client";
 
+import { useDimensions, VolumeText } from "@/components/common/Dimension";
 import { useGoBack } from "@/lib/navigation";
 import { CancelSaleModal } from "@/components/sales/FulfillmentShared";
 import { isCancelledDoc, SALE_CANCELLED_TEXT } from "@/lib/salesOrderLock";
@@ -23,7 +24,7 @@ import { RiwayatPembayaranSalesModal } from "./RiwayatPembayaranSalesModal";
 import { InvoiceDocumentsModal, InvoiceDeductionsPanel } from "@/components/common/InvoiceDocumentsModal";
 import { PilihBatchEDModal } from "./PilihBatchEDModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
-import { isGolonganKetat, isObatKeras, newUUID, ResepPanel, useResep } from "@/components/sales/ResepUpload";
+import { isGolonganKetat, needsResep, newUUID, ResepPanel, useResep } from "@/components/sales/ResepUpload";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
@@ -40,6 +41,7 @@ import {
 } from "./KasirPayment";
 import { useFormDraft } from "@/lib/formDraft";
 import { FormWeight } from "@/components/common/Weight";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export interface SalesInvoiceItemRow {
   sale_item_id?: string;
@@ -62,6 +64,7 @@ export interface SalesInvoiceItemRow {
   held_stock?: number;
   rack?: string;
   drug_classification?: string;
+  requires_prescription?: boolean;
   distribution_channel?: string;
   selling_price?: number;
   wholesale_price?: number;
@@ -261,12 +264,14 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
     }
   }, [saleDocs]);
 
-  // Obat keras eceran (unit Apotek): wajib resep. Sarana farmasi memakai Surat Pesanan, bukan resep.
+  // Obat wajib resep yang dijual eceran. Sarana farmasi memakai Surat Pesanan, bukan resep.
   const isApotek = user?.company?.business_type === "APOTEK";
-  const rxNames = isApotek && (mode === "CASHIER" || !selectedCustomer?.is_pharmacy_facility)
-    ? items.filter((it) => isObatKeras(it.drug_classification)).map((it) => it.name)
+  const rxNames = (mode === "CASHIER" || !selectedCustomer?.is_pharmacy_facility)
+    ? items.filter((it) => needsResep(it)).map((it) => it.name)
     : [];
-  const resep = useResep("sale", draftSaleId, rxNames.length > 0);
+  // Di Kasir resep selalu bisa dilampirkan; wajib hanya bila ada obat di rxNames
+  const showResep = rxNames.length > 0 || (mode === "CASHIER" && items.length > 0);
+  const resep = useResep("sale", draftSaleId, showResep);
 
   // Default warehouse
   useEffect(() => {
@@ -459,6 +464,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
             held_stock: Number(prod.held_stock ?? 0),
             rack: prod.rack || "-",
             drug_classification: prod.drug_classification || "Obat Bebas",
+            requires_prescription: !!prod.requires_prescription,
             distribution_channel: prod.distribution_channel || "ALL",
             selling_price: prod.selling_price || unitPrice,
             wholesale_price: prod.wholesale_price || unitPrice,
@@ -662,6 +668,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         held_stock: stock.held,
         rack: prod.rack || "-",
         drug_classification: prod.drug_classification || "Obat Bebas",
+        requires_prescription: !!prod.requires_prescription,
         distribution_channel: prod.distribution_channel || "ALL",
         selling_price: price,
         wholesale_price: Number(prod.wholesale_price || price),
@@ -708,6 +715,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       held_stock: stock.held,
       rack: prod.rack || "-",
       drug_classification: prod.drug_classification || "Obat Bebas",
+      requires_prescription: !!prod.requires_prescription,
       distribution_channel: prod.distribution_channel || "ALL",
       selling_price: price,
       wholesale_price: price,
@@ -741,7 +749,6 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
           if (mode === "CASHIER") {
             const cls = String(match.drug_classification || "").toUpperCase();
             if (
-              (isObatKeras(cls) && !isApotek) ||
               isGolonganKetat(cls) ||
               match.distribution_channel === "PBF_ONLY" ||
               match.is_sold_in_pharmacy === false
@@ -906,7 +913,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         throw new Error("Tabel item penjualan masih kosong. Silakan klik [+ Item].");
       }
       if (rxNames.length > 0 && !resep.ready) {
-        throw new Error(`Unggah resep dokter dulu. Obat keras: ${rxNames.join(", ")}`);
+        throw new Error(`Unggah resep dokter dulu. Wajib resep: ${rxNames.join(", ")}`);
       }
 
       const defaultUnit =
@@ -992,7 +999,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         payments: paymentsPayload,
       };
 
-      if (rxNames.length > 0) await resep.upload();
+      if (showResep) await resep.upload();
 
       if (isEdit && invoiceId) {
         return await api.put(`/sales/${invoiceId}`, payload);
@@ -1065,30 +1072,13 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
     saveMutation.mutate();
   };
 
-  if (isEdit && isCancelledDoc(existingSale)) {
-    return (
-      <div className="bg-white border border-slate-200 rounded-lg p-6 h-full flex flex-col items-center justify-center gap-3 text-center text-sm">
-        <div className="text-base font-bold text-rose-700">🔒 {existingSale.invoice_no} — Dibatalkan</div>
-        <p className="text-slate-600">{mode === "CASHIER" ? "Transaksi sudah dibatalkan dan terkunci." : SALE_CANCELLED_TEXT}</p>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => router.push(mode === "CASHIER" ? "/sales/cashier" : "/sales/invoices")} className="h-8 px-3 rounded border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold text-xs">
-            Kembali ke daftar
-          </button>
-          {mode !== "CASHIER" && existingSale.sales_order_id && (
-            <button type="button" onClick={() => router.push(`/sales/orders/${existingSale.sales_order_id}/edit`)} className="h-8 px-3 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs">
-              Buka Pesanan Penjualan
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   // Draft otomatis (jaringan putus / PC mati / logout otomatis)
+  const dims = useDimensions(items);
+  const formData = { invoiceDate, selectedCustomer, warehouseId, salesRepId, ppnType, spType, spNumber, pbfOriginInvoiceNo, items, deliveryDate, notes, deliveryMethod, taxPercent, taxCheckbox, nominalDiscount, discountPercent, applyPeriodicDiscount, redeemPoints, notaDiscountPercent, extraFee, extraFeeCheckbox, paymentMethod, kasirPays, cashAccountId, dpAmount, bayarTunai, bayarDeposit, bayarKredit };
   const formDraft = useFormDraft({
     key: `${mode === "CASHIER" ? "kasir" : "si"}:${isEdit && invoiceId ? invoiceId : "new"}`,
     label: "Penjualan",
-    data: { invoiceDate, selectedCustomer, warehouseId, salesRepId, ppnType, spType, spNumber, pbfOriginInvoiceNo, items, deliveryDate, notes, deliveryMethod, taxPercent, taxCheckbox, nominalDiscount, discountPercent, applyPeriodicDiscount, redeemPoints, notaDiscountPercent, extraFee, extraFeeCheckbox, paymentMethod, kasirPays, cashAccountId, dpAmount, bayarTunai, bayarDeposit, bayarKredit },
+    data: formData,
     apply: (d: any) => {
       if ("invoiceDate" in d) setInvoiceDate(d.invoiceDate as any);
       if ("selectedCustomer" in d) setSelectedCustomer(d.selectedCustomer as any);
@@ -1122,6 +1112,27 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
     ready: !isEdit || items.length > 0,
     hasContent: items.length > 0,
   });
+
+  const unchanged = useUnchanged(formData, isEdit && items.length > 0 && `${invoiceId}:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
+
+  if (isEdit && isCancelledDoc(existingSale)) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-lg p-6 h-full flex flex-col items-center justify-center gap-3 text-center text-sm">
+        <div className="text-base font-bold text-rose-700">🔒 {existingSale.invoice_no} — Dibatalkan</div>
+        <p className="text-slate-600">{mode === "CASHIER" ? "Transaksi sudah dibatalkan dan terkunci." : SALE_CANCELLED_TEXT}</p>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => router.push(mode === "CASHIER" ? "/sales/cashier" : "/sales/invoices")} className="h-8 px-3 rounded border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold text-xs">
+            Kembali ke daftar
+          </button>
+          {mode !== "CASHIER" && existingSale.sales_order_id && (
+            <button type="button" onClick={() => router.push(`/sales/orders/${existingSale.sales_order_id}/edit`)} className="h-8 px-3 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs">
+              Buka Pesanan Penjualan
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs select-none gap-1 overflow-y-auto md:overflow-hidden">
@@ -1369,7 +1380,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
           </div>
         </div>
 
-        {rxNames.length > 0 && <ResepPanel resep={resep} names={rxNames} />}
+        {showResep && <ResepPanel resep={resep} names={rxNames} />}
 
         {/* Cashier mode info banner */}
         {mode === "CASHIER" && (
@@ -1378,7 +1389,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
               <span>
                 {isApotek
-                  ? "Mode Kasir Apotek: Pasien & Pelanggan Umum. Obat keras wajib unggah resep; narkotika & psikotropika lewat menu Resep Dokter."
+                  ? "Mode Kasir Apotek: Pasien & Pelanggan Umum. Obat bertanda Wajib Resep harus unggah resep, obat lain opsional; narkotika & psikotropika lewat menu Resep Dokter."
                   : "Mode Kasir Retail OTC Aktif: Pasien & Pelanggan Umum. Obat Keras & Wajib Resep otomatis disaring."}
               </span>
             </span>
@@ -1403,6 +1414,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                 <th className="py-0.5 px-2 border-r border-slate-200 text-right w-16">Jumlah</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-right w-16">Jml Teri...</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-center w-16">Satuan</th>
+                <th className="py-0.5 px-2 border-r border-slate-200 text-center w-28" title="Panjang × lebar × tinggi satuan terkecil">Dimensi</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-center w-36">Batch &amp; ED</th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200 text-right w-32 min-w-[120px]">Harga</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-center w-12">Pot %</th>
@@ -1413,7 +1425,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
             <tbody className="divide-y divide-slate-100">
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-16 text-center text-slate-400 font-medium">
+                  <td colSpan={13} className="py-16 text-center text-slate-400 font-medium">
                     No data
                   </td>
                 </tr>
@@ -1481,6 +1493,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                       <td className="py-0.5 px-2 border-r border-slate-100 text-center font-medium">
                         {row.unit_name}
                       </td>
+                      <td className="py-0.5 px-2 border-r border-slate-100 text-center whitespace-nowrap text-slate-600">{dims.label(row) || "-"}</td>
                       {/* Batch & ED Selector (Auto FEFO / Pilih ED) */}
                       <td className="py-0.5 px-1.5 border-r border-slate-100 text-center">
                         <button
@@ -1737,7 +1750,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
 
       {/* 5. Bottom Form Section matching Screenshot (2 Rows) */}
       <div className="bg-slate-50/70 border border-slate-300 rounded p-1 sm:p-1.5 space-y-1 shadow-2xs shrink-0 text-[11px]">
-        <div className="text-[11px] text-slate-600">Total berat: <FormWeight rows={items} saved={existingSale?.items} className="font-semibold text-slate-800" /></div>
+        <div className="text-[11px] text-slate-600">Total berat: <FormWeight rows={items} saved={existingSale?.items} className="font-semibold text-slate-800" /> · <VolumeText dims={dims} /></div>
         {/* ROW 1: Tanggal Kirim | Item | Terima/Terkirim | Sub Total | Pjk % | Nom Pajak */}
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-12 gap-1.5 items-end">
           {/* Tanggal Kirim */}
@@ -2084,7 +2097,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
           {/* 💾 Simpan (Membuka Modal Persetujuan Simpan) */}
           <button
             type="button"
-            disabled={saveMutation.isPending || isGudang || isInvoiceLocked}
+            disabled={saveMutation.isPending || isGudang || isInvoiceLocked || (unchanged && !resep.files.length)}
             onClick={() => {
               if (isInvoiceLocked) {
                 alert("Faktur penjualan sudah selesai/diposting. Transaksi yang sudah selesai tidak dapat diedit.");

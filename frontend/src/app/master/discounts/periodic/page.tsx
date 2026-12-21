@@ -12,6 +12,7 @@ import {
   Percent
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 
 export default function PeriodicDiscountPage() {
@@ -30,6 +31,7 @@ export default function PeriodicDiscountPage() {
     start_date: "",
     end_date: "",
   });
+  const unchanged = useUnchanged(formData, isEditing && modalOpen && formData.id);
 
   const { data: discounts = [], isLoading } = useQuery({
     queryKey: ["periodic-discounts"],
@@ -346,8 +348,8 @@ export default function PeriodicDiscountPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saveMutation.isPending}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50"
+                  disabled={saveMutation.isPending || unchanged}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saveMutation.isPending ? "Menyimpan..." : "Simpan Data"}
                 </button>

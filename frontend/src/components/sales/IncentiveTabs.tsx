@@ -11,6 +11,7 @@ const TABS = [
   { title: "Insentif Bulanan", href: "/sales/incentive" },
   { title: "Target", href: "/sales/incentive/targets" },
   { title: "Pelanggan Sales", href: "/sales/incentive/customers" },
+  { title: "Kunjungan", href: "/sales/incentive/visits" },
   { title: "Piutang Sales", href: "/sales/incentive/receivables" },
   { title: "Riwayat Pembayaran", href: "/sales/commissions" },
   { title: "Aturan Insentif", href: "/sales/incentive/scheme" },

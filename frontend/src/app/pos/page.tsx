@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { api, formatCurrency, openApiFile } from "@/lib/api";
 import { CariObatSalesModal } from "@/components/sales/CariObatSalesModal";
-import { isObatKeras, newUUID, ResepPanel, useResep } from "@/components/sales/ResepUpload";
+import { needsResep, newUUID, ResepPanel, useResep } from "@/components/sales/ResepUpload";
 
 interface CartItem {
   product_id: string;
@@ -33,6 +33,7 @@ interface CartItem {
   total_amount: number;
   available_stock: number;
   drug_classification?: string;
+  requires_prescription?: boolean;
   purchase_price?: number;
 }
 
@@ -50,8 +51,8 @@ export default function PosPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isCariModalOpen, setIsCariModalOpen] = useState(false);
   const [saleId, setSaleId] = useState(newUUID); // id transaksi berikutnya, dipakai berkas resep
-  const rxNames = cart.filter((it) => isObatKeras(it.drug_classification)).map((it) => it.name);
-  const resep = useResep("sale", saleId, rxNames.length > 0);
+  const rxNames = cart.filter((it) => needsResep(it)).map((it) => it.name);
+  const resep = useResep("sale", saleId, cart.length > 0);
 
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
@@ -181,6 +182,7 @@ export default function PosPage() {
           total_amount: prod.selling_price || 0,
           available_stock: 999,
           drug_classification: prod.drug_classification,
+          requires_prescription: prod.requires_prescription,
         };
         return [...prev, newItem];
       }
@@ -237,7 +239,7 @@ export default function PosPage() {
   const openPaymentModal = () => {
     if (cart.length === 0) return;
     if (rxNames.length > 0 && !resep.ready) {
-      setErrorMsg(`Unggah resep dokter dulu. Obat keras: ${rxNames.join(", ")}`);
+      setErrorMsg(`Unggah resep dokter dulu. Wajib resep: ${rxNames.join(", ")}`);
       return;
     }
     setErrorMsg(null);
@@ -331,7 +333,7 @@ export default function PosPage() {
     };
 
     try {
-      if (rxNames.length > 0) await resep.upload();
+      await resep.upload(); // tidak melakukan apa-apa bila tidak ada berkas
       const res = await api.post("/sales", payload);
       if (res.data?.success) {
         setCompletedSale(res.data.data);
@@ -517,7 +519,7 @@ export default function PosPage() {
           )}
         </div>
 
-        {rxNames.length > 0 && <ResepPanel resep={resep} names={rxNames} className="mb-2" />}
+        {cart.length > 0 && <ResepPanel resep={resep} names={rxNames} className="mb-2" />}
 
         {/* Pricing Summary */}
         <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">

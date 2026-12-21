@@ -186,6 +186,7 @@ type ffLine struct {
 	Rack        string            `json:"rack"`
 	UnitName    string            `json:"unit_name"`
 	Multiplier  float64           `json:"multiplier"`
+	UnitID      uuid.UUID         `json:"unit_id"`
 	Qty         float64           `json:"qty"`
 	PickedQty   float64           `json:"picked_qty"`
 	CheckedQty  float64           `json:"checked_qty"`
@@ -290,14 +291,14 @@ func loadFulfillmentDetail(tx *gorm.DB, companyID, saleID uuid.UUID, withHints b
 	d.CustomerName, d.CustomerAddress, d.WarehouseName = head.CustomerName, head.CustomerAddress, head.WarehouseName
 
 	if err := tx.Raw(`SELECT si.id AS sale_item_id, si.product_id, p.code AS product_code, p.name AS product_name,
-			COALESCE(p.rack, '') AS rack, COALESCE(u.name, '') AS unit_name, si.qty, si.unit_weight,
+			COALESCE(NULLIF((SELECT ur.rack FROM unit_racks ur WHERE ur.product_id = si.product_id AND ur.unit_id = si.unit_id AND ur.deleted_at IS NULL LIMIT 1), ''), p.rack, '') AS rack, COALESCE(u.name, '') AS unit_name, si.unit_id, si.qty, si.unit_weight,
 			COALESCE(si.check_status, '') AS check_status, COALESCE(si.check_note, '') AS check_note,
 			CASE WHEN p.base_unit_id IS NULL OR p.base_unit_id = si.unit_id THEN 1
 				ELSE COALESCE((SELECT uc.multiplier FROM unit_conversions uc WHERE uc.product_id = si.product_id
 					AND uc.from_unit_id = si.unit_id AND uc.deleted_at IS NULL AND uc.multiplier > 0 LIMIT 1), 1) END AS multiplier
 		FROM sale_items si JOIN products p ON p.id = si.product_id LEFT JOIN units u ON u.id = si.unit_id
 		WHERE si.sale_id = ? AND si.deleted_at IS NULL
-		ORDER BY COALESCE(p.rack, ''), p.name, si.created_at`, sale.ID).Scan(&d.Lines).Error; err != nil {
+		ORDER BY rack, p.name, si.created_at`, sale.ID).Scan(&d.Lines).Error; err != nil {
 		return nil, nil, err
 	}
 	var picks []models.SalePick
@@ -1310,7 +1311,7 @@ func postFulfilledSaleTx(tx *gorm.DB, sale *models.Sale, d *ffDetail, companyID,
 			_, deducted, err := services.MutateStockWithBatches(tx, services.StockMutationParams{
 				CompanyID: companyID, BranchID: branchID, WarehouseID: sale.WarehouseID, ProductID: ln.ProductID,
 				DocType: "SALE_INVOICE", DocNo: sale.InvoiceNo, MovementType: "OUT", Qty: baseQty,
-				BatchNumber: g.batch, ExpiredDate: g.exp,
+				BatchNumber: g.batch, ExpiredDate: g.exp, RackUnitID: &ln.UnitID,
 				Notes:     fmt.Sprintf("Penjualan Faktur: %s (picking %s, cek %s)", sale.InvoiceNo, sale.PickerName, sale.CheckerName),
 				CreatedBy: userID,
 			})

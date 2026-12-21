@@ -227,6 +227,20 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 		}
 	}
 
+	// Rak & isi per satuan untuk daftar item
+	var rackWh interface{} = viewWarehouseIDs(c)
+	if id, err := uuid.Parse(warehouseID); err == nil {
+		rackWh = []uuid.UUID{id}
+	}
+	units, errRack := rackUnits(database.DB, products, rackWh)
+	if errRack != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat rak", errRack.Error())
+		return
+	}
+	for i := range products {
+		products[i].RackUnits = units[products[i].ID]
+	}
+
 	// Optional filtering by stock level in memory if requested
 	if stockOption != "" && stockOption != "ALL" && stockOption != "Semua Data" {
 		var filtered []models.Product

@@ -37,7 +37,7 @@ class OrderService {
     return (orderNo: '${d['order_no'] ?? ''}', spNumber: '${d['customer_sp_number'] ?? ''}');
   }
 
-  /// Pesanan pelanggan umum ke cabang apotek. filePaths = resep dokter (wajib bila ada obat keras).
+  /// Pesanan pelanggan umum ke cabang apotek. filePaths = resep dokter (wajib bila ada obat bertanda wajib resep).
   static Future<String> createRetailOrder({
     required String id,
     required String branchId,

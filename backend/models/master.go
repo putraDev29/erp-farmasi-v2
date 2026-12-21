@@ -55,11 +55,13 @@ type Product struct {
 	IsActive      bool       `gorm:"default:true" json:"is_active"`
 
 	// Regulasi Farmasi BPOM & Saluran Distribusi (Apotek vs PBF / RS)
-	DistributionChannel string `gorm:"size:30;default:'ALL';not null" json:"distribution_channel"` // ALL (Apotek & PBF), PBF_ONLY (Hanya PBF/RS), APOTEK_ONLY (Khusus Apotek)
-	IsSoldInPharmacy    bool   `gorm:"default:true" json:"is_sold_in_pharmacy"`                    // True jika diizinkan dijual di Apotek retail
-	DrugClassification  string `gorm:"size:50;default:'OBAT_KERAS'" json:"drug_classification"`    // OBAT_BEBAS, OBAT_BEBAS_TERBATAS, OBAT_KERAS, PSIKOTROPIKA, NARKOTIKA, PREKURSOR, OOT, OBAT_KHUSUS_RS, ALKES, LAINNYA
-	BPOMNumber          string `gorm:"size:100" json:"bpom_number"`                                // Nomor Izin Edar BPOM (NIE)
-	StorageLocation     string `gorm:"size:200" json:"storage_location"`                           // Lokasi penyimpanan (gudang, suhu, kondisi)
+	DistributionChannel  string `gorm:"size:30;default:'ALL';not null" json:"distribution_channel"` // ALL (Apotek & PBF), PBF_ONLY (Hanya PBF/RS), APOTEK_ONLY (Khusus Apotek)
+	IsSoldInPharmacy     bool   `gorm:"default:true" json:"is_sold_in_pharmacy"`                    // True jika diizinkan dijual di Apotek retail
+	DrugClassification   string `gorm:"size:50;default:'OBAT_KERAS'" json:"drug_classification"`    // OBAT_BEBAS, OBAT_BEBAS_TERBATAS, OBAT_KERAS, PSIKOTROPIKA, NARKOTIKA, PREKURSOR, OOT, OBAT_KHUSUS_RS, ALKES, LAINNYA
+	RequiresPrescription bool   `gorm:"not null;default:false" json:"requires_prescription"`        // wajib resep di kasir (narkotika & psikotropika selalu wajib)
+	BPOMNumber           string `gorm:"size:100" json:"bpom_number"`                                // Nomor Izin Edar BPOM (NIE)
+	StorageLocation      string `gorm:"size:200" json:"storage_location"`                           // Lokasi penyimpanan (gudang, suhu, kondisi)
+	RackUnits            any    `gorm:"-" json:"rack_units,omitempty"`                              // daftar item: rak & isi per satuan
 
 	// Tab 2: Satuan dan Harga
 	LockPriceOnSale bool       `gorm:"default:false" json:"lock_price_on_sale"`
@@ -225,7 +227,7 @@ type Customer struct {
 	Phone             string     `gorm:"size:30" json:"phone"`
 	Email             string     `gorm:"size:100" json:"email"`
 	Address           string     `gorm:"type:text" json:"address"`
-	Latitude          *float64   `json:"latitude"`  // titik tujuan antar; diisi lewat menu Pengiriman / HP pengantar
+	Latitude          *float64   `json:"latitude"` // titik tujuan antar; diisi lewat menu Pengiriman / HP pengantar
 	Longitude         *float64   `json:"longitude"`
 	City              string     `gorm:"size:100" json:"city"`
 	Province          string     `gorm:"size:100" json:"province"`

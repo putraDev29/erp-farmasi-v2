@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 interface Role {
   id: string;
@@ -443,6 +444,8 @@ export default function RolesPage() {
   const displayName = user?.full_name?.split(" ")[0] || user?.username || "-";
   const companyTitle = user?.company?.name ? `${user.company.name.toUpperCase()} [UTAMA]` : "";
 
+  const roleUnchanged = useUnchanged([roleFormName, roleFormDesc], isModalOpen && modalMode === "edit" && "edit");
+  const permissionsUnchanged = useUnchanged(permissionsState, permissionsState.length > 0 && `${selectedRoleId}:${savePermissionsMutation.isSuccess ? savePermissionsMutation.submittedAt : 0}`);
   return (
     <div className="flex flex-col h-full bg-[#f8fafc] text-slate-800 text-xs select-none">
       {/* 1. TOP HEADER BAR (Sesuai Gambar 5, 6, 7) */}
@@ -524,8 +527,8 @@ export default function RolesPage() {
             <button
               type="button"
               onClick={() => savePermissionsMutation.mutate(permissionsState)}
-              disabled={savePermissionsMutation.isPending}
-              className="h-7 px-3 bg-[#10b981] hover:bg-[#059669] active:scale-[0.98] text-white font-bold rounded flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50"
+              disabled={savePermissionsMutation.isPending || permissionsUnchanged}
+              className="h-7 px-3 bg-[#10b981] hover:bg-[#059669] active:scale-[0.98] text-white font-bold rounded flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {savePermissionsMutation.isPending ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -908,8 +911,8 @@ export default function RolesPage() {
               <div className="pt-1 flex items-center gap-2">
                 <button
                   type="submit"
-                  disabled={createRoleMutation.isPending || updateRoleMutation.isPending}
-                  className="h-7 px-3 bg-white hover:bg-emerald-50 border border-emerald-600 text-emerald-700 font-bold rounded flex items-center justify-center gap-1.5 shadow-2xs transition disabled:opacity-50 text-[11px]"
+                  disabled={createRoleMutation.isPending || updateRoleMutation.isPending || roleUnchanged}
+                  className="h-7 px-3 bg-white hover:bg-emerald-50 border border-emerald-600 text-emerald-700 font-bold rounded flex items-center justify-center gap-1.5 shadow-2xs transition disabled:opacity-50 text-[11px] disabled:cursor-not-allowed"
                 >
                   <Check className="w-3.5 h-3.5 text-emerald-600 font-bold" />
                   <span>Simpan</span>

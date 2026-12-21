@@ -12,6 +12,7 @@ import {
   Info,
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export default function InitialBalanceAccountsPage() {
   const router = useRouter();
@@ -113,6 +114,7 @@ export default function InitialBalanceAccountsPage() {
     },
   });
 
+  const unchanged = useUnchanged(balances, Object.keys(balances).length > 0 && `bal:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <div className="flex flex-col h-full min-h-0 space-y-1 text-xs select-none bg-[#fafbfc]">
       {/* 1. Header */}
@@ -320,8 +322,8 @@ export default function InitialBalanceAccountsPage() {
         <button
           type="button"
           onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending}
-          className="h-6 px-3 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50"
+          disabled={saveMutation.isPending || unchanged}
+          className="h-6 px-3 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Save className="w-3.5 h-3.5 stroke-[2.5]" />
           <span>{saveMutation.isPending ? "Menyimpan..." : "Simpan"}</span>

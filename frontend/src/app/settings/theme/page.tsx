@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnchanged } from "@/lib/useUnchanged";
 import React, { useState, useEffect } from "react";
 import { Palette, Check, Save } from "lucide-react";
 
@@ -60,7 +61,11 @@ export default function ThemePage() {
     if (savedImg) setSelectedImage(savedImg);
   }, []);
 
+  const [savedRev, setSavedRev] = useState(0);
+  const unchanged = useUnchanged([selectedColor, enableSidebarImage, selectedImage], `cfg:${savedRev}`);
+
   const handleSave = () => {
+    setSavedRev((v) => v + 1);
     localStorage.setItem("erp_sidebar_color", selectedColor);
     localStorage.setItem("erp_sidebar_img_enabled", String(enableSidebarImage));
     localStorage.setItem("erp_sidebar_image", selectedImage);
@@ -185,8 +190,8 @@ export default function ThemePage() {
           <div className="pt-4 border-t border-slate-200">
             <button
               type="button"
-              onClick={handleSave}
-              className="h-8 px-6 bg-purple-600 hover:bg-purple-700 active:scale-[0.98] text-white font-bold rounded shadow-2xs transition flex items-center gap-1.5 text-xs"
+              disabled={unchanged} onClick={handleSave}
+              className="disabled:opacity-50 disabled:cursor-not-allowed h-8 px-6 bg-purple-600 hover:bg-purple-700 active:scale-[0.98] text-white font-bold rounded shadow-2xs transition flex items-center gap-1.5 text-xs"
             >
               <Save className="w-4 h-4" />
               <span>Simpan Tema</span>

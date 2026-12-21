@@ -26,6 +26,7 @@ import { NotaDiscountModeToggle, NotaDiscountMode, inferNotaDiscountMode } from 
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
 import { useFormDraft } from "@/lib/formDraft";
 import { FormWeight } from "@/components/common/Weight";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 interface POItemRow {
   id?: string;
@@ -1179,10 +1180,11 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
   };
 
   // Draft otomatis (jaringan putus / PC mati / logout otomatis)
+  const formData = { includeBiayaData, orderDate, selectedSupplier, warehouseId, ppnType, spType, spNumber, items, expectedDate, notes, deliveryMethod, taxPercent, taxCheckbox, discountPercent, notaDiscountPercent, nominalDiscount, extraFee, extraFeeCheckbox, dpAmount, cashAccountId, bayarTunai, bayarDeposit, bayarKredit, notaModeChoice };
   const formDraft = useFormDraft({
     key: `po:${isEdit && orderId ? orderId : "new"}`,
     label: "Pesanan Pembelian",
-    data: { includeBiayaData, orderDate, selectedSupplier, warehouseId, ppnType, spType, spNumber, items, expectedDate, notes, deliveryMethod, taxPercent, taxCheckbox, discountPercent, notaDiscountPercent, nominalDiscount, extraFee, extraFeeCheckbox, dpAmount, cashAccountId, bayarTunai, bayarDeposit, bayarKredit, notaModeChoice },
+    data: formData,
     apply: (d: any) => {
       if ("includeBiayaData" in d) setIncludeBiayaData(d.includeBiayaData as any);
       if ("orderDate" in d) setOrderDate(d.orderDate as any);
@@ -1213,6 +1215,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
     hasContent: items.length > 0 || Boolean(selectedSupplier),
   });
 
+  const unchanged = useUnchanged(formData, isEdit && items.length > 0 && `${orderId}:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex flex-col h-full min-h-0 text-xs select-none gap-1 overflow-y-auto md:overflow-hidden">
       {formDraft.banner}
@@ -2075,7 +2078,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
             }
             setIsMasterCostModalOpen(true);
           }}
-          disabled={saveMutation.isPending || isCompleted}
+          disabled={saveMutation.isPending || isCompleted || unchanged}
           className="h-6 px-3 bg-[#009b62] hover:bg-[#008754] text-white font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           title={isCompleted ? "Pesanan pembelian sudah selesai. Transaksi yang sudah selesai tidak dapat diedit." : "Simpan Pesanan Pembelian"}
         >

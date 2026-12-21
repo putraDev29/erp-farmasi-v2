@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, resolveAssetUrl } from "@/lib/api";
+import { useUnchanged } from "@/lib/useUnchanged";
 
 export default function CompanySettingsPage() {
   const router = useRouter();
@@ -137,6 +138,7 @@ export default function CompanySettingsPage() {
     },
   });
 
+  const unchanged = useUnchanged([companyName, address1, phone, email, npwp, logoUrl, stampUrl, signatureUrl, apjName, apjSipa, apjPhone], !!company && `cfg:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <div className="flex flex-col h-full bg-slate-50 text-slate-800 text-xs select-none">
       {toastMsg && (
@@ -528,8 +530,8 @@ export default function CompanySettingsPage() {
         <div className="pt-2">
           <button
             onClick={() => saveMutation.mutate()}
-            disabled={saveMutation.isPending}
-            className="h-9 px-6 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold rounded flex items-center gap-2 shadow-sm transition disabled:opacity-50 text-xs"
+            disabled={saveMutation.isPending || unchanged}
+            className="h-9 px-6 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold rounded flex items-center gap-2 shadow-sm transition disabled:opacity-50 text-xs disabled:cursor-not-allowed"
           >
             <Save className="w-4 h-4" />
             <span>Simpan Perubahan</span>

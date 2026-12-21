@@ -1258,6 +1258,7 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 			costPrice = it.Product.PurchasePrice
 		}
 
+		costPrice *= services.UnitMultiplier(tx, it.ProductID, it.UnitID) // stok & HPP rata-rata per satuan dasar
 		totalCOGS += costPrice * it.Qty
 
 		// Deduct stock (Barang fisik benar-benar keluar saat dikirim)
@@ -1267,6 +1268,7 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 			WarehouseID:  targetWhID,
 			ProductID:    it.ProductID,
 			DocType:      "SALES_DELIVERY",
+			UnitID:       &it.UnitID,
 			DocNo:        delNo,
 			MovementType: "OUT",
 			Qty:          it.Qty,
@@ -1902,6 +1904,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 			costPrice = it.Product.PurchasePrice
 		}
 
+		costPrice *= services.UnitMultiplier(tx, it.ProductID, it.UnitID) // stok & HPP rata-rata per satuan dasar
 		totalCOGS += costPrice * it.Qty
 
 		// Deduct stock (Barang fisik benar-benar keluar saat dikirim)
@@ -1911,6 +1914,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 			WarehouseID:  targetWhID,
 			ProductID:    it.ProductID,
 			DocType:      "SALES_DELIVERY",
+			UnitID:       &it.UnitID,
 			DocNo:        delNo,
 			MovementType: "OUT",
 			Qty:          it.Qty,
@@ -2362,6 +2366,7 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 			costPrice = it.Product.PurchasePrice
 		}
 
+		costPrice *= services.UnitMultiplier(tx, it.ProductID, it.UnitID) // stok & HPP rata-rata per satuan dasar
 		totalCOGS += costPrice * it.Qty
 
 		// Deduct stock using chosen Batch/ED (if specified) or FEFO (First Expired, First Out)
@@ -2371,6 +2376,7 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 			WarehouseID:  targetWhID,
 			ProductID:    it.ProductID,
 			DocType:      "SALE_INVOICE",
+			UnitID:       &it.UnitID,
 			DocNo:        sale.InvoiceNo,
 			MovementType: "OUT",
 			Qty:          it.Qty,
@@ -3567,8 +3573,14 @@ func (h *SalesHandler) DeleteSale(c *gin.Context) {
 		Where("company_id = ? AND doc_no = ? AND warehouse_id = ? AND deleted_at IS NULL", companyID, sale.InvoiceNo, sale.WarehouseID).
 		Group("product_id").Scan(&outs)
 	costOf := map[uuid.UUID]float64{}
-	for _, it := range sale.Items {
-		costOf[it.ProductID] = it.CostPrice
+	moved, errMoved := services.MovedByDoc(tx, companyID, sale.WarehouseID, sale.InvoiceNo, "OUT")
+	if errMoved != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal membaca pergerakan stok", errMoved.Error())
+		return
+	}
+	for _, m := range moved {
+		costOf[m.ProductID] = m.Cost
 	}
 	stockBranch := sale.BranchID
 	if stockBranch == uuid.Nil {
@@ -3944,7 +3956,7 @@ func (h *SalesHandler) CreateSalesReturn(c *gin.Context) {
 			var prod models.Product
 			costPrice := it.UnitPrice
 			if errProd := tx.First(&prod, it.ProductID).Error; errProd == nil {
-				costPrice = prod.PurchasePrice
+				costPrice = prod.PurchasePrice * services.UnitMultiplier(tx, it.ProductID, it.UnitID)
 			}
 			totalRestockCost += costPrice * it.Qty
 
@@ -3956,6 +3968,7 @@ func (h *SalesHandler) CreateSalesReturn(c *gin.Context) {
 				DocType:      "SALES_RETURN",
 				DocNo:        salesReturn.ReturnNo,
 				MovementType: "IN",
+				UnitID:       &it.UnitID,
 				Qty:          it.Qty, // Restock
 				UnitCost:     costPrice,
 				BatchNumber:  it.BatchNumber,
@@ -4202,6 +4215,7 @@ func (h *SalesHandler) AdminApproveSalesReturn(c *gin.Context) {
 					DocType:      "SALES_RETURN",
 					DocNo:        ret.ReturnNo,
 					MovementType: "IN",
+					UnitID:       &it.UnitID,
 					Qty:          qtyToRestock,
 					UnitCost:     costPrice,
 					BatchNumber:  reqIt.BatchNumber,
@@ -4402,10 +4416,11 @@ func (h *SalesHandler) RestockSalesReturn(c *gin.Context) {
 			var prod models.Product
 			costPrice := it.UnitPrice
 			if errProd := tx.First(&prod, it.ProductID).Error; errProd == nil {
-				costPrice = prod.PurchasePrice
+				costPrice = prod.PurchasePrice * services.UnitMultiplier(tx, it.ProductID, it.UnitID)
 			}
 
 			_, _ = services.MutateStock(tx, services.StockMutationParams{
+				UnitID:       &it.UnitID,
 				CompanyID:    companyID,
 				BranchID:     branchID,
 				WarehouseID:  ret.WarehouseID,
@@ -5247,33 +5262,29 @@ func (h *SalesHandler) DeleteSalesReturn(c *gin.Context) {
 		return
 	}
 
-	// Barang retur baru menambah stok setelah direstock gudang; hanya itu yang perlu dibalik
-	restockedItems := ret.Items
-	if !ret.IsStockRestocked {
-		restockedItems = nil
+	// Yang ditarik kembali persis yang pernah masuk stok lewat retur ini (kartu stok)
+	restocked, errMoved := services.MovedByDoc(tx, companyID, ret.WarehouseID, ret.ReturnNo, "IN")
+	if errMoved != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal membaca stok retur", errMoved.Error())
+		return
 	}
-	for i := range restockedItems {
-		it := restockedItems[i]
-		qty := it.Qty
-		if it.AcceptedQty > 0 {
-			qty = it.AcceptedQty
-		}
-		if it.Condition == "RUSAK" || it.Condition == "EXPIRED" {
-			continue // barang rusak / ED tidak pernah masuk stok
-		}
+	for _, m := range restocked {
 		_, _ = services.MutateStock(tx, services.StockMutationParams{
 			CompanyID:     companyID,
 			BranchID:      branchID,
 			WarehouseID:   ret.WarehouseID,
-			ProductID:     it.ProductID,
+			ProductID:     m.ProductID,
 			DocType:       "SALES_RETURN_VOID",
 			DocNo:         ret.ReturnNo,
 			MovementType:  "OUT",
-			Qty:           qty,
-			UnitCost:      salesReturnUnitCost(tx, companyID, &ret, &it),
+			Qty:           m.Qty,
+			UnitCost:      m.Cost,
+			BatchNumber:   m.BatchNumber,
+			ExpiredDate:   m.ExpiredDate,
 			ReverseAtCost: true,
-			Notes:        fmt.Sprintf("Pembatalan Retur Penjualan: %s", ret.ReturnNo),
-			CreatedBy:    userID,
+			Notes:         fmt.Sprintf("Pembatalan Retur Penjualan: %s", ret.ReturnNo),
+			CreatedBy:     userID,
 		})
 	}
 
@@ -7149,19 +7160,25 @@ func updatePostedCashierSale(c *gin.Context, sale *models.Sale) {
 	// 1) Batalkan posting lama: stok kembali ke batch asal, item, pembayaran, jurnal & kas dihapus
 	var oldItems []models.SaleItem
 	tx.Where("sale_id = ?", sale.ID).Find(&oldItems)
-	for _, it := range oldItems {
+	oldLines, errOld := saleStockToReturn(tx, companyID, sale.WarehouseID, sale.InvoiceNo, oldItems)
+	if errOld != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal membaca stok transaksi lama", errOld.Error())
+		return
+	}
+	for _, m := range oldLines {
 		if _, err := services.MutateStock(tx, services.StockMutationParams{
 			CompanyID:    companyID,
 			BranchID:     branchID,
 			WarehouseID:  sale.WarehouseID,
-			ProductID:    it.ProductID,
+			ProductID:    m.ProductID,
 			DocType:      "SALE_VOID",
 			DocNo:        sale.InvoiceNo,
 			MovementType: "IN",
-			Qty:          it.Qty,
-			UnitCost:     it.CostPrice,
-			BatchNumber:  it.BatchNumber,
-			ExpiredDate:  it.ExpiredDate,
+			Qty:          m.Qty,
+			UnitCost:     m.Cost,
+			BatchNumber:  m.BatchNumber,
+			ExpiredDate:  m.ExpiredDate,
 			Notes:        fmt.Sprintf("Koreksi Ubah Transaksi Kasir: %s (stok lama dikembalikan)", sale.InvoiceNo),
 			CreatedBy:    userID,
 		}); err != nil {
@@ -7335,6 +7352,7 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 			}
 		}
 
+		costPrice *= services.UnitMultiplier(tx, it.ProductID, it.UnitID) // stok & HPP rata-rata per satuan dasar
 		totalCOGS += costPrice * it.Qty
 
 		// Deduct stock using chosen Batch/ED (if specified) or FEFO (First Expired, First Out)
@@ -7344,6 +7362,7 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 			WarehouseID:  req.WarehouseID,
 			ProductID:    it.ProductID,
 			DocType:      "SALE_INVOICE",
+			UnitID:       &it.UnitID,
 			DocNo:        sale.InvoiceNo,
 			MovementType: "OUT",
 			Qty:          it.Qty,
@@ -7623,12 +7642,13 @@ func formatRupiahPlain(v float64) string {
 	return string(out)
 }
 
-// salesReturnUnitCost: HPP per unit barang retur = HPP yang dicatat pada faktur penjualan asalnya,
+// salesReturnUnitCost: HPP per satuan barang retur = HPP saat barang keluar pada faktur asalnya (kartu stok),
 // bukan harga beli master / harga jual. Cadangan: rata-rata biaya stok gudang, lalu harga beli master.
 func salesReturnUnitCost(tx *gorm.DB, companyID uuid.UUID, ret *models.SalesReturn, it *models.SalesReturnItem) float64 {
-	var cost float64
-	q := "SELECT COALESCE(SUM(si.qty * si.cost_price) / NULLIF(SUM(si.qty), 0), 0) FROM sale_items si JOIN sales s ON s.id = si.sale_id " +
-		"WHERE s.company_id = ? AND si.product_id = ? AND si.cost_price > 0 AND si.deleted_at IS NULL AND s.deleted_at IS NULL"
+	var cost float64 // per satuan dasar
+	q := "SELECT COALESCE(SUM(m.total_cost) / NULLIF(SUM(m.qty), 0), 0) FROM stock_movements m JOIN sales s ON s.company_id = m.company_id " +
+		"AND m.doc_no IN (s.invoice_no, NULLIF(s.delivery_order_no, '')) WHERE s.company_id = ? AND m.product_id = ? AND m.movement_type = 'OUT' " +
+		"AND m.total_cost > 0 AND m.deleted_at IS NULL AND s.deleted_at IS NULL"
 	if inv := strings.TrimSpace(it.OriginalInvoiceNo); inv != "" {
 		tx.Raw(q+" AND s.invoice_no = ?", companyID, it.ProductID, inv).Row().Scan(&cost)
 	}
@@ -7647,5 +7667,23 @@ func salesReturnUnitCost(tx *gorm.DB, companyID uuid.UUID, ret *models.SalesRetu
 			cost = prod.PurchasePrice
 		}
 	}
-	return cost
+	return cost * services.UnitMultiplier(tx, it.ProductID, it.UnitID)
+}
+
+// saleStockToReturn: stok yang harus kembali saat faktur dibatalkan / diubah. Diambil dari kartu stok;
+// bila faktur tidak punya catatan sama sekali (data pindahan), dari isi faktur dalam satuan dasar.
+func saleStockToReturn(tx *gorm.DB, companyID, warehouseID uuid.UUID, invoiceNo string, items []models.SaleItem) ([]services.MovedLine, error) {
+	var n int64
+	if err := tx.Model(&models.StockMovement{}).Where("company_id = ? AND warehouse_id = ? AND doc_no = ?", companyID, warehouseID, invoiceNo).Count(&n).Error; err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		return services.MovedByDoc(tx, companyID, warehouseID, invoiceNo, "OUT")
+	}
+	out := make([]services.MovedLine, len(items))
+	for i, it := range items {
+		m := services.UnitMultiplier(tx, it.ProductID, it.UnitID)
+		out[i] = services.MovedLine{ProductID: it.ProductID, BatchNumber: it.BatchNumber, ExpiredDate: it.ExpiredDate, Qty: it.Qty * m, Cost: it.CostPrice / m}
+	}
+	return out, nil
 }
