@@ -60,6 +60,24 @@ Aturan ini mencegah dua lokasi mengubah data yang sama.
 - Data yang ditolak masuk daftar **"Perlu diperiksa"**, tidak dibuang dan tidak diubah diam-diam.
 - Layar selalu menampilkan status, misalnya "Tersinkron 10.42" atau "Offline, 12 transaksi menunggu".
 
+### File unggahan (gambar dan dokumen)
+
+- File disimpan di disk server lokal, di folder `uploads` seperti sekarang. Object storage cloud tidak dipakai sebagai penyimpanan utama, karena file tidak bisa diunggah atau dibuka saat offline.
+- MinIO atau sejenisnya tidak perlu dipasang di tiap lokasi.
+- VPS menyimpan salinan file, dikirim lewat antrean yang sama dengan data.
+
+| Jenis file | Dibuat di | Arah sinkron |
+|---|---|---|
+| Dokumen transaksi dan pesanan | Lokasi | Lokal ke VPS; diteruskan ke lokasi lain yang memerlukan |
+| Gambar produk dan berkas perusahaan | VPS pusat | VPS ke semua lokasi |
+
+- Data bisa sampai lebih dulu daripada filenya. Layar harus bisa menampilkan "File belum tersinkron".
+- File yang gagal terkirim dicoba ulang, lalu dicocokkan dalam pengecekan malam.
+- Nama file dokumen unggahan dibuat acak, sehingga praktis tidak bentrok antar lokasi. Nama file jenis lain perlu dicek saat pengerjaan.
+- Setiap server lokal dicadangkan ke disk kedua atau USB, karena file yang belum tersinkron hanya ada di sana.
+- Cadangan di luar server (usulan: Cloudflare R2, terenkripsi, beberapa versi) berlaku untuk VPS. Jika data harus berada di Indonesia, pakai penyedia lokal.
+- Saat ini `/uploads` bisa dibuka tanpa login oleh siapa saja yang tahu alamatnya. Perlu dibatasi, terutama untuk dokumen yang memuat data pasien atau resep.
+
 ## 5. Yang terjadi saat PBF offline
 
 | Kegiatan | Perilaku |
