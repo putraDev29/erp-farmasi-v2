@@ -3,7 +3,8 @@ import '../models/user_model.dart';
 import 'api_client.dart';
 
 class AuthService {
-  static Future<UserModel> login(String username, String password) async {
+  /// Mengembalikan data login: {token, user}, atau {mfa_token, ...} bila perlu kode authenticator.
+  static Future<Map<String, dynamic>> login(String username, String password) async {
     final res = await ApiClient.post(
       ApiConfig.login,
       body: {
@@ -12,11 +13,23 @@ class AuthService {
       },
     );
 
-    final data = res['data'];
-    final token = data['token'];
-    await ApiClient.saveToken(token);
+    return Map<String, dynamic>.from(res['data']);
+  }
 
+  static Future<UserModel> finishLogin(Map<String, dynamic> data) async {
+    await ApiClient.saveToken(data['token']);
     return UserModel.fromJson(data['user']);
+  }
+
+  static Future<Map<String, dynamic>> totpSetup(String mfaToken) async {
+    final res = await ApiClient.post(ApiConfig.totpSetup, body: {'mfa_token': mfaToken});
+    return Map<String, dynamic>.from(res['data']);
+  }
+
+  /// enable = pemasangan pertama (server juga mengirim kode cadangan).
+  static Future<Map<String, dynamic>> totpSubmit(String mfaToken, String code, {required bool enable}) async {
+    final res = await ApiClient.post(enable ? ApiConfig.totpEnable : ApiConfig.totpVerify, body: {'mfa_token': mfaToken, 'code': code});
+    return Map<String, dynamic>.from(res['data']);
   }
 
   static Future<UserModel> registerCustomer({

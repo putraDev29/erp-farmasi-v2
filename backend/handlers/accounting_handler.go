@@ -1187,24 +1187,35 @@ func (h *AccountingHandler) CreateCashTransaction(c *gin.Context) {
 }
 
 func (h *AccountingHandler) DeleteCashTransaction(c *gin.Context) {
+	companyID := c.MustGet("company_id").(uuid.UUID)
 	id := c.Param("id")
+	tx := database.DB.Begin()
 	var trx models.CashTransaction
-	if err := database.DB.Preload("Items").First(&trx, "id = ?", id).Error; err != nil {
+	if err := tx.Raw("SELECT * FROM cash_transactions WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE", id, companyID).Scan(&trx).Error; err != nil || trx.ID == uuid.Nil {
+		tx.Rollback()
 		utils.SendError(c, http.StatusNotFound, "Transaksi kas tidak ditemukan", nil)
 		return
 	}
+	tx.Where("transaction_id = ?", trx.ID).Find(&trx.Items)
 
 	if trx.JournalID != nil {
 		var n int64
-		database.DB.Model(&models.FixedAsset{}).Where("acquisition_journal_id = ?", *trx.JournalID).Count(&n)
+		tx.Model(&models.FixedAsset{}).Where("acquisition_journal_id = ?", *trx.JournalID).Count(&n)
 		if n > 0 {
+			tx.Rollback()
 			utils.SendError(c, http.StatusBadRequest, "Transaksi ini berasal dari pembelian aset. Hapus lewat Daftar Aset", nil)
+			return
+		}
+		var jRef string
+		tx.Raw("SELECT COALESCE(ref_type, '') FROM journals WHERE id = ? AND deleted_at IS NULL", *trx.JournalID).Scan(&jRef)
+		if jRef != "" && jRef != "CASH_IN" && jRef != "CASH_OUT" && jRef != "CASH_TRANSFER" && jRef != "CASH_TRX" {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Transaksi kas ini terhubung ke dokumen lain (%s). Hapus lewat menu dokumen asalnya.", jRef), nil)
 			return
 		}
 	}
 
-	tx := database.DB.Begin()
-	// Revert balance
+	// Revert balance (setelah kunci baris & cek RowsAffected di bawah)
 	if trx.Type == "IN" {
 		tx.Model(&models.Account{}).Where("id = ?", trx.AccountID).Update("balance", gorm.Expr("balance - ?", trx.Amount))
 		if len(trx.Items) > 0 {
@@ -1237,7 +1248,12 @@ func (h *AccountingHandler) DeleteCashTransaction(c *gin.Context) {
 		tx.Where("journal_id = ?", *trx.JournalID).Delete(&models.JournalEntry{})
 		tx.Where("id = ?", *trx.JournalID).Delete(&models.Journal{})
 	}
-	tx.Delete(&trx)
+	delRes := tx.Delete(&trx)
+	if delRes.Error != nil || delRes.RowsAffected == 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusNotFound, "Transaksi kas sudah dihapus sebelumnya", nil)
+		return
+	}
 	if !commitTx(c, tx) {
 		return
 	}
@@ -1278,6 +1294,16 @@ func (h *AccountingHandler) CreateDeposit(c *gin.Context) {
 		return
 	}
 
+	if req.Amount <= 0 {
+		utils.SendError(c, http.StatusBadRequest, "Nominal deposit harus lebih dari 0", nil)
+		return
+	}
+	req.PartyType = strings.ToUpper(strings.TrimSpace(req.PartyType))
+	if req.PartyType != "CUSTOMER" && req.PartyType != "SUPPLIER" {
+		utils.SendError(c, http.StatusBadRequest, "Jenis pihak deposit harus CUSTOMER atau SUPPLIER", nil)
+		return
+	}
+
 	req.CompanyID = companyID
 	req.BranchID = branchID
 	req.CreatedBy = &userID
@@ -1295,14 +1321,16 @@ func (h *AccountingHandler) CreateDeposit(c *gin.Context) {
 	}
 	req.DepositType = tag
 
-	if req.DocNo == "" || req.DocNo == "Auto" {
-		var count int64
-		database.DB.Model(&models.DepositRecord{}).Where("company_id = ? AND party_type = ?", companyID, req.PartyType).Count(&count)
-		mmyy := req.Date.Format("0106")
-		req.DocNo = fmt.Sprintf("%04d/%s/UTAMA/%s", count+1, tag, mmyy)
-	}
-
 	tx := database.DB.Begin()
+	if req.DocNo == "" || req.DocNo == "Auto" {
+		genNo, errNo := services.GenerateDocNumber(tx, companyID, tag)
+		if errNo != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal membuat nomor deposit", errNo.Error())
+			return
+		}
+		req.DocNo = genNo
+	}
 
 	// Double-entry Journal
 	journal := models.Journal{
@@ -1374,14 +1402,15 @@ func (h *AccountingHandler) CreateDeposit(c *gin.Context) {
 }
 
 func (h *AccountingHandler) DeleteDeposit(c *gin.Context) {
+	companyID := c.MustGet("company_id").(uuid.UUID)
 	id := c.Param("id")
+	tx := database.DB.Begin()
 	var dep models.DepositRecord
-	if err := database.DB.First(&dep, "id = ?", id).Error; err != nil {
+	if err := tx.Raw("SELECT * FROM deposit_records WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE", id, companyID).Scan(&dep).Error; err != nil || dep.ID == uuid.Nil {
+		tx.Rollback()
 		utils.SendError(c, http.StatusNotFound, "Deposit tidak ditemukan", nil)
 		return
 	}
-
-	tx := database.DB.Begin()
 
 	if dep.PartyType == "CUSTOMER" {
 		tx.Model(&models.Account{}).Where("id = ?", dep.CashAccountID).Update("balance", gorm.Expr("balance - ?", dep.Amount))
@@ -1395,7 +1424,12 @@ func (h *AccountingHandler) DeleteDeposit(c *gin.Context) {
 		tx.Where("journal_id = ?", *dep.JournalID).Delete(&models.JournalEntry{})
 		tx.Where("id = ?", *dep.JournalID).Delete(&models.Journal{})
 	}
-	tx.Delete(&dep)
+	delRes := tx.Delete(&dep)
+	if delRes.Error != nil || delRes.RowsAffected == 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusNotFound, "Deposit sudah dihapus sebelumnya", nil)
+		return
+	}
 	if !commitTx(c, tx) {
 		return
 	}

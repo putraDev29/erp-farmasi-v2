@@ -51,16 +51,33 @@ class AuthProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  Map<String, dynamic>? _mfa;
+
+  /// Terisi bila password benar tetapi masih perlu kode authenticator.
+  Map<String, dynamic>? get mfaChallenge => _mfa;
+
+  Future<void> completeLogin(Map<String, dynamic> data) async {
+    _user = await AuthService.finishLogin(data);
+    _mfa = null;
+    _status = AuthStatus.authenticated;
+    notifyListeners();
+  }
+
   Future<bool> login(String username, String password) async {
+    _mfa = null;
     _status = AuthStatus.loading;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final user = await AuthService.login(username, password);
-      _user = user;
-      _status = AuthStatus.authenticated;
-      notifyListeners();
+      final data = await AuthService.login(username, password);
+      if (data['mfa_token'] != null) {
+        _mfa = data;
+        _status = AuthStatus.unauthenticated;
+        notifyListeners();
+        return false;
+      }
+      await completeLogin(data);
       return true;
     } catch (e) {
       _status = AuthStatus.unauthenticated;

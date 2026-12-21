@@ -192,6 +192,18 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   } else if (pathname.includes("/purchasing/invoices")) {
     pageTitle = "Faktur Penerimaan Barang";
     pageCategory = "Pembelian";
+  } else if (pathname.includes("/purchasing/returns")) {
+    pageTitle = "Retur Pembelian";
+    pageCategory = "Pembelian";
+  } else if (pathname.includes("/purchasing/price-history")) {
+    pageTitle = "Riwayat Harga Beli";
+    pageCategory = "Pembelian";
+  } else if (pathname.includes("/purchasing/tax-invoices")) {
+    pageTitle = "Faktur Pajak Masukan";
+    pageCategory = "Pembelian";
+  } else if (pathname.includes("/purchasing/payments/bg-check-status") || pathname.includes("/purchasing/bg-cek-status")) {
+    pageTitle = "Status Cek / BG Pembelian";
+    pageCategory = "Keuangan";
   } else if (pathname.includes("/purchasing/payments/new")) {
     pageTitle = "Bayar Hutang Baru";
     pageCategory = "Pembelian";
@@ -215,9 +227,57 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   } else if (pathname.includes("/sales/invoices")) {
     pageTitle = "Faktur Penjualan (Grosir)";
     pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/cashier")) {
+    pageTitle = "Kasir POS & Resep";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/returns")) {
+    pageTitle = "Retur Penjualan";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/points/fix")) {
+    pageTitle = "Perbaikan Poin Pelanggan";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/points")) {
+    pageTitle = "Poin Pelanggan";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/price-history")) {
+    pageTitle = "Riwayat Harga Jual";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/deliveries")) {
+    pageTitle = "Pengiriman & Ekspedisi";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/payments/bg-check-status")) {
+    pageTitle = "Status Cek / BG Penjualan";
+    pageCategory = "Keuangan";
   } else if (pathname.includes("/sales/payments")) {
     pageTitle = "Pelunasan Piutang Pelanggan";
     pageCategory = "Keuangan";
+  } else if (pathname.includes("/sales/incentive")) {
+    pageTitle = "Insentif & Target Sales";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/tax-invoices")) {
+    pageTitle = "Faktur Pajak Keluaran";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/tax-export")) {
+    pageTitle = "Ekspor Pajak (Coretax)";
+    pageCategory = "Penjualan";
+  } else if (pathname.includes("/sales/price-terminal")) {
+    pageTitle = "Terminal Cek Harga";
+    pageCategory = "Penjualan";
+  } else if (pathname.startsWith("/assembly/orders")) {
+    pageTitle = "Perintah Perakitan";
+    pageCategory = "Perakitan";
+  } else if (pathname.startsWith("/assembly/process")) {
+    pageTitle = "Proses Perakitan";
+    pageCategory = "Perakitan";
+  } else if (pathname.startsWith("/assembly/finished")) {
+    pageTitle = "Hasil Perakitan";
+    pageCategory = "Perakitan";
+  } else if (pathname.startsWith("/inventory/in")) {
+    pageTitle = "Item Masuk";
+    pageCategory = "Persediaan";
+  } else if (pathname.startsWith("/inventory/transfer-orders")) {
+    pageTitle = "Order Transfer Gudang";
+    pageCategory = "Persediaan";
   } else if (pathname.includes("/inventory/balances")) {
     pageTitle = "Stok & Nilai Barang Gudang";
     pageCategory = "Gudang & Inventori";
@@ -229,6 +289,15 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
     pageCategory = "Gudang & Inventori";
   } else if (pathname.includes("/accounting/accounts")) {
     pageTitle = "Bagan Akun (Chart of Accounts)";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/cash-in")) {
+    pageTitle = "Kas Masuk";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/cash-out")) {
+    pageTitle = "Kas Keluar";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/cash-transfer")) {
+    pageTitle = "Transfer Kas / Bank";
     pageCategory = "Akuntansi";
   } else if (pathname.includes("/accounting/journals")) {
     pageTitle = "Jurnal Pembukuan";
@@ -247,6 +316,42 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
     pageCategory = "Akuntansi";
   } else if (pathname.includes("/accounting/balance-sheet")) {
     pageTitle = "Laporan Neraca";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/deposits/supplier")) {
+    pageTitle = "Deposit Pemasok";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/deposits/customer")) {
+    pageTitle = "Deposit Pelanggan";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/deposits/balance")) {
+    pageTitle = "Saldo Deposit";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/assets/groups")) {
+    pageTitle = "Golongan Aset Tetap";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/assets/depreciation")) {
+    pageTitle = "Penyusutan Aset Tetap";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/assets") || pathname.includes("/accounting/fixed-assets")) {
+    pageTitle = "Daftar Aset Tetap";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/yearly-closing")) {
+    pageTitle = "Tutup Buku Tahunan";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/initial-balance/accounts")) {
+    pageTitle = "Saldo Awal Akun";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/initial-balance/payables")) {
+    pageTitle = "Saldo Awal Hutang";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/initial-balance/receivables")) {
+    pageTitle = "Saldo Awal Piutang";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/account-settings")) {
+    pageTitle = "Pengaturan Akun Default";
+    pageCategory = "Akuntansi";
+  } else if (pathname.includes("/accounting/audit-notes")) {
+    pageTitle = "Catatan Audit Akuntansi";
     pageCategory = "Akuntansi";
   } else if (pathname.includes("/reports")) {
     pageTitle = "Laporan & Analitik Bisnis";

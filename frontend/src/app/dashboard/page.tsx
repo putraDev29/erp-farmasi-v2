@@ -122,6 +122,14 @@ export default function DashboardPage() {
   // Akun Sales / SPV / Manager: dashboard penjualan sendiri & tim (bukan data perusahaan)
   if (data?.mode === "SALES") return <SalesDashboard />;
 
+  if (data?.mode === "GUDANG")
+    return (
+      <div className="p-6 text-sm text-slate-600">
+        <h1 className="text-lg font-bold text-slate-800 mb-1">Selamat bekerja</h1>
+        Pilih pekerjaan Anda dari menu di samping.
+      </div>
+    );
+
   const fin = data?.financials || {};
   const chartData = data?.chart_data || [];
   const topProds = data?.top_products || [];

@@ -67,6 +67,16 @@ func stockShortMsg(tx *gorm.DB, warehouseID, exceptSaleID uuid.UUID, need, befor
 	for _, b := range locked {
 		stock[b.ProductID] += b.Qty
 	}
+	type batchSum struct {
+		ProductID uuid.UUID
+		Qty       float64
+	}
+	var bSums []batchSum
+	tx.Raw("SELECT product_id, COALESCE(SUM(current_qty), 0) AS qty FROM product_batches WHERE deleted_at IS NULL AND warehouse_id = ? AND product_id IN ? GROUP BY product_id", warehouseID, ids).Scan(&bSums)
+	batchTotal := map[uuid.UUID]float64{}
+	for _, bs := range bSums {
+		batchTotal[bs.ProductID] = bs.Qty
+	}
 	var products []models.Product
 	if err := tx.Unscoped().Select("id, name").Where("id IN ?", ids).Order("name").Find(&products).Error; err != nil {
 		return "", err
@@ -81,10 +91,14 @@ func stockShortMsg(tx *gorm.DB, warehouseID, exceptSaleID uuid.UUID, need, befor
 		if err != nil {
 			return "", err
 		}
-		if free := stock[p.ID] - held - expired; free+qtyEps < need[p.ID] {
+		usable := min(stock[p.ID], batchTotal[p.ID])
+		if free := usable - held - expired; free+qtyEps < need[p.ID] {
 			info := ""
 			if expired > 0 {
-				info = fmt.Sprintf(", kedaluwarsa %g", expired)
+				info += fmt.Sprintf(", kedaluwarsa %g", expired)
+			}
+			if unbatched := stock[p.ID] - batchTotal[p.ID]; unbatched > qtyEps {
+				info += fmt.Sprintf(", tanpa batch %g", unbatched)
 			}
 			short = append(short, fmt.Sprintf("- %s: diminta %g, bisa dijual %g (stok %g, ditahan nota lain %g%s)", p.Name, need[p.ID], max(free, 0), stock[p.ID], held, info))
 		}
@@ -100,11 +114,13 @@ func attachStock(p *models.Product, warehouseID, exceptSaleID uuid.UUID) {
 	if p == nil || warehouseID == uuid.Nil {
 		return
 	}
-	var qty float64
+	var qty, batchQty float64
 	database.DB.Raw("SELECT COALESCE(SUM(qty), 0) FROM stock_balances WHERE warehouse_id = ? AND product_id = ?", warehouseID, p.ID).Scan(&qty)
+	database.DB.Raw("SELECT COALESCE(SUM(current_qty), 0) FROM product_batches WHERE deleted_at IS NULL AND warehouse_id = ? AND product_id = ?", warehouseID, p.ID).Scan(&batchQty)
 	held, _ := services.HeldQty(database.DB, warehouseID, p.ID, exceptSaleID)
 	p.ExpiredStock, _ = services.BlockedQty(database.DB, warehouseID, p.ID)
-	p.Stock, p.TotalStock, p.HeldStock, p.AvailableStock = qty, qty, held, max(qty-held-p.ExpiredStock, 0)
+	usable := min(qty, batchQty)
+	p.Stock, p.TotalStock, p.HeldStock, p.AvailableStock = qty, qty, held, max(usable-held-p.ExpiredStock, 0)
 }
 
 // GET /sales/sellable-stock?warehouse_id=&product_ids=a,b&sale_id= — stok, ditahan & bisa dijual (satuan dasar) untuk form
@@ -153,7 +169,7 @@ func (h *SalesHandler) GetSellableStock(c *gin.Context) {
 		p := &products[i]
 		attachStock(p, warehouseID, saleID)
 		p.TotalStock += own[p.ID]
-		p.AvailableStock = max(p.TotalStock-p.HeldStock-p.ExpiredStock, 0)
+		p.AvailableStock = max(p.AvailableStock+own[p.ID], 0)
 		r := row{ProductID: p.ID, Stock: p.TotalStock, Held: p.HeldStock, Expired: p.ExpiredStock, Available: p.AvailableStock, Units: map[string]float64{}}
 		var conv []models.UnitConversion
 		database.DB.Where("product_id = ? AND multiplier > 0", p.ID).Find(&conv)

@@ -12,6 +12,7 @@ import '../warehouse/warehouse_main_screen.dart';
 import '../fulfillment/checker_main_screen.dart';
 import '../driver/driver_main_screen.dart';
 import 'change_password_screen.dart';
+import 'totp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -82,12 +83,27 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final auth = Provider.of<AuthProvider>(context, listen: false);
-    final success = await auth.login(
+    var success = await auth.login(
       _usernameController.text.trim(),
       _passwordController.text.trim(),
     );
 
     if (!mounted) return;
+
+    final mfa = auth.mfaChallenge;
+    if (mfa != null) {
+      final data = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(
+        builder: (_) => TotpScreen(
+          mfaToken: mfa['mfa_token'],
+          needSetup: mfa['mfa_setup_required'] == true,
+          fullName: mfa['full_name'] ?? '',
+        ),
+      ));
+      if (data == null || !mounted) return; // dibatalkan
+      await auth.completeLogin(data);
+      if (!mounted) return;
+      success = true;
+    }
 
     if (success) {
       if (auth.isSopir) {

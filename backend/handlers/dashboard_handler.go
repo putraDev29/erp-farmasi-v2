@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"farmasi/backend/database"
@@ -18,10 +19,23 @@ func NewDashboardHandler() *DashboardHandler {
 	return &DashboardHandler{}
 }
 
+func warehouseOnly(roles []string) bool {
+	for _, r := range roles {
+		if !strings.EqualFold(r, "Gudang") && !strings.EqualFold(r, "Checker") {
+			return false
+		}
+	}
+	return len(roles) > 0
+}
+
 func (h *DashboardHandler) GetSummary(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	if s := queryScope(c); s != nil { // Sales / SPV / Manager: dashboard penjualan sendiri / tim
 		salesDashboard(c, s)
+		return
+	}
+	if warehouseOnly(ctxRoles(c)) { // Gudang / Checker: tanpa omzet, laba, dan nilai persediaan
+		utils.SendSuccess(c, "Dashboard gudang", gin.H{"mode": "GUDANG"})
 		return
 	}
 

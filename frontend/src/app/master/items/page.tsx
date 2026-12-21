@@ -1,6 +1,5 @@
 "use client";
 
-import { RackStockModal } from "@/components/items/RackStockModal";
 import { usePersistedState } from "@/lib/navigation";
 import { withBusy } from "@/lib/busy";
 import React, { useState, useEffect } from "react";
@@ -133,7 +132,6 @@ export default function ItemListPage() {
   const [showBarcodeClaims, setShowBarcodeClaims] = useState(false);
   const [showWeights, setShowWeights] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [rackItem, setRackItem] = useState<any>(null);
   const [showApplyMarginModal, setShowApplyMarginModal] = useState(false);
   const [marginProfitInput, setMarginProfitInput] = useState("");
   const [isApplyingMargin, setIsApplyingMargin] = useState(false);
@@ -860,7 +858,7 @@ export default function ItemListPage() {
 
                       {/* Column 10: Rak & isi per satuan */}
                       <td className="py-1 px-3 border-r border-slate-200 text-slate-600 whitespace-nowrap">
-                        <button type="button" onClick={(e) => { e.stopPropagation(); setRackItem(item); }} className="text-left hover:text-sky-700 hover:underline" title="Atur rak & stok per satuan">
+                        <div title="Ubah rak lewat Ubah Data Item">
                           {(item.rack_units || []).length
                             ? item.rack_units.map((u: any) => (
                                 <div key={u.unit_id} className="leading-tight">
@@ -868,7 +866,7 @@ export default function ItemListPage() {
                                 </div>
                               ))
                             : item.rack || "-"}
-                        </button>
+                        </div>
                       </td>
 
                       <td className="py-1 px-3 border-r border-slate-200 text-slate-600 max-w-[220px]">
@@ -1121,7 +1119,6 @@ export default function ItemListPage() {
           </div>
         </div>
       )}
-      {rackItem && <RackStockModal item={rackItem} onClose={() => setRackItem(null)} />}
     </div>
   );
 }

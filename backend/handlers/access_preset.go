@@ -33,7 +33,7 @@ var extraModules = []DefaultModuleDef{
 	{"Penjualan", "Faktur Pajak Keluaran", true, true, true, false, false},
 
 	{"Persediaan", "Obat Kadaluarsa (ED)", false, false, false, false, false},
-	{"Persediaan", "Karantina Stok", true, true, false, false, false},             // tambah = karantina, ubah = lepas
+	{"Persediaan", "Karantina Stok", true, true, false, false, false},           // tambah = karantina, ubah = lepas
 	{"Persediaan", "Persetujuan Stok Opname", false, true, false, false, false}, // ubah = setujui / kembalikan
 	{"Persediaan", "Pemusnahan & Berita Acara", true, true, true, false, false},
 	{"Persediaan", "Penelusuran Batch / Recall", false, false, false, false, false},
@@ -79,6 +79,34 @@ var (
 
 // Preset hak akses web per kelompok. Bisa diubah lagi kapan saja di Pengaturan > Kelompok Akses User.
 var accessPresets = map[string]map[string]accessGrant{
+	// Kasir apotek: jualan, shift & kas laci, resep, cek stok/harga. Tanpa piutang, komisi, laporan laba.
+	"KASIR": {
+		"Kasir":                 work,
+		"Penjualan":             work,
+		"Shift Kasir & Setoran": add,
+		"Kas Laci":              {open: true, edit: true},
+		"Resep Dokter":          work,
+		"Retur Jual":            view,
+		"Daftar Item":           view,
+		"Kartu Stok":            view,
+		"Pelanggan":             view,
+		"Cek Point":             view,
+		"History Harga Jual":    view,
+		"Terminal Harga":        view,
+		"Tampil Menu Master":    view,
+		"Tampil Menu Penjualan": view,
+		"Aktif Potongan pada Pesanan Jual, Penjualan & Kasir": view,
+		"Aktif Harga pada Pesanan Jual, Penjualan & Kasir": view,
+		"Modul Cek Point, Penjualan & Kasir : Aktif Ambil Point": view,
+		"Modul Kasir : Bisa Cetak Laporan Kasir": view,
+		"Modul Kasir : Aktif Pending Kasir": view,
+		"Modul Kasir : Aktif Pembayaran Kredit": view,
+		"Modul Kasir : Harus Cetak Struk/Nota (Simpan+Cetak)": view,
+		"Modul Kasir : Bisa menutup modul kasir (Desktop)": view,
+		"Modul Kasir : Kunci Kolom Pelanggan": view,
+		"Kunci Tanggal Penjualan & Kasir (Hanya 1 Hari)": view,
+		"Modul Pesanan Penjualan : Cetak Mengikuti Mode Printer pada Pengaturan Mini Printer": view,
+	},
 	// Sales: pesanan & pelanggan sendiri, lihat stok/harga, tagihan dan insentifnya
 	"SALES": {
 		"Daftar Item":                    view,
@@ -89,6 +117,18 @@ var accessPresets = map[string]map[string]accessGrant{
 		"Retur Jual":                     view,
 		"Dokumen Penjualan (PBF & CDOB)": add,
 		"History Harga Jual":             view,
+		"Tampil Menu Master":             view,
+		"Tampil Menu Penjualan":          view,
+	},
+	// Checker: cek nota & kirim; lihat item/stok. Tanpa pembelian, harga pokok, dan keuangan.
+	"CHECKER": {
+		"Picking & Cek Nota":             work,
+		"Stasiun Cetak Faktur":           view,
+		"Data Pengiriman":                view,
+		"Daftar Item":                    view,
+		"Kartu Stok":                     view,
+		"Dokumen Pembelian (PBF & CDOB)": view,
+		"Dokumen Penjualan (PBF & CDOB)": view,
 		"Tampil Menu Master":             view,
 		"Tampil Menu Penjualan":          view,
 	},
@@ -191,6 +231,10 @@ func presetKey(roleName string) string {
 		return "KEUANGAN"
 	case up == "PURCHASING" || up == "PEMBELIAN":
 		return "PURCHASING"
+	case up == "KASIR":
+		return "KASIR"
+	case up == "CHECKER":
+		return "CHECKER"
 	}
 	return ""
 }
@@ -199,12 +243,6 @@ func presetKey(roleName string) string {
 func applyPreset(p *models.RoleModulePermission, roleName string) {
 	if p.Module == "Aktivitas Login" && !strings.EqualFold(roleName, "SuperAdmin") {
 		p.CanOpen, p.CanCreate, p.CanEdit, p.CanDelete = false, false, false, false
-		return
-	}
-	// Kasir: dari halaman tambahan hanya kasir, shift, dan resep (bukan picking/pengiriman/insentif)
-	if strings.EqualFold(roleName, "Kasir") && isExtraModule(p.Module) {
-		ok := p.Module == "Kasir" || p.Module == "Shift Kasir & Setoran" || p.Module == "Resep Dokter"
-		p.CanOpen, p.CanCreate, p.CanEdit, p.CanDelete = ok, ok, ok && p.Module != "Shift Kasir & Setoran", false
 		return
 	}
 	preset := accessPresets[presetKey(roleName)]
@@ -225,6 +263,9 @@ const accessPresetFlag = "access_preset_v1"
 // dan menerapkan preset untuk kelompok Sales & Gudang yang sudah ada. Setelah itu tidak diulang,
 // sehingga perubahan manual di Kelompok Akses User tidak tertimpa.
 func ApplyAccessPresets() {
+	// defer pertama = dijalankan terakhir
+	defer rewritePresetOnce("access_preset_v6", "CHECKER", "Menu web Checker")
+	defer rewritePresetOnce("access_preset_v5", "KASIR", "Hak akses Kasir dirapikan")
 	defer grantFinanceSalesReturnV3()
 	defer fixSalesIncentiveV2()
 	defer stockOpnameQuarantineV4()
@@ -236,7 +277,7 @@ func ApplyAccessPresets() {
 	database.DB.Find(&roles)
 	for _, r := range roles {
 		perms := EnsureDefaultRolePermissions(r.ID, r.Name)
-		if presetKey(r.Name) == "" && !strings.EqualFold(r.Name, "ADMINISTRATOR") && !strings.EqualFold(r.Name, "Kasir") {
+		if presetKey(r.Name) == "" && !strings.EqualFold(r.Name, "ADMINISTRATOR") {
 			continue
 		}
 		for _, p := range perms {
@@ -319,4 +360,28 @@ func fixSalesIncentiveV2() {
 	database.DB.Exec(`UPDATE role_module_permissions SET can_open = false, can_create = false, can_edit = false, can_delete = false
 		WHERE module = 'Insentif Sales' AND deleted_at IS NULL AND role_id IN (SELECT id FROM roles WHERE upper(name) = 'SALES')`)
 	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Insentif Sales di web hanya admin/keuangan"})
+}
+
+// v5/v6: hak satu kelompok ditulis ulang sesuai preset. Sekali saja; setelah itu ikut Kelompok Akses User.
+func rewritePresetOnce(flag, roleName, desc string) {
+	var done models.Setting
+	if database.DB.Where("company_id = ? AND key = ?", uuid.Nil, flag).First(&done).Error == nil {
+		return
+	}
+	var roles []models.Role
+	if err := database.DB.Where("upper(name) = ?", roleName).Find(&roles).Error; err != nil {
+		return
+	}
+	for _, r := range roles {
+		for _, p := range EnsureDefaultRolePermissions(r.ID, r.Name) {
+			applyPreset(&p, r.Name)
+			if err := database.DB.Model(&models.RoleModulePermission{}).Where("id = ?", p.ID).Updates(map[string]interface{}{
+				"can_open": p.CanOpen, "can_create": p.CanCreate, "can_edit": p.CanEdit, "can_delete": p.CanDelete,
+			}).Error; err != nil {
+				log.Printf("[Akses] Hak %s gagal diterapkan: %v", roleName, err)
+				return
+			}
+		}
+	}
+	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: desc})
 }

@@ -23,6 +23,7 @@ import { fmtWeight } from "@/components/common/Weight";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { CurrencyInput } from "@/components/common/CurrencyInput";
 import { useUnchanged } from "@/lib/useUnchanged";
+import { RackStockModal } from "./RackStockModal";
 
 interface ItemDiscountRow {
   group_code: string;
@@ -119,6 +120,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
   const [subCategoryID, setSubCategoryID] = useState<string>("");
   const [brandID, setBrandID] = useState<string>("");
   const [rack, setRack] = useState<string>("");
+  const [showRacks, setShowRacks] = useState(false);
   const [batchNumber, setBatchNumber] = useState<string>("");
   const [expiredDate, setExpiredDate] = useState<string>("");
   const [salesStatus, setSalesStatus] = useState<string>("MASIH_DIJUAL");
@@ -1072,29 +1074,49 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
               </select>
             </div>
 
-            {/* Rak */}
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">Rak :</label>
-              <input
-                type="text"
-                value={rack}
-                onChange={(e) => setRack(e.target.value)}
-                placeholder="Lokasi rak / bin"
-                className="w-full sm:w-80 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
-              />
-            </div>
+            {/* Rak & penyimpanan: item baru diisi di sini; saat ubah cukup lewat tombol per satuan */}
+            {isEdit && initialData?.id ? (
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Rak & Penyimpanan :</label>
+                <div className="text-slate-600 mb-1.5">{rack || "Rak belum diisi"}{storageLocation && ` • ${storageLocation}`}</div>
+                <button
+                  type="button"
+                  onClick={() => setShowRacks(true)}
+                  disabled={!unchanged}
+                  title={unchanged ? "Atur rak, penyimpanan, dan jumlah tiap satuan" : "Simpan dulu perubahan item"}
+                  className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded text-slate-700 font-medium text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Atur per Satuan
+                </button>
+                {showRacks && <RackStockModal item={initialData} onClose={() => setShowRacks(false)} />}
+              </div>
+            ) : (
+              <>
+              {/* Rak */}
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Rak :</label>
+                <input
+                  type="text"
+                  value={rack}
+                  onChange={(e) => setRack(e.target.value)}
+                  placeholder="Lokasi rak / bin"
+                  className="w-full sm:w-80 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
+                />
+              </div>
 
-            {/* Lokasi Penyimpanan */}
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">Lokasi Penyimpanan :</label>
-              <input
-                type="text"
-                value={storageLocation}
-                onChange={(e) => setStorageLocation(e.target.value)}
-                placeholder="Contoh: Gudang A, Suhu 15-25°C, Lemari Narkotika"
-                className="w-full sm:w-96 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
-              />
-            </div>
+              {/* Lokasi Penyimpanan */}
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Lokasi Penyimpanan :</label>
+                <input
+                  type="text"
+                  value={storageLocation}
+                  onChange={(e) => setStorageLocation(e.target.value)}
+                  placeholder="Contoh: Gudang A, Suhu 15-25°C, Lemari Narkotika"
+                  className="w-full sm:w-96 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
+                />
+              </div>
+              </>
+            )}
 
             {/* Stok Fisik (read-only, tampil saat edit) */}
             {isEdit && (

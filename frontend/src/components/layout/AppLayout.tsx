@@ -94,11 +94,6 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
     }
   }, [isLoading, isAuthenticated, pathname, router]);
 
-  // If on login page, don't show shell
-  if (pathname === "/login") {
-    return <>{children}</>;
-  }
-
   if (isLoading) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center">
@@ -108,6 +103,11 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
         </div>
       </div>
     );
+  }
+
+  // If on login page, don't show shell
+  if (pathname === "/login") {
+    return <>{children}</>;
   }
 
   // Wajib ganti password (akun baru dari Admin / password lama lemah)

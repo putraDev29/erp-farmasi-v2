@@ -68,7 +68,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	client := clientOf(c)
 	needTOTP, blocked := totpRequirement(&user, client)
 	if blocked != "" {
-		logLogin(c, &user, "", "LOGIN_DITOLAK", "Login dari aplikasi HP ditolak: akun wajib authenticator", "Gagal")
+		logLogin(c, &user, "", "LOGIN_DITOLAK", "Login ditolak: "+blocked, "Gagal")
 		utils.SendError(c, http.StatusForbidden, blocked, nil)
 		return
 	}

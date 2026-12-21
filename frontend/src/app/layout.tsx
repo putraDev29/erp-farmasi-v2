@@ -1,6 +1,12 @@
 import "./globals.css";
 import React from "react";
+import type { Metadata } from "next";
 import { Providers } from "@/components/layout/Providers";
+
+export const metadata: Metadata = {
+  title: "PT Berkat Jaya",
+  description: "Sistem Terpadu ERP, POS, Inventori & Akuntansi Farmasi",
+};
 
 export default function RootLayout({
   children,
@@ -9,10 +15,6 @@ export default function RootLayout({
 }) {
   return (
     <html lang="id" suppressHydrationWarning>
-      <head>
-        <title>PT Berkat Jaya</title>
-        <meta name="description" content="Sistem Terpadu ERP, POS, Inventori & Akuntansi Farmasi" />
-      </head>
       <body suppressHydrationWarning>
         <Providers>{children}</Providers>
       </body>

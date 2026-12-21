@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Pill, Lock, User, AlertCircle, ShieldCheck, Smartphone, KeyRound, Copy, Printer, ArrowLeft, CheckCircle2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
+import LoginHero, { LoginBackground } from "./LoginHero";
 
 type Step = "password" | "code" | "setup" | "backup";
 
@@ -12,6 +13,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { setAuth } = useAuthStore();
   const [step, setStep] = useState<Step>("password");
+  const [mounted, setMounted] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -32,6 +34,7 @@ export default function LoginPage() {
 
   // Keluar otomatis karena tidak aktif: tampilkan alasannya sekali
   useEffect(() => {
+    setMounted(true);
     const r = sessionStorage.getItem("logout_reason");
     if (r) {
       sessionStorage.removeItem("logout_reason");
@@ -163,7 +166,7 @@ export default function LoginPage() {
   const inputCls =
     "w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition";
   const btnCls =
-    "w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm transition shadow-md shadow-emerald-600/20 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2";
+    "w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-semibold rounded-xl text-sm transition shadow-md shadow-emerald-600/20 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2";
   const spinner = (label: string) => (
     <>
       <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -206,13 +209,17 @@ export default function LoginPage() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4" suppressHydrationWarning>
+    <div className="min-h-screen flex bg-gradient-to-br from-emerald-950 via-emerald-800 to-teal-600" suppressHydrationWarning>
+      <LoginBackground />
+      <LoginHero />
+      <main className="relative flex w-full items-center justify-center p-4 sm:p-8 lg:w-auto lg:shrink-0 lg:pr-16 xl:pr-24">
+      {mounted && (
       <div
-        className={`w-full ${step === "setup" || step === "backup" ? "max-w-lg" : "max-w-md"} bg-white rounded-2xl shadow-2xl p-8 border border-slate-100`}
+        className={`w-full ${step === "setup" || step === "backup" ? "max-w-md lg:w-[448px]" : "max-w-sm lg:w-[384px]"} rounded-3xl border-t-4 border-emerald-500 bg-white p-8 shadow-2xl shadow-emerald-950/40`}
         suppressHydrationWarning
       >
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-14 h-14 bg-emerald-600 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-emerald-500/30 mb-3">
+          <div className="w-16 h-16 bg-gradient-to-br from-emerald-500 to-teal-600 ring-8 ring-emerald-50 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-emerald-500/30 mb-4">
             {step === "password" ? <Pill className="w-8 h-8" /> : <ShieldCheck className="w-8 h-8" />}
           </div>
           <h1 className="text-2xl font-black text-slate-800 tracking-tight">
@@ -400,8 +407,10 @@ export default function LoginPage() {
           </div>
         )}
 
-        <p className="text-center text-[11px] text-slate-400 mt-6">ApotekPro &bull; Database PostgreSQL 18</p>
+        <p className="text-center text-[11px] text-slate-400 mt-6 pt-4 border-t border-slate-100">ApotekPro &bull; PT Berkat Jaya</p>
       </div>
+      )}
+      </main>
     </div>
   );
 }

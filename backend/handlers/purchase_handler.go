@@ -524,7 +524,17 @@ func (h *PurchaseHandler) UpdatePurchaseOrder(c *gin.Context) {
 			return
 		}
 	}
+	if req.Discount < 0 || req.ShippingFee < 0 || req.TaxPercent < 0 {
+		utils.SendError(c, http.StatusBadRequest, "Diskon, ongkir, dan pajak tidak boleh negatif", nil)
+		return
+	}
 	if len(req.Items) > 0 {
+		for _, it := range req.Items {
+			if it.Qty <= 0 || it.UnitPrice < 0 || it.Discount < 0 {
+				utils.SendError(c, http.StatusBadRequest, "Qty harus lebih dari 0, serta harga beli dan diskon item tidak boleh negatif", nil)
+				return
+			}
+		}
 		pids := make([]uuid.UUID, 0, len(req.Items))
 		for _, it := range req.Items {
 			pids = append(pids, it.ProductID)
@@ -1038,8 +1048,18 @@ func (h *PurchaseHandler) CreatePurchase(c *gin.Context) {
 		return
 	}
 
+	if req.Discount < 0 || req.ShippingFee < 0 || req.TaxPercent < 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Diskon, ongkir, dan pajak tidak boleh negatif", nil)
+		return
+	}
 	var subtotal float64
 	for _, it := range req.Items {
+		if it.Qty <= 0 || it.UnitPrice < 0 || it.Discount < 0 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Qty harus lebih dari 0, serta harga beli dan diskon item tidak boleh negatif", nil)
+			return
+		}
 		subtotal += (it.Qty * it.UnitPrice) - it.Discount
 	}
 
@@ -1338,7 +1358,19 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 		}
 	}
 
+	if req.Discount < 0 || req.ShippingFee < 0 || req.TaxPercent < 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Diskon, ongkir, dan pajak tidak boleh negatif", nil)
+		return
+	}
 	if len(req.Items) > 0 {
+		for _, it := range req.Items {
+			if it.Qty <= 0 || it.UnitPrice < 0 || it.Discount < 0 {
+				tx.Rollback()
+				utils.SendError(c, http.StatusBadRequest, "Qty harus lebih dari 0, serta harga beli dan diskon item tidak boleh negatif", nil)
+				return
+			}
+		}
 		if wasVerified {
 			received, errRecv := services.MovedByDoc(tx, companyID, purchase.WarehouseID, purchase.InvoiceNo, "IN")
 			if errRecv != nil {
@@ -1425,6 +1457,9 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 		purchase.Subtotal = subtotal
 		purchase.TaxAmount = (subtotal - purchase.Discount) * (purchase.TaxPercent / 100)
 		purchase.TotalAmount = subtotal - purchase.Discount + purchase.TaxAmount + purchase.ShippingFee
+		if purchase.TotalAmount < 0 {
+			purchase.TotalAmount = 0
+		}
 	}
 
 	remaining := purchase.TotalAmount - purchase.PaidAmount
@@ -2073,6 +2108,11 @@ func (h *PurchaseHandler) ReceiveAndVerifyPO(c *gin.Context) {
 
 	var subtotal float64
 	for _, it := range req.Items {
+		if it.Qty <= 0 || it.UnitPrice < 0 || it.Discount < 0 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Qty harus lebih dari 0, serta harga beli dan diskon item tidak boleh negatif", nil)
+			return
+		}
 		subtotal += (it.Qty * it.UnitPrice) - it.Discount
 	}
 
@@ -4059,6 +4099,14 @@ func (h *PurchaseHandler) AdminApprovePurchaseReturn(c *gin.Context) {
 	}
 
 	tx := database.DB.Begin()
+	// Kunci baris retur pembelian: cegah persetujuan ganda (klik dobel) yang menggandakan pengurangan stok
+	var lockedRet models.PurchaseReturn
+	if err := tx.Raw("SELECT id, status, is_stock_deducted FROM purchase_returns WHERE id = ? AND company_id = ? FOR UPDATE", ret.ID, companyID).Scan(&lockedRet).Error; err != nil || (lockedRet.Status != "VERIFIKASI_GUDANG" && lockedRet.Status != "DRAFT") {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Retur pembelian sudah diproses atau tidak dapat disetujui", nil)
+		return
+	}
+	ret.IsStockDeducted = lockedRet.IsStockDeducted
 
 	// Potong stok fisik keluar dari gudang saat Admin menyetujui retur
 	if !ret.IsStockDeducted {
@@ -4464,6 +4512,19 @@ func (h *PurchaseHandler) FinalizePurchaseReturn(c *gin.Context) {
 	}
 
 	tx := database.DB.Begin()
+	// Kunci baris retur pembelian: cegah finalisasi ganda (stok kembali / kredit / refund kas dobel)
+	var lockedRet models.PurchaseReturn
+	if err := tx.Raw("SELECT id, status, is_stock_restored FROM purchase_returns WHERE id = ? AND company_id = ? FOR UPDATE", ret.ID, companyID).Scan(&lockedRet).Error; err != nil || lockedRet.Status == "SELESAI" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Retur pembelian ini sudah difinalisasi sebelumnya", nil)
+		return
+	}
+	if lockedRet.Status != "MENUNGGU_KONFIRMASI_PBF" && lockedRet.Status != "DALAM_PENGIRIMAN" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Retur hanya dapat difinalisasi setelah konfirmasi PBF (Status saat ini: %s)", lockedRet.Status), nil)
+		return
+	}
+	ret.IsStockRestored = lockedRet.IsStockRestored
 
 	// A. MEKANISME PENGEMBALIAN BARANG YANG DITOLAK PBF KE STOK GUDANG
 	if !ret.IsStockRestored {

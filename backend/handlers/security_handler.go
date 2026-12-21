@@ -24,8 +24,8 @@ import (
 )
 
 // Keamanan login:
-//   - Authenticator (TOTP) wajib untuk semua pengguna web ERP. Aplikasi HP menyusul: login dari HP
-//     sementara tanpa kode, tetapi hanya untuk akun yang perannya memang peran HP (Sales, Sopir, Checker, Gudang).
+//   - Authenticator (TOTP) wajib untuk semua pengguna ERP, di web maupun aplikasi HP.
+//     Aplikasi HP hanya untuk peran yang punya layar di HP (Sales, Sopir, Checker, Gudang).
 //   - Setiap login yang berhasil membuat sesi (user_sessions) yang bisa dicabut Superadmin.
 //   - Kejadian login dikirim sebagai notifikasi ke tab web Superadmin.
 
@@ -42,8 +42,8 @@ const (
 	methodBackupCode    = "kode_cadangan"
 )
 
-// Peran yang boleh login dari aplikasi HP tanpa authenticator (sampai HP mendukung authenticator).
-var mobileOnlyRoles = map[string]bool{"SALES": true, "SOPIR": true, "CHECKER": true, "GUDANG": true, "PELANGGAN": true}
+// Peran yang boleh login dari aplikasi HP.
+var mobileRoles = map[string]bool{"SALES": true, "SOPIR": true, "CHECKER": true, "GUDANG": true, "PELANGGAN": true}
 
 func clientOf(c *gin.Context) string {
 	if strings.EqualFold(c.GetHeader("X-Client"), clientMobile) || strings.HasPrefix(c.Request.UserAgent(), "Dart/") {
@@ -70,7 +70,7 @@ func totpRequirement(u *models.User, client string) (bool, string) {
 		if up != "PELANGGAN" {
 			onlyCustomer = false
 		}
-		if !mobileOnlyRoles[up] {
+		if !mobileRoles[up] {
 			allMobile = false
 		}
 	}
@@ -78,10 +78,11 @@ func totpRequirement(u *models.User, client string) (bool, string) {
 		return false, "" // akun pelanggan (belanja online), bukan pengguna ERP
 	}
 	if client == clientMobile {
-		if allMobile {
-			return false, ""
+		if !allMobile {
+			return false, "Akun ini tidak punya akses di aplikasi HP. Silakan login lewat web ERP."
 		}
-		return false, "Akun ini wajib memakai kode authenticator. Untuk sementara silakan login lewat web ERP."
+	} else if middleware.AppOnlyRoles(roles) {
+		return false, middleware.AppOnlyMessage
 	}
 	return true, ""
 }

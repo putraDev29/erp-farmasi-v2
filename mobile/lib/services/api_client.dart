@@ -26,7 +26,7 @@ class ApiClient {
     final token = await getToken();
     final headers = <String, String>{
       'Accept': 'application/json',
-      // Server membedakan aplikasi HP dan web (authenticator wajib di web, HP menyusul)
+      // Server membedakan aplikasi HP dan web (tiap peran punya akses web / HP sendiri)
       'X-Client': 'mobile',
     };
     if (!isMultipart) {

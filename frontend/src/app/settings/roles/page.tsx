@@ -511,6 +511,12 @@ export default function RolesPage() {
             </select>
           </div>
 
+          {/^(sales|sopir)$/i.test(selectedRole?.name || "") && (
+            <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+              Kelompok ini hanya bisa masuk lewat aplikasi HP. Hak di bawah mengatur data yang boleh dipakai aplikasi.
+            </p>
+          )}
+
           {/* ACTION BUTTON ROW (Warna & icon persis ApotekPro) */}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {/* Cari */}

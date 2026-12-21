@@ -27,6 +27,9 @@ class ApiConfig {
   static String get login => '$_baseUrl/auth/login';
   static String get registerCustomer => '$_baseUrl/auth/register-customer';
   static String get me => '$_baseUrl/auth/me';
+  static String get totpSetup => '$_baseUrl/auth/2fa/setup';
+  static String get totpEnable => '$_baseUrl/auth/2fa/enable';
+  static String get totpVerify => '$_baseUrl/auth/2fa/verify';
 
   // Aplikasi pelanggan (marketplace)
   static String get customerApp => '$_baseUrl/customer-app';

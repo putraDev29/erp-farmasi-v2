@@ -129,6 +129,9 @@ func saveUnpostedSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest
 		if it.Qty <= 0 {
 			return http.StatusBadRequest, "Qty barang harus lebih dari 0"
 		}
+		if it.UnitPrice < 0 || it.Discount < 0 {
+			return http.StatusBadRequest, "Harga jual dan diskon item tidak boleh negatif"
+		}
 		si := models.SaleItem{
 			SaleID:       sale.ID,
 			ProductID:    it.ProductID,
@@ -329,7 +332,7 @@ func loadFulfillmentDetail(tx *gorm.DB, companyID, saleID uuid.UUID, withHints b
 			for _, b := range bs {
 				ln.Suggestions = append(ln.Suggestions, ffBatchHint{
 					BatchNumber: b.BatchNumber, ExpiredDate: b.ExpiredDate, ExpiryBarcode: services.BuildExpiryBarcode(b.BatchNumber, b.ExpiredDate),
-					AvailableQty: math.Round((b.CurrentQty-ffReservedBase(tx, sale.WarehouseID, ln.ProductID, b.BatchNumber))/ln.Multiplier*100) / 100,
+					AvailableQty: math.Round((b.CurrentQty-ffReservedBase(tx, sale.WarehouseID, ln.ProductID, b.BatchNumber, b.ExpiredDate))/ln.Multiplier*100) / 100,
 				})
 			}
 		}
@@ -339,12 +342,20 @@ func loadFulfillmentDetail(tx *gorm.DB, companyID, saleID uuid.UUID, withHints b
 }
 
 // ffReservedBase: qty (satuan dasar) batch yang sudah diambil picker di nota lain/sendiri tapi belum dibukukan.
-func ffReservedBase(tx *gorm.DB, warehouseID, productID uuid.UUID, batch string) float64 {
+func ffReservedBase(tx *gorm.DB, warehouseID, productID uuid.UUID, batch string, expiredDate time.Time) float64 {
 	var q float64
+	if expiredDate.IsZero() {
+		tx.Raw(`SELECT COALESCE(SUM(sp.base_qty), 0) FROM sale_picks sp JOIN sales s ON s.id = sp.sale_id
+			WHERE sp.deleted_at IS NULL AND s.deleted_at IS NULL AND sp.stage = 'PICK'
+			AND s.warehouse_id = ? AND sp.product_id = ? AND sp.batch_number = ?
+			AND s.fulfillment_status IN ('PICKING', 'PERLU_REVISI', 'MENUNGGU_CEK', 'CEK')`, warehouseID, productID, batch).Scan(&q)
+		return q
+	}
 	tx.Raw(`SELECT COALESCE(SUM(sp.base_qty), 0) FROM sale_picks sp JOIN sales s ON s.id = sp.sale_id
 		WHERE sp.deleted_at IS NULL AND s.deleted_at IS NULL AND sp.stage = 'PICK'
 		AND s.warehouse_id = ? AND sp.product_id = ? AND sp.batch_number = ?
-		AND s.fulfillment_status IN ('PICKING', 'PERLU_REVISI', 'MENUNGGU_CEK', 'CEK')`, warehouseID, productID, batch).Scan(&q)
+		AND (sp.expired_date IS NULL OR (sp.expired_date AT TIME ZONE 'Asia/Jakarta')::date = (? AT TIME ZONE 'Asia/Jakarta')::date)
+		AND s.fulfillment_status IN ('PICKING', 'PERLU_REVISI', 'MENUNGGU_CEK', 'CEK')`, warehouseID, productID, batch, expiredDate).Scan(&q)
 	return q
 }
 
@@ -681,7 +692,9 @@ func ffMatchLabel(tx *gorm.DB, warehouseID uuid.UUID, lines []ffLine, stage stri
 			continue
 		}
 		var batches []models.ProductBatch
-		tx.Where("warehouse_id = ? AND product_id = ?", warehouseID, ln.ProductID).Order("expired_date ASC, created_at ASC").Find(&batches)
+		tx.Where("warehouse_id = ? AND product_id = ?", warehouseID, ln.ProductID).
+			Order("(CASE WHEN current_qty > 0 THEN 0 ELSE 1 END) ASC, expired_date ASC, created_at ASC").
+			Find(&batches)
 		for j := range batches {
 			b := &batches[j]
 			if !services.MatchExpiryBarcode(label, b.ExpiryBarcode, ln.ProductCode, b.BatchNumber, b.ExpiredDate) {
@@ -865,7 +878,7 @@ func (h *SalesHandler) ScanFulfillment(c *gin.Context) {
 		return
 	}
 
-	if req.Stage == "CHECK" && batch.QuarantineQty > qtyEps && batch.CurrentQty-batch.QuarantineQty+qtyEps < ffReservedBase(tx, sale.WarehouseID, line.ProductID, batch.BatchNumber) {
+	if req.Stage == "CHECK" && batch.QuarantineQty > qtyEps && batch.CurrentQty-batch.QuarantineQty+qtyEps < ffReservedBase(tx, sale.WarehouseID, line.ProductID, batch.BatchNumber, batch.ExpiredDate) {
 		tx.Rollback()
 		utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Batch %s sedang DIKARANTINA. Jangan dikirim, tolak item ini supaya diambil batch lain.", batch.BatchNumber), nil)
 		return
@@ -900,7 +913,7 @@ func (h *SalesHandler) ScanFulfillment(c *gin.Context) {
 	addQty := math.Min(1, ffBatchOpen(line, req.Stage, batch.BatchNumber))
 
 	if req.Stage == "PICK" {
-		availBase := batch.CurrentQty - batch.QuarantineQty - ffReservedBase(tx, sale.WarehouseID, line.ProductID, batch.BatchNumber)
+		availBase := batch.CurrentQty - batch.QuarantineQty - ffReservedBase(tx, sale.WarehouseID, line.ProductID, batch.BatchNumber, batch.ExpiredDate)
 		avail := math.Floor(availBase/line.Multiplier*10000+qtyEps) / 10000
 		if avail+qtyEps < addQty {
 			tx.Rollback()
@@ -923,7 +936,7 @@ func (h *SalesHandler) ScanFulfillment(c *gin.Context) {
 				if services.IsExpired(b.ExpiredDate) {
 					continue
 				}
-				if b.CurrentQty-b.QuarantineQty-ffReservedBase(tx, sale.WarehouseID, line.ProductID, b.BatchNumber) > qtyEps {
+				if b.CurrentQty-b.QuarantineQty-ffReservedBase(tx, sale.WarehouseID, line.ProductID, b.BatchNumber, b.ExpiredDate) > qtyEps {
 					w := fmt.Sprintf("FEFO: ada batch %s dengan ED lebih dekat (%s).", b.BatchNumber, b.ExpiredDate.Format("02/01/2006"))
 					warning = strings.TrimSpace(w + " " + warning)
 					break

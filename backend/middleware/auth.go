@@ -48,6 +48,13 @@ func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 			return
 		}
 
+		// Peran lapangan tidak boleh memakai web, termasuk sesi web yang sudah terlanjur aktif
+		if claims.Client != "mobile" && AppOnlyRoles(claims.Roles) {
+			utils.SendError(c, http.StatusUnauthorized, AppOnlyMessage, nil)
+			c.Abort()
+			return
+		}
+
 		// Inject into gin context
 		c.Set("session_id", sid)
 		c.Set("client", claims.Client)
@@ -60,6 +67,20 @@ func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+const AppOnlyMessage = "Akun ini hanya bisa dipakai di aplikasi HP."
+
+var appOnlyRoles = map[string]bool{"SALES": true, "SOPIR": true}
+
+// AppOnlyRoles: true bila SEMUA peran pengguna adalah peran aplikasi HP. Punya peran lain → boleh web.
+func AppOnlyRoles(roles []string) bool {
+	for _, r := range roles {
+		if !appOnlyRoles[strings.ToUpper(strings.TrimSpace(r))] {
+			return false
+		}
+	}
+	return len(roles) > 0
 }
 
 func RequireRole(allowedRoles ...string) gin.HandlerFunc {

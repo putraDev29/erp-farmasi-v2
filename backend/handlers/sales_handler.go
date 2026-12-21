@@ -877,6 +877,13 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 	isPublic := so.Type == "MARKETPLACE" && so.Customer != nil && !so.Customer.IsPharmacyFacility
 
 	tx := database.DB.Begin()
+	// Kunci baris pesanan: cegah persetujuan ganda (klik dobel) yang menggandakan faktur penjualan
+	var lockedSO models.SalesOrder
+	if err := tx.Raw("SELECT id, status FROM sales_orders WHERE id = ? FOR UPDATE", so.ID).Scan(&lockedSO).Error; err != nil || (lockedSO.Status != "PENDING" && lockedSO.Status != "DRAFT") {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Hanya pesanan berstatus PENDING atau DRAFT yang dapat disetujui", nil)
+		return
+	}
 	// Izin bisa habis dan isi bisa berubah sejak pesanan dibuat
 	if msg := checkSalesOrderRules(tx, &so, 0); msg != "" {
 		tx.Rollback()
@@ -2250,6 +2257,26 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 	}
 
 	tx := database.DB.Begin()
+	// Kunci baris SO: cegah konversi ganda (klik dobel) yang menggandakan faktur, stok keluar & jurnal
+	var lockedSO models.SalesOrder
+	if err := tx.Raw("SELECT id, status, sale_invoice_id FROM sales_orders WHERE id = ? AND company_id = ? FOR UPDATE", so.ID, companyID).Scan(&lockedSO).Error; err != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal mengunci pesanan penjualan", err.Error())
+		return
+	}
+	if lockedSO.SaleInvoiceID != nil && *lockedSO.SaleInvoiceID != uuid.Nil {
+		var existingSale models.Sale
+		if errSale := tx.Where("id = ?", *lockedSO.SaleInvoiceID).First(&existingSale).Error; errSale == nil {
+			tx.Rollback()
+			utils.SendSuccess(c, "Pesanan Penjualan ini sudah memiliki Faktur Penjualan", existingSale)
+			return
+		}
+	}
+	if isCancelledStatus(lockedSO.Status) || lockedSO.Status == "DIKIRIM" || lockedSO.Status == "SELESAI" || lockedSO.Status == "DITERIMA" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Pesanan penjualan sudah diproses atau dibatalkan, tidak dapat dikonversi ulang", nil)
+		return
+	}
 
 	if msg := checkSalesOrderRules(tx, &so, 0); msg != "" {
 		tx.Rollback()
@@ -3067,16 +3094,34 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 		return
 	}
 
+	if req.Discount < 0 || req.ShippingFee < 0 || req.TaxPercent < 0 || req.PaidAmount < 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Diskon, ongkir, pajak, dan jumlah bayar tidak boleh negatif", nil)
+		return
+	}
 	var subtotal float64
 	for _, it := range req.Items {
+		if it.Qty <= 0 || it.UnitPrice < 0 || it.Discount < 0 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Qty harus lebih dari 0, serta harga jual dan diskon item tidak boleh negatif", nil)
+			return
+		}
 		subtotal += (it.Qty * it.UnitPrice) - it.Discount
 	}
 
 	taxAmount, taxAddOn := salesTax(subtotal-req.Discount, req.TaxPercent, req.TaxInclude)
 	totalAmount := subtotal - req.Discount + taxAddOn + req.ShippingFee
+	if totalAmount < 0 {
+		totalAmount = 0
+	}
 
 	var totalPaid float64
 	for _, p := range req.Payments {
+		if p.Amount < 0 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Nominal pembayaran tidak boleh negatif", nil)
+			return
+		}
 		totalPaid += p.Amount
 	}
 	if totalPaid == 0 && req.PaidAmount > 0 {
@@ -4498,6 +4543,13 @@ func (h *SalesHandler) FinalizeSalesReturn(c *gin.Context) {
 	}
 
 	tx := database.DB.Begin()
+	// Kunci baris retur penjualan: cegah finalisasi ganda (potong piutang / refund kas dobel)
+	var lockedRet models.SalesReturn
+	if err := tx.Raw("SELECT id, status FROM sales_returns WHERE id = ? AND company_id = ? FOR UPDATE", ret.ID, companyID).Scan(&lockedRet).Error; err != nil || lockedRet.Status == "SELESAI" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Retur penjualan ini sudah difinalisasi sebelumnya", nil)
+		return
+	}
 	now := time.Now()
 
 	var debtDeduction float64
@@ -4508,7 +4560,7 @@ func (h *SalesHandler) FinalizeSalesReturn(c *gin.Context) {
 	if req.SettlementType == "POTONG_PIUTANG" {
 		if ret.SaleID != nil && *ret.SaleID != uuid.Nil {
 			var sale models.Sale
-			if err := tx.Where("id = ?", *ret.SaleID).First(&sale).Error; err == nil {
+			if err := tx.Raw("SELECT * FROM sales WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE", *ret.SaleID, companyID).Scan(&sale).Error; err == nil && sale.ID != uuid.Nil {
 				if sale.RemainingAmount > 0 {
 					ded := math.Min(sale.RemainingAmount, totalVal)
 					debtDeduction = ded
