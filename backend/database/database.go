@@ -206,6 +206,7 @@ func MigrateDB(db *gorm.DB) error {
 		&models.AssemblyOrderItem{},
 		&models.AssemblyProcess{},
 		&models.AssemblyFinished{},
+		&models.AssemblyFinishedItem{},
 
 		// Accounting
 		&models.Account{},
