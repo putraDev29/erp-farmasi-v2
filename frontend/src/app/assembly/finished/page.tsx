@@ -584,7 +584,7 @@ export default function AssemblyFinishedPage() {
                   <option value="">-- Pilih Barang Jadi --</option>
                   {products.map((p: any) => (
                     <option key={p.id} value={p.id}>
-                      [{p.sku}] {p.name}
+                      [{p.code || p.sku || "-"}] {p.name}
                     </option>
                   ))}
                 </select>
