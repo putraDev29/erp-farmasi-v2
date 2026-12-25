@@ -1,5 +1,6 @@
 "use client";
 
+import { localISODate } from "@/lib/date";
 import { useGoBack } from "@/lib/navigation";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -75,7 +76,7 @@ export default function BGCheckStatusPage() {
 
   const handleStatusChange = (paymentId: string, currentCheck: any, newStatus: string) => {
     const isCleared = newStatus === "LUNAS";
-    const today = new Date().toISOString().split("T")[0];
+    const today = localISODate();
     const clearedDate = isCleared
       ? editingRows[paymentId]?.check_cleared_date || today
       : "";

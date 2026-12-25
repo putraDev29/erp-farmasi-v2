@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { localDateTimeDisplay } from "@/lib/date";
 import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -45,7 +46,7 @@ export default function CashOutPage() {
 
   // Form State (Kas Keluar Baru - Screenshot 4)
   const [trxNo, setTrxNo] = useState("Auto");
-  const [trxDate, setTrxDate] = useState("18/11/2026 17:15:30");
+  const [trxDate, setTrxDate] = useState(() => localDateTimeDisplay());
   const [keterangan, setKeterangan] = useState("");
   const [keluarDariAkunId, setKeluarDariAkunId] = useState("");
   const [items, setItems] = useState<CashItemRow[]>([

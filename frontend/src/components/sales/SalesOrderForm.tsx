@@ -1,5 +1,6 @@
 "use client";
 
+import { localISODate } from "@/lib/date";
 import { isSalesOrderLocked, isCancelledDoc, isOthersOrder, SO_LOCKED_TEXT, SO_OTHERS_TEXT } from "@/lib/salesOrderLock";
 import OrderMergePicker, { useOrderMergeCandidates } from "@/components/sales/OrderMergePicker";
 
@@ -190,7 +191,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   // Bottom form fields matching Screenshot
   const [deliveryDate, setDeliveryDate] = useState(() => {
     const now = new Date();
-    return now.toISOString().split("T")[0];
+    return localISODate(now);
   });
   const [notes, setNotes] = useState("");
   const [deliveryMethod, setDeliveryMethod] = useState<"DIKIRIM" | "DIAMBIL">("DIKIRIM");

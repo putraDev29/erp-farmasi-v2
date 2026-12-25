@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateTimeDisplay } from "@/lib/date";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +19,7 @@ export default function NewItemInPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [dateStr, setDateStr] = useState("18/11/2026 19:38:54");
+  const [dateStr, setDateStr] = useState(() => localDateTimeDisplay());
   const [warehouseId, setWarehouseId] = useState("");
   const [accountCode, setAccountCode] = useState("5-2201 - ITEM MASUK");
   const [notes, setNotes] = useState("");

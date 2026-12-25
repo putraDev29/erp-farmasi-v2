@@ -1,5 +1,6 @@
 "use client";
 
+import { localISODate } from "@/lib/date";
 import { useDimensions, VolumeText } from "@/components/common/Dimension";
 import { useGoBack } from "@/lib/navigation";
 import { CancelSaleModal } from "@/components/sales/FulfillmentShared";
@@ -159,7 +160,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   // Bottom form fields matching Screenshot
   const [deliveryDate, setDeliveryDate] = useState(() => {
     const now = new Date();
-    return now.toISOString().split("T")[0];
+    return localISODate(now);
   });
   const [notes, setNotes] = useState("");
   const [deliveryMethod, setDeliveryMethod] = useState<"DIKIRIM" | "DIAMBIL">(

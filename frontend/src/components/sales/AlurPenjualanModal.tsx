@@ -1,4 +1,5 @@
 ﻿"use client";
+import { localISODate } from "@/lib/date";
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -86,9 +87,9 @@ export const AlurPenjualanModal: React.FC<AlurPenjualanModalProps> = ({
   const [courier, setCourier] = useState("Kurir Internal Apotek");
   const [trackingNo, setTrackingNo] = useState("");
   const [recipient, setRecipient] = useState("");
-  const [deliveryDate, setDeliveryDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [deliveryDate, setDeliveryDate] = useState(() => localISODate());
   const [receivedBy, setReceivedBy] = useState("");
-  const [receivedDate, setReceivedDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [receivedDate, setReceivedDate] = useState(() => localISODate());
   const [receivedProofURL, setReceivedProofURL] = useState("");
   const [receiveNotes, setReceiveNotes] = useState("");
 

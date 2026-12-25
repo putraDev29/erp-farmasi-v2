@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateTimeDisplay } from "@/lib/date";
 import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -36,7 +37,7 @@ export default function DepositCustomerPage() {
 
   // Form State (Deposit Pelanggan Baru - Screenshot 13)
   const [trxNo, setTrxNo] = useState("Auto");
-  const [trxDate, setTrxDate] = useState("18/11/2026 19:44:05");
+  const [trxDate, setTrxDate] = useState(() => localDateTimeDisplay());
   const [jenisDeposit, setJenisDeposit] = useState("DPIN");
   const [customerId, setCustomerId] = useState("");
   const [customerModalOpen, setCustomerModalOpen] = useState(false);

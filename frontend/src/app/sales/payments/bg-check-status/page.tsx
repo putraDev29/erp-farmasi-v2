@@ -1,5 +1,6 @@
 "use client";
 
+import { localISODate } from "@/lib/date";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -82,7 +83,7 @@ export default function BGCheckStatusPage() {
   };
 
   const handleToggleCleared = (id: string, currentVal: boolean) => {
-    const today = new Date().toISOString().split("T")[0];
+    const today = localISODate();
     setEditStates({
       ...editStates,
       [id]: {

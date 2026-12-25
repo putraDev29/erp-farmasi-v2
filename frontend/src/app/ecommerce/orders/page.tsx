@@ -1,5 +1,6 @@
 "use client";
 
+import { localISODate } from "@/lib/date";
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -98,12 +99,12 @@ function MarketplaceOrders() {
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 60);
-    return d.toISOString().split("T")[0];
+    return localISODate(d);
   });
   const [endDate, setEndDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
-    return d.toISOString().split("T")[0];
+    return localISODate(d);
   });
   const [orderFilter, setOrderFilter] = useState("Semua Pesanan Marketplace");
   const [processStatus, setProcessStatus] = useState("Semua");

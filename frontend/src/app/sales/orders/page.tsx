@@ -1,4 +1,5 @@
 ﻿"use client";
+import { localISODate } from "@/lib/date";
 
 import { isSalesOrderLocked, isCancelledDoc, isOthersOrder, SO_LOCKED_TEXT, SO_OTHERS_TEXT } from "@/lib/salesOrderLock";
 
@@ -112,7 +113,7 @@ export default function SalesOrdersPage() {
   const [formDiscount, setFormDiscount] = useState<number>(0);
   // PBF & SP Compliance fields
   const [formCustomerSPNumber, setFormCustomerSPNumber] = useState("");
-  const [formCustomerSPDate, setFormCustomerSPDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [formCustomerSPDate, setFormCustomerSPDate] = useState(() => localISODate());
   const [formCustomerSPType, setFormCustomerSPType] = useState("REGULER");
   const { data: spTypeList } = useSPTypes();
   const [formPBFOriginInvoiceNo, setFormPBFOriginInvoiceNo] = useState("");
@@ -263,7 +264,7 @@ export default function SalesOrdersPage() {
     setFormTaxPercent(0);
     setFormDiscount(0);
     setFormCustomerSPNumber("");
-    setFormCustomerSPDate(new Date().toISOString().split("T")[0]);
+    setFormCustomerSPDate(localISODate());
     setFormCustomerSPType("REGULER");
     setFormPBFOriginInvoiceNo("");
     setFormItems([]);
@@ -296,7 +297,7 @@ export default function SalesOrdersPage() {
     setFormTaxPercent(item.tax_percent || 0);
     setFormDiscount(item.discount || 0);
     setFormCustomerSPNumber(item.customer_sp_number || "");
-    setFormCustomerSPDate(item.customer_sp_date ? item.customer_sp_date.split("T")[0] : new Date().toISOString().split("T")[0]);
+    setFormCustomerSPDate(item.customer_sp_date ? item.customer_sp_date.split("T")[0] : localISODate());
     setFormCustomerSPType(item.customer_sp_type || "REGULER");
     setFormPBFOriginInvoiceNo(item.pbf_origin_invoice_no || "");
     setEditModalOpen(true);

@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { localDateTimeDisplay } from "@/lib/date";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +19,7 @@ export default function NewTransferOrderPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [dateStr, setDateStr] = useState("18/11/2026 19:41:22");
+  const [dateStr, setDateStr] = useState(() => localDateTimeDisplay());
   const [deliveryDate, setDeliveryDate] = useState((d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` )(new Date()));
   const [fromWarehouseId, setFromWarehouseId] = useState("");
   const [toWarehouseId, setToWarehouseId] = useState("");

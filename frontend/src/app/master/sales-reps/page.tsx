@@ -1,5 +1,6 @@
 "use client";
 
+import { localISODate } from "@/lib/date";
 import { usePrintAll } from "@/lib/usePrintAll";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -606,7 +607,7 @@ export default function SalesRepsPage() {
                     <input
                       type="date"
                       value={formData.effective_date}
-                      max={new Date().toISOString().slice(0, 10)}
+                      max={localISODate()}
                       onChange={(e) => setFormData({ ...formData, effective_date: e.target.value })}
                       className="h-6 px-2 rounded border border-amber-300 bg-white"
                     />

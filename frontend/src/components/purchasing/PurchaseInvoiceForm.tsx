@@ -1,5 +1,6 @@
 "use client";
 
+import { localISODate } from "@/lib/date";
 import { useDimensions, VolumeText } from "@/components/common/Dimension";
 import { useGoBack } from "@/lib/navigation";
 import { withBusy } from "@/lib/busy";
@@ -200,7 +201,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   const [spType, setSpType] = useState("REGULER");
   const { data: spTypeList } = useSPTypes();
   const [dueDate, setDueDate] = useState(() => {
-    return new Date().toISOString().split("T")[0];
+    return localISODate();
   });
   const [taxPercent, setTaxPercent] = useState<number>(0);
   const [taxCheckbox, setTaxCheckbox] = useState(false);

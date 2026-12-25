@@ -1,5 +1,6 @@
 "use client";
 
+import { localISODate } from "@/lib/date";
 import React, { useState, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -69,7 +70,7 @@ export const AdminApprovalModal: React.FC<AdminApprovalModalProps> = ({
       setDueDate(
         purchase.due_date
           ? new Date(purchase.due_date).toISOString().split("T")[0]
-          : new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0]
+          : localISODate(new Date(Date.now() + 30 * 86400000))
       );
       setAdminNotes(purchase.admin_notes || "");
       setIsRejectMode(false);

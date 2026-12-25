@@ -1,4 +1,5 @@
 ﻿"use client";
+import { localISODate } from "@/lib/date";
 
 import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -61,7 +62,7 @@ export default function JournalsPage() {
   // Manual Journal Modal
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [manualDesc, setManualDesc] = useState("");
-  const [manualDate, setManualDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [manualDate, setManualDate] = useState(() => localISODate());
   const [manualEntries, setManualEntries] = useState([
     { account_code: "", debit: 0, credit: 0, description: "" },
     { account_code: "", debit: 0, credit: 0, description: "" },

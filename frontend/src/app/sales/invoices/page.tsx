@@ -1,4 +1,5 @@
 ﻿"use client";
+import { localISODate } from "@/lib/date";
 
 import { usePersistedState } from "@/lib/navigation";
 import React, { useState } from "react";
@@ -108,7 +109,7 @@ export default function SalesInvoicesPage() {
   const [shipCourier, setShipCourier] = useState("Kurir Internal Apotek");
   const [shipTrackingNo, setShipTrackingNo] = useState("");
   const [shipRecipient, setShipRecipient] = useState("");
-  const [shipDeliveryDate, setShipDeliveryDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [shipDeliveryDate, setShipDeliveryDate] = useState(() => localISODate());
   const [shipNotes, setShipNotes] = useState("");
   const [shipItems, setShipItems] = useState<
     Array<{
@@ -128,7 +129,7 @@ export default function SalesInvoicesPage() {
     setShipRecipient(sale.customer?.name || "");
     setShipTrackingNo(sale.delivery_order_no || "");
     setShipCourier("Kurir Internal Apotek");
-    setShipDeliveryDate(new Date().toISOString().split("T")[0]);
+    setShipDeliveryDate(localISODate());
     setShipNotes("");
     const items = (sale.items || []).map((it: any) => ({
       id: it.id,
@@ -148,14 +149,14 @@ export default function SalesInvoicesPage() {
   const [isReceiveModalOpen, setIsReceiveModalOpen] = useState(false);
   const [receiveTargetSale, setReceiveTargetSale] = useState<any | null>(null);
   const [receivedBy, setReceivedBy] = useState("");
-  const [receivedDate, setReceivedDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [receivedDate, setReceivedDate] = useState(() => localISODate());
   const [receivedProofURL, setReceivedProofURL] = useState("");
   const [receiveNotes, setReceiveNotes] = useState("");
 
   const handleOpenReceiveModal = (sale: any) => {
     setReceiveTargetSale(sale);
     setReceivedBy(sale.customer?.name || "Pelanggan");
-    setReceivedDate(new Date().toISOString().split("T")[0]);
+    setReceivedDate(localISODate());
     setReceivedProofURL(sale.received_proof_url || "");
     setReceiveNotes("");
     setIsReceiveModalOpen(true);
