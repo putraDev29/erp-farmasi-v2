@@ -83,7 +83,7 @@ func (h *SettingHandler) UpdateNumberingFormat(c *gin.Context) {
 	}
 
 	var fmtRecord models.NumberingFormat
-	if err := database.DB.First(&fmtRecord, id).Error; err != nil {
+	if err := database.DB.Where("id = ? AND company_id = ?", id, c.MustGet("company_id").(uuid.UUID)).First(&fmtRecord).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Format penomoran tidak ditemukan", err.Error())
 		return
 	}
@@ -101,6 +101,25 @@ func (h *SettingHandler) UpdateNumberingFormat(c *gin.Context) {
 		return
 	}
 
+	if len([]rune(req.Prefix)) > 20 || len([]rune(req.Suffix)) > 20 {
+		utils.SendError(c, http.StatusBadRequest, "Prefix dan suffix maksimal 20 karakter", nil)
+		return
+	}
+	if req.CounterLength < 0 || req.CounterLength > 12 {
+		utils.SendError(c, http.StatusBadRequest, "Panjang counter harus 1 sampai 12", nil)
+		return
+	}
+	if req.CurrentNumber != nil && *req.CurrentNumber < 0 {
+		utils.SendError(c, http.StatusBadRequest, "Nomor terakhir tidak boleh negatif", nil)
+		return
+	}
+	if rp := strings.ToUpper(strings.TrimSpace(req.ResetPeriod)); rp != "" {
+		if rp != "DAILY" && rp != "MONTHLY" && rp != "YEARLY" && rp != "NEVER" {
+			utils.SendError(c, http.StatusBadRequest, "Periode reset harus DAILY, MONTHLY, YEARLY, atau NEVER", nil)
+			return
+		}
+		req.ResetPeriod = rp
+	}
 	if req.Prefix != "" {
 		fmtRecord.Prefix = req.Prefix
 	}
@@ -250,6 +269,14 @@ func (h *SettingHandler) UpdateGroupSettings(c *gin.Context) {
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Payload pengaturan tidak valid", err.Error())
 		return
+	}
+
+	if v, ok := payload["min_profit_percent"]; ok && strings.TrimSpace(v) != "" {
+		pct, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil || pct < 0 || pct > 1000 {
+			utils.SendError(c, http.StatusBadRequest, "Margin profit harus berupa angka 0 sampai 1000", nil)
+			return
+		}
 	}
 
 	marginChanged := false
