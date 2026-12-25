@@ -329,6 +329,21 @@ func (h *MasterHandler) GetProductByID(c *gin.Context) {
 	utils.SendSuccess(c, "Detail produk", product)
 }
 
+// productPriceError menolak harga/stok yang negatif pada master item.
+func productPriceError(p *models.Product) string {
+	switch {
+	case p.PurchasePrice < 0:
+		return "Harga beli tidak boleh negatif"
+	case p.SellingPrice < 0:
+		return "Harga jual tidak boleh negatif"
+	case p.MarkupPercent < 0:
+		return "Markup tidak boleh negatif"
+	case p.MinStock < 0 || p.MaxStock < 0:
+		return "Stok minimum/maksimum tidak boleh negatif"
+	}
+	return ""
+}
+
 func (h *MasterHandler) CreateProduct(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	var product models.Product
@@ -337,6 +352,15 @@ func (h *MasterHandler) CreateProduct(c *gin.Context) {
 		return
 	}
 
+	product.Name = strings.TrimSpace(product.Name)
+	if product.Name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama item wajib diisi", nil)
+		return
+	}
+	if msg := productPriceError(&product); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
+		return
+	}
 	if product.Weight < 0 || product.Weight > maxItemWeight || (product.Weight == 0 && productNeedsWeight(&product)) {
 		utils.SendError(c, http.StatusBadRequest, "Isi berat per satuan terkecil (gram) di tab Dimensi Barang", nil)
 		return
@@ -392,6 +416,15 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 		return
 	}
 
+	payload.Name = strings.TrimSpace(payload.Name)
+	if payload.Name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama item wajib diisi", nil)
+		return
+	}
+	if msg := productPriceError(&payload); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
+		return
+	}
 	if payload.Weight < 0 || payload.Weight > maxItemWeight || (payload.Weight == 0 && existing.Weight > 0 && productNeedsWeight(&payload)) {
 		utils.SendError(c, http.StatusBadRequest, "Berat per satuan terkecil (gram) tidak boleh dikosongkan", nil)
 		return
@@ -538,6 +571,9 @@ func (h *MasterHandler) CreateCategory(c *gin.Context) {
 		return
 	}
 	cat.CompanyID = companyID
+	if !requireName(c, &cat.Name, "kategori") {
+		return
+	}
 	if isAutoCode(cat.Code) {
 		cat.Code = nextAutoCode(&models.Category{}, companyID, "KAT-%03d")
 	}
@@ -587,6 +623,9 @@ func (h *MasterHandler) CreateBrand(c *gin.Context) {
 		return
 	}
 	brand.CompanyID = companyID
+	if !requireName(c, &brand.Name, "merek") {
+		return
+	}
 	if isAutoCode(brand.Code) {
 		brand.Code = nextAutoCode(&models.Brand{}, companyID, "MRK-%03d")
 	}
@@ -636,6 +675,9 @@ func (h *MasterHandler) CreateUnit(c *gin.Context) {
 		return
 	}
 	unit.CompanyID = companyID
+	if !requireName(c, &unit.Name, "satuan") {
+		return
+	}
 	if strings.TrimSpace(unit.Code) == "" || strings.EqualFold(unit.Code, "auto") {
 		if strings.TrimSpace(unit.Name) != "" {
 			unit.Code = strings.ToUpper(strings.TrimSpace(unit.Name))
@@ -714,6 +756,11 @@ func (h *MasterHandler) CreateSupplier(c *gin.Context) {
 		return
 	}
 	sup.CompanyID = companyID
+	sup.Name = strings.TrimSpace(sup.Name)
+	if sup.Name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama supplier wajib diisi", nil)
+		return
+	}
 	if isAutoCode(sup.Code) {
 		sup.Code = nextAutoCode(&models.Supplier{}, companyID, "SUP-%04d")
 	}
@@ -900,6 +947,10 @@ func (h *MasterHandler) CreateCustomer(c *gin.Context) {
 	cust.CompanyID = companyID
 	cust.Code = strings.TrimSpace(req.Code)
 	cust.Name = strings.TrimSpace(req.Name)
+	if cust.Name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama pelanggan wajib diisi", nil)
+		return
+	}
 	cust.CustomerGroupID = req.CustomerGroupID
 	cust.TerritoryID = req.TerritoryID
 	cust.SalesRepID = cleanUUIDPtr(req.SalesRepID)
@@ -1246,6 +1297,11 @@ func (h *MasterHandler) CreateCustomerGroup(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Data grup pelanggan tidak valid", err.Error())
 		return
 	}
+	group.Name = strings.TrimSpace(group.Name)
+	if group.Name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama grup pelanggan wajib diisi", nil)
+		return
+	}
 	group.CompanyID = companyID
 	if isAutoCode(group.Code) {
 		group.Code = nextAutoCode(&models.CustomerGroup{}, companyID, "GRP-%02d")
@@ -1296,6 +1352,9 @@ func (h *MasterHandler) CreateTerritory(c *gin.Context) {
 		return
 	}
 	t.CompanyID = companyID
+	if !requireName(c, &t.Name, "wilayah") {
+		return
+	}
 	if isAutoCode(t.Code) {
 		t.Code = nextAutoCode(&models.Territory{}, companyID, "WIL-%03d")
 	}
@@ -1345,6 +1404,9 @@ func (h *MasterHandler) CreateSubTerritory(c *gin.Context) {
 		return
 	}
 	st.CompanyID = companyID
+	if !requireName(c, &st.Name, "sub wilayah") {
+		return
+	}
 	if isAutoCode(st.Code) {
 		st.Code = nextAutoCode(&models.SubTerritory{}, companyID, "SWIL-%03d")
 	}
@@ -1380,6 +1442,9 @@ func (h *MasterHandler) CreatePeriodicDiscount(c *gin.Context) {
 	var item models.PeriodicDiscount
 	if err := c.ShouldBindJSON(&item); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data diskon tidak valid", err.Error())
+		return
+	}
+	if !rejectBadPeriod(c, item.StartDate, item.EndDate) {
 		return
 	}
 	item.CompanyID = companyID
@@ -1420,6 +1485,9 @@ func (h *MasterHandler) CreatePeriodicPromotion(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Data promosi tidak valid", err.Error())
 		return
 	}
+	if !rejectBadPeriod(c, item.StartDate, item.EndDate) {
+		return
+	}
 	item.CompanyID = companyID
 	if isAutoCode(item.Code) {
 		item.Code = nextAutoCode(&models.PeriodicPromotion{}, companyID, "PRM-%03d")
@@ -1456,6 +1524,9 @@ func (h *MasterHandler) CreateTebusMurahPromotion(c *gin.Context) {
 	var item models.TebusMurahPromotion
 	if err := c.ShouldBindJSON(&item); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data tebus murah tidak valid", err.Error())
+		return
+	}
+	if !rejectBadPeriod(c, item.StartDate, item.EndDate) {
 		return
 	}
 	item.CompanyID = companyID
@@ -1553,6 +1624,9 @@ func (h *MasterHandler) CreateBank(c *gin.Context) {
 		return
 	}
 	bank.CompanyID = companyID
+	if !requireName(c, &bank.Name, "bank") {
+		return
+	}
 	if isAutoCode(bank.Code) {
 		bank.Code = nextAutoCode(&models.Bank{}, companyID, "BNK-%02d")
 	}
@@ -1602,6 +1676,9 @@ func (h *MasterHandler) CreateVariant(c *gin.Context) {
 		return
 	}
 	v.CompanyID = companyID
+	if !requireName(c, &v.Name, "varian") {
+		return
+	}
 	if isAutoCode(v.Code) {
 		v.Code = nextAutoCode(&models.Variant{}, companyID, "VAR-%03d")
 	}
@@ -1716,6 +1793,13 @@ func (h *MasterHandler) CreateShippingFee(c *gin.Context) {
 		return
 	}
 	fee.CompanyID = companyID
+	if !requireName(c, &fee.Expedition, "ekspedisi") || !requireName(c, &fee.FromCity, "kota asal") || !requireName(c, &fee.ToCity, "kota tujuan") {
+		return
+	}
+	if fee.Cost1 < 0 || fee.Cost2 < 0 || fee.Cost3 < 0 {
+		utils.SendError(c, http.StatusBadRequest, "Biaya ongkir tidak boleh negatif", nil)
+		return
+	}
 	if fee.Country == "" {
 		fee.Country = "Indonesia"
 	}
@@ -1761,6 +1845,9 @@ func (h *MasterHandler) CreateSubCategory(c *gin.Context) {
 		return
 	}
 	subCat.CompanyID = companyID
+	if !requireName(c, &subCat.Name, "sub jenis") {
+		return
+	}
 	if isAutoCode(subCat.Code) {
 		subCat.Code = nextAutoCode(&models.SubCategory{}, companyID, "SKAT-%03d")
 	}
@@ -1789,4 +1876,24 @@ func (h *MasterHandler) GetPaymentMethods(c *gin.Context) {
 	var pms []models.PaymentMethod
 	database.DB.Where("company_id = ?", companyID).Preload("Bank").Order("name ASC").Find(&pms)
 	utils.SendSuccess(c, "Daftar metode pembayaran", pms)
+}
+
+// requireName memangkas spasi dan menolak nama kosong pada master data sederhana.
+func requireName(c *gin.Context, name *string, label string) bool {
+	*name = strings.TrimSpace(*name)
+	if *name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama "+label+" wajib diisi", nil)
+		return false
+	}
+	return true
+}
+
+// rejectBadPeriod menolak periode yang tanggal akhirnya mendahului tanggal mulai (format YYYY-MM-DD).
+func rejectBadPeriod(c *gin.Context, start, end string) bool {
+	start, end = strings.TrimSpace(start), strings.TrimSpace(end)
+	if start != "" && end != "" && end < start {
+		utils.SendError(c, http.StatusBadRequest, "Tanggal akhir tidak boleh sebelum tanggal mulai", nil)
+		return false
+	}
+	return true
 }

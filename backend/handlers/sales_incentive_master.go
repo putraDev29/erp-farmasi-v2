@@ -139,6 +139,11 @@ func (h *MasterHandler) CreateSalesRep(c *gin.Context) {
 	rep := in.SalesRepresentative
 	rep.ID = uuid.Nil
 	rep.CompanyID = companyID
+	rep.Name = strings.TrimSpace(rep.Name)
+	if rep.Name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama sales wajib diisi", nil)
+		return
+	}
 	if isAutoCode(rep.Code) {
 		rep.Code = nextAutoCode(&models.SalesRepresentative{}, companyID, "SLS-%03d")
 	}
@@ -182,6 +187,11 @@ func (h *MasterHandler) UpdateSalesRep(c *gin.Context) {
 	}
 	rep := in.SalesRepresentative
 	rep.ID, rep.CompanyID, rep.CreatedAt = old.ID, companyID, old.CreatedAt
+	rep.Name = strings.TrimSpace(rep.Name)
+	if rep.Name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama sales wajib diisi", nil)
+		return
+	}
 	rep.Code = strings.TrimSpace(rep.Code)
 	if rep.Code == "" {
 		rep.Code = old.Code

@@ -56,6 +56,11 @@ func (h *CompanyHandler) UpdateCompany(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Data tidak valid", err.Error())
 		return
 	}
+	comp.Name = strings.TrimSpace(comp.Name)
+	if comp.Name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama perusahaan wajib diisi", nil)
+		return
+	}
 	comp.ID = id
 	if isOwnerCtx(c) && comp.BusinessType != "" {
 		comp.BusinessType = normalizeBusinessType(comp.BusinessType)
@@ -264,6 +269,11 @@ func (h *CompanyHandler) CreateWarehouse(c *gin.Context) {
 	}
 	if !branchBelongsToCompany(wh.BranchID, companyID) || !inViewBranches(c, wh.BranchID) {
 		utils.SendError(c, http.StatusBadRequest, "Gudang hanya dapat dibuat / dipindah ke cabang yang sedang dibuka", "branch not in view")
+		return
+	}
+	wh.Name = strings.TrimSpace(wh.Name)
+	if wh.Name == "" {
+		utils.SendError(c, http.StatusBadRequest, "Nama gudang wajib diisi", nil)
 		return
 	}
 	wh.ID = uuid.Nil
