@@ -127,6 +127,9 @@ export default function JournalsPage() {
       if (validEntries.length < 2) {
         throw new Error("Jurnal harus memiliki minimal 2 baris transaksi (debet dan kredit)");
       }
+      if (!manualDesc.trim()) {
+        throw new Error("Keterangan Jurnal wajib diisi");
+      }
       const sumDebit = validEntries.reduce((s, e) => s + (Number(e.debit) || 0), 0);
       const sumCredit = validEntries.reduce((s, e) => s + (Number(e.credit) || 0), 0);
       if (Math.abs(sumDebit - sumCredit) > 0.01) {
@@ -492,7 +495,7 @@ export default function JournalsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 font-semibold mb-0.5">Keterangan Jurnal :</label>
+                  <label className="block text-slate-600 font-semibold mb-0.5">Keterangan Jurnal * :</label>
                   <input
                     type="text"
                     value={manualDesc}

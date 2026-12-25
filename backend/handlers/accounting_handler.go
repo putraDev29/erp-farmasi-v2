@@ -66,6 +66,11 @@ func (h *AccountingHandler) CreateAccount(c *gin.Context) {
 		return
 	}
 
+	acc.Code, acc.Name, acc.Type = strings.TrimSpace(acc.Code), strings.TrimSpace(acc.Name), strings.ToUpper(strings.TrimSpace(acc.Type))
+	if msg := accountFieldError(acc.Code, acc.Name, acc.Type, acc.NormalBalance, true); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
+		return
+	}
 	acc.CompanyID = companyID
 	if acc.NormalBalance == "" {
 		if len(acc.Code) > 0 && (acc.Code[0] == '1' || acc.Code[0] == '5' || acc.Code[0] == '6' || acc.Code[0] == '8') {
@@ -103,6 +108,11 @@ func (h *AccountingHandler) UpdateAccount(c *gin.Context) {
 		return
 	}
 
+	req.Name, req.Type = strings.TrimSpace(req.Name), strings.ToUpper(strings.TrimSpace(req.Type))
+	if msg := accountFieldError(acc.Code, req.Name, req.Type, req.NormalBalance, false); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
+		return
+	}
 	acc.Name = req.Name
 	acc.Type = req.Type
 	acc.Subtype = req.Subtype
@@ -1304,6 +1314,34 @@ func (h *AccountingHandler) CreateDeposit(c *gin.Context) {
 		return
 	}
 
+	if req.PartyType == "CUSTOMER" && (req.CustomerID == nil || *req.CustomerID == uuid.Nil) {
+		utils.SendError(c, http.StatusBadRequest, "Pelanggan wajib dipilih", nil)
+		return
+	}
+	if req.PartyType == "SUPPLIER" && (req.SupplierID == nil || *req.SupplierID == uuid.Nil) {
+		utils.SendError(c, http.StatusBadRequest, "Supplier wajib dipilih", nil)
+		return
+	}
+	if req.CashAccountID == req.DepositAccID {
+		utils.SendError(c, http.StatusBadRequest, "Akun kas dan akun deposit tidak boleh sama", nil)
+		return
+	}
+	var cashAcc, depAcc models.Account
+	if err := database.DB.Where("id = ? AND company_id = ?", req.CashAccountID, companyID).First(&cashAcc).Error; err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Akun kas/bank tidak ditemukan", nil)
+		return
+	}
+	if err := database.DB.Where("id = ? AND company_id = ?", req.DepositAccID, companyID).First(&depAcc).Error; err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Akun deposit tidak ditemukan", nil)
+		return
+	}
+	if req.PartyType == "SUPPLIER" {
+		if bal := services.GetAccountRealBalance(database.DB, cashAcc.ID); bal < req.Amount {
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Saldo akun %s (%s) tidak mencukupi untuk deposit sebesar Rp %.2f. Saldo saat ini Rp %.2f.", cashAcc.Name, cashAcc.Code, req.Amount, bal), nil)
+			return
+		}
+	}
+
 	req.CompanyID = companyID
 	req.BranchID = branchID
 	req.CreatedBy = &userID
@@ -1897,4 +1935,23 @@ func (h *AccountingHandler) DeleteInitialBalance(c *gin.Context) {
 		return
 	}
 	utils.SendSuccess(c, "Saldo awal berhasil dihapus", nil)
+}
+
+// accountFieldError memeriksa isian akun COA: kode, nama, tipe, dan saldo normal.
+func accountFieldError(code, name, typ, normal string, needCode bool) string {
+	if needCode && code == "" {
+		return "Kode akun wajib diisi"
+	}
+	if name == "" {
+		return "Nama akun wajib diisi"
+	}
+	switch typ {
+	case "ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE":
+	default:
+		return "Tipe akun harus ASSET, LIABILITY, EQUITY, REVENUE, atau EXPENSE"
+	}
+	if normal != "" && normal != "DEBIT" && normal != "CREDIT" {
+		return "Saldo normal harus DEBIT atau CREDIT"
+	}
+	return ""
 }
