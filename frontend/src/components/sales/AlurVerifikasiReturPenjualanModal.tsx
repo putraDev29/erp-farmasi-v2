@@ -593,7 +593,7 @@ export const AlurVerifikasiReturPenjualanModal: React.FC<AlurVerifikasiReturPenj
                                 {formatCurrency(it.unit_price)}
                               </td>
                               <td className="p-2 text-right font-mono font-bold text-slate-900">
-                                {formatCurrency(it.subtotal)}
+                                {formatCurrency(it.subtotal ?? it.total_amount ?? (it.qty * it.unit_price))}
                               </td>
                             </tr>
                           ))}

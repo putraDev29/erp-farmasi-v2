@@ -339,6 +339,7 @@ export const CariItemModalMode1: React.FC<CariItemModalMode1Props> = ({
                             type="checkbox"
                             disabled={isDisabled}
                             checked={isSelected}
+                            onClick={(e) => e.stopPropagation()}
                             onChange={() => toggleSelectRow(it)}
                             className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300"
                           />
