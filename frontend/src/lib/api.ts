@@ -17,6 +17,8 @@ export const api = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
+  // Sesi web = cookie HttpOnly (tidak terbaca skrip halaman)
+  withCredentials: true,
 });
 
 api.interceptors.request.use(async (config) => {
@@ -25,9 +27,10 @@ api.interceptors.request.use(async (config) => {
     config.data = await compressFormDataImages(config.data);
   }
   if (typeof window !== "undefined") {
-    const token = localStorage.getItem("token");
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+    // Sesi lama (token di localStorage) tetap dikirim sekali sampai dipindah ke cookie, lalu dihapus
+    const legacy = localStorage.getItem("token");
+    if (legacy) {
+      config.headers.Authorization = `Bearer ${legacy}`;
     }
     // Tampilan data: cabang aktif (default) atau semua cabang di unit usaha aktif
     if (localStorage.getItem("branch_view") === "all") {

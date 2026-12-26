@@ -67,7 +67,7 @@ export default function FulfillmentNotifier() {
         ["approvals", "wa-status"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       } else {
         // Data di layar ikut segar tanpa perlu Refresh
-        ["marketplace-orders", "customers", "documents", "sales-orders", "dashboard-alerts", "fulfillment-queue", "fulfillment-detail", "sale-detail-alur", "sales-invoices", "sales", "purchases", "purchase-detail-modal", "sales-returns", "purchase-returns", "sales-return-detail", "purchase-return-detail"].forEach((k) =>
+        ["marketplace-orders", "customers", "documents", "sales-orders", "dashboard-alerts", "fulfillment-queue", "fulfillment-detail", "sale-detail-alur", "sales-invoices", "sales", "purchases", "purchase-detail-modal", "sales-returns", "purchase-returns", "sales-return-detail", "purchase-return-detail", "rack-alerts", "rack-open"].forEach((k) =>
           qc.invalidateQueries({ queryKey: [k] })
         );
       }
@@ -87,12 +87,11 @@ export default function FulfillmentNotifier() {
 
     const connect = () => {
       if (stopped) return;
-      const token = localStorage.getItem("token");
-      if (!token) {
+      if (!localStorage.getItem("user")) {
         reconnect = setTimeout(connect, 10000);
         return;
       }
-      const url = `${API_BASE_URL.replace(/^http/, "ws")}/ws?client=web&token=${encodeURIComponent(token)}`;
+      const url = `${API_BASE_URL.replace(/^http/, "ws")}/ws?client=web`;
       try {
         ws = new WebSocket(url);
       } catch {

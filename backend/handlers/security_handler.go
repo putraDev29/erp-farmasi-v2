@@ -278,6 +278,11 @@ func (h *AuthHandler) startSession(c *gin.Context, u *models.User, client, metho
 	default:
 		notifyLogin(u.ID, "ok", false, "Login: "+u.FullName, body)
 	}
+	// Web: token hanya di cookie HttpOnly (tidak dikirim ke skrip halaman). HP: token lewat respons.
+	if client == clientWeb {
+		middleware.SetSessionCookie(c, token, sess.ExpiresAt)
+		return "", nil
+	}
 	return token, nil
 }
 
@@ -604,6 +609,7 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 	if database.DB.First(&u, "id = ?", userID).Error == nil {
 		logLogin(c, &u, "", "LOGOUT", "Keluar dari sistem", "Info")
 	}
+	middleware.ClearSessionCookie(c)
 	utils.SendSuccess(c, "Sudah keluar", nil)
 }
 

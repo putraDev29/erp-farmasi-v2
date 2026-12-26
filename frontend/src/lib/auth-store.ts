@@ -32,23 +32,22 @@ export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   isAuthenticated: false,
   isLoading: true,
-  setAuth: (token: string, user: UserSession) => {
+  // Token tidak lagi disimpan di browser: sesi ada di cookie HttpOnly. Argumen pertama dipertahankan agar pemanggil lama tetap jalan.
+  setAuth: (_token: string, user: UserSession) => {
     if (typeof window !== "undefined") {
-      localStorage.setItem("token", token);
+      localStorage.removeItem("token");
       localStorage.setItem("user", JSON.stringify(user));
     }
-    set({ token, user, isAuthenticated: true, isLoading: false });
+    set({ token: null, user, isAuthenticated: true, isLoading: false });
   },
   logout: () => {
     if (typeof window !== "undefined") {
       // Akhiri sesi di server (tidak menunggu jawaban)
-      const tok = localStorage.getItem("token");
-      if (tok) {
-        try {
-          fetch(`${API_BASE_URL}/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${tok}` }, keepalive: true }).catch(() => {});
-        } catch {
-          /* abaikan */
-        }
+      const legacy = localStorage.getItem("token");
+      try {
+        fetch(`${API_BASE_URL}/auth/logout`, { method: "POST", credentials: "include", headers: legacy ? { Authorization: `Bearer ${legacy}` } : {}, keepalive: true }).catch(() => {});
+      } catch {
+        /* abaikan */
       }
       localStorage.removeItem("token");
       localStorage.removeItem("user");
@@ -62,12 +61,18 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   initialize: () => {
     if (typeof window !== "undefined") {
-      const token = localStorage.getItem("token");
+      const legacy = localStorage.getItem("token");
       const userStr = localStorage.getItem("user");
-      if (token && userStr) {
+      if (userStr) {
         try {
           const user = JSON.parse(userStr);
-          set({ token, user, isAuthenticated: true, isLoading: false });
+          set({ token: null, user, isAuthenticated: true, isLoading: false });
+          // Sesi lama: pindahkan token dari localStorage ke cookie HttpOnly (server memasangnya), lalu hapus
+          if (legacy) {
+            fetch(`${API_BASE_URL}/auth/me`, { credentials: "include", headers: { Authorization: `Bearer ${legacy}` } })
+              .catch(() => {})
+              .finally(() => localStorage.removeItem("token"));
+          }
           return;
         } catch (e) {
           localStorage.removeItem("token");

@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"farmasi/backend/database"
+	"farmasi/backend/middleware"
 	"farmasi/backend/models"
 	"farmasi/backend/utils"
 
@@ -139,6 +141,10 @@ func (h *AuthHandler) SwitchUnit(c *gin.Context) {
 	if err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal membuat sesi", err.Error())
 		return
+	}
+	if c.GetString("client") != "mobile" {
+		middleware.SetSessionCookie(c, token, time.Now().Add(time.Duration(h.cfg.JWTExpirationHours)*time.Hour))
+		token = ""
 	}
 	utils.SendSuccess(c, "Unit aktif: "+company.Name+" — "+branch.Name, gin.H{
 		"token": token,

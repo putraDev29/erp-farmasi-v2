@@ -13,21 +13,38 @@ import (
 
 func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		authHeader := c.GetHeader("Authorization")
-		if authHeader == "" {
+		// Aplikasi HP & sesi web lama: header Authorization. Web ERP: cookie HttpOnly erp_session.
+		rawToken, viaCookie := "", false
+		if authHeader := c.GetHeader("Authorization"); authHeader != "" {
+			parts := strings.Split(authHeader, " ")
+			if len(parts) != 2 || parts[0] != "Bearer" {
+				utils.SendError(c, http.StatusUnauthorized, "Invalid token format (Bearer <token>)", nil)
+				c.Abort()
+				return
+			}
+			rawToken = parts[1]
+		} else if ck, cerr := c.Cookie(SessionCookie); cerr == nil && ck != "" {
+			rawToken, viaCookie = ck, true
+		}
+		if rawToken == "" {
 			utils.SendError(c, http.StatusUnauthorized, "Authorization token is required", nil)
 			c.Abort()
 			return
 		}
-
-		parts := strings.Split(authHeader, " ")
-		if len(parts) != 2 || parts[0] != "Bearer" {
-			utils.SendError(c, http.StatusUnauthorized, "Invalid token format (Bearer <token>)", nil)
-			c.Abort()
-			return
+		// Cookie dikirim otomatis oleh browser, jadi permintaan ubah-data harus dari web ERP sendiri (anti-CSRF).
+		if viaCookie {
+			switch c.Request.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+			default:
+				if !sameOriginRequest(c) {
+					utils.SendError(c, http.StatusForbidden, "Permintaan ditolak: asal permintaan tidak dikenali", nil)
+					c.Abort()
+					return
+				}
+			}
 		}
 
-		claims, err := utils.ValidateToken(parts[1], cfg.JWTSecret)
+		claims, err := utils.ValidateToken(rawToken, cfg.JWTSecret)
 		if err != nil {
 			utils.SendError(c, http.StatusUnauthorized, "Token is expired or invalid", err.Error())
 			c.Abort()
@@ -64,7 +81,9 @@ func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 		c.Set("username", claims.Username)
 		c.Set("email", claims.Email)
 		c.Set("roles", claims.Roles)
-		setFileCookie(c, parts[1], claims)
+		if !viaCookie {
+			migrateSessionCookie(c, rawToken, claims)
+		}
 
 		c.Next()
 	}

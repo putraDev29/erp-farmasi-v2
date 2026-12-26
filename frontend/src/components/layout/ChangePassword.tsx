@@ -17,7 +17,7 @@ export function passwordProblem(pw: string, username: string): string | null {
  * Form ganti password. forced = layar penuh saat login pertama / password lama lemah (tidak bisa ditutup).
  */
 export function ChangePasswordForm({ forced, onClose }: { forced?: boolean; onClose?: () => void }) {
-  const { user, token, setAuth, logout } = useAuthStore();
+  const { user, setAuth, logout } = useAuthStore();
   const [oldPw, setOldPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [again, setAgain] = useState("");
@@ -33,7 +33,7 @@ export function ChangePasswordForm({ forced, onClose }: { forced?: boolean; onCl
     setBusy(true);
     try {
       await api.post("/auth/change-password", { old_password: oldPw, new_password: newPw });
-      if (user && token) setAuth(token, { ...user, must_change_password: false } as any);
+      if (user) setAuth("", { ...user, must_change_password: false } as any);
       alert("Password berhasil diganti.");
       onClose?.();
     } catch (err: any) {

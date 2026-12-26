@@ -30,7 +30,11 @@ var wsUpgrader = websocket.Upgrader{
 // klien WebSocket tidak selalu bisa mengirim header Authorization.
 func RealtimeWS(cfg *config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		claims, err := utils.ValidateToken(c.Query("token"), cfg.JWTSecret)
+		tok := c.Query("token")
+		if tok == "" {
+			tok, _ = c.Cookie(middleware.SessionCookie) // web ERP: cookie HttpOnly ikut terkirim saat jabat tangan
+		}
+		claims, err := utils.ValidateToken(tok, cfg.JWTSecret)
 		if err == nil && (claims.Purpose != "" || !sessionOK(claims.SessionID)) {
 			err = fmt.Errorf("sesi tidak berlaku")
 		}
