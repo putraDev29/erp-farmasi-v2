@@ -84,6 +84,7 @@ class AuthService {
     // HP tidak dibuka lebih dari 24 jam: keluar otomatis (server juga menolak sesi seperti ini)
     if (await ApiClient.idleLongerThan(idleLimit)) {
       await ApiClient.clearToken();
+      sessionEndedNotice = 'Sesi berakhir karena aplikasi tidak dipakai lebih dari 24 jam. Silakan login lagi.';
       return null;
     }
 
@@ -93,6 +94,7 @@ class AuthService {
       await ApiClient.saveCachedUser(user.toJson());
       return user;
     } on SessionExpiredException {
+      sessionEndedNotice = 'Sesi Anda telah berakhir. Silakan login lagi.';
       return null; // server menolak sesi: token sudah dihapus
     } catch (_) {
       // Tanpa jaringan / server sedang bermasalah: tetap masuk dengan data terakhir, tidak perlu login ulang.
@@ -110,6 +112,9 @@ class AuthService {
 
   /// Batas tidak dipakai sebelum login HP otomatis berakhir (server memakai aturan yang sama).
   static const Duration idleLimit = Duration(hours: 24);
+
+  /// Diisi saat sesi berakhir ketika aplikasi baru dibuka; dibaca lalu dikosongkan oleh AuthProvider.init.
+  static String? sessionEndedNotice;
 
   /// Data akun terbaru; gagal jaringan tidak menghapus sesi login.
   static Future<UserModel> fetchMe() async {

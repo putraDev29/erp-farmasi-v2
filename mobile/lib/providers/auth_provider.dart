@@ -18,6 +18,15 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
   UserModel? get user => _user;
   String? get errorMessage => _errorMessage;
 
+  /// Penjelasan di layar login saat sesi berakhir sendiri (bukan salah password).
+  String? _sessionNotice;
+  String? get sessionNotice => _sessionNotice;
+  void clearSessionNotice() {
+    if (_sessionNotice == null) return;
+    _sessionNotice = null;
+    notifyListeners();
+  }
+
   bool get isAuthenticated => _status == AuthStatus.authenticated;
   bool get isGudang => _user?.isGudang ?? false;
   bool get isPelanggan => _user?.isPelanggan ?? false;
@@ -45,10 +54,12 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
         _status = AuthStatus.authenticated;
       } else {
         _status = AuthStatus.unauthenticated;
+        _sessionNotice = AuthService.sessionEndedNotice;
       }
     } catch (_) {
       _status = AuthStatus.unauthenticated;
     }
+    AuthService.sessionEndedNotice = null;
     notifyListeners();
   }
 
@@ -76,6 +87,7 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
     _mfa = null;
     _status = AuthStatus.loading;
     _errorMessage = null;
+    _sessionNotice = null;
     notifyListeners();
 
     try {
@@ -168,7 +180,7 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
   /// Server menolak sesi (401): keluar tanpa memanggil server lagi.
   void _onSessionExpired() {
     if (_status != AuthStatus.authenticated) return;
-    _forceLogout('Sesi berakhir karena HP tidak dipakai lebih dari 24 jam. Silakan login lagi.');
+    _forceLogout('Sesi Anda telah berakhir. Silakan login lagi.');
   }
 
   Future<void> _forceLogout(String message) async {
@@ -176,6 +188,7 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
     _user = null;
     _status = AuthStatus.unauthenticated;
     _errorMessage = message;
+    _sessionNotice = message;
     notifyListeners();
     CancelAlert.stop();
     CheckerCancelAlert.stop();
@@ -191,7 +204,7 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed || _status != AuthStatus.authenticated) return;
     () async {
       if (await ApiClient.idleLongerThan(AuthService.idleLimit)) {
-        await _forceLogout('Sesi berakhir karena HP tidak dipakai lebih dari 24 jam.');
+        await _forceLogout('Sesi berakhir karena aplikasi tidak dipakai lebih dari 24 jam. Silakan login lagi.');
         return;
       }
       await ApiClient.touchActive(force: true);
