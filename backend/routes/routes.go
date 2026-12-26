@@ -136,7 +136,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			}
 
 			// Dashboard
-			protected.GET("/dashboard/summary", dashboardHandler.GetSummary)
+			protected.GET("/dashboard/summary", handlers.FilterDashboard(), dashboardHandler.GetSummary)
 
 			// Company, Branch, Warehouse
 			protected.GET("/companies", companyHandler.GetCompanies)
@@ -156,7 +156,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.DELETE("/warehouses/:id", companyHandler.DeleteWarehouse)
 
 			// Users & IAM
-			protected.GET("/users", userHandler.GetUsers)
+			protected.GET("/users", handlers.HideUserContacts(), userHandler.GetUsers)
 			protected.POST("/users", handlers.RequireSystemAdmin(), userHandler.CreateUser)
 			protected.PUT("/users/:id", handlers.RequireSystemAdmin(), userHandler.UpdateUser)
 			protected.PUT("/users/:id/active", middleware.RequireRole("SuperAdmin"), userHandler.SetUserActive)
@@ -201,13 +201,13 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.PUT("/units/:id", masterHandler.UpdateUnit)
 			protected.DELETE("/units/:id", masterHandler.DeleteUnit)
 
-			protected.GET("/suppliers", masterHandler.GetSuppliers)
+			protected.GET("/suppliers", handlers.HideSupplierSensitive(), masterHandler.GetSuppliers)
 			protected.POST("/suppliers", masterHandler.CreateSupplier)
 			protected.PUT("/suppliers/:id", masterHandler.UpdateSupplier)
 			protected.DELETE("/suppliers/:id", masterHandler.DeleteSupplier)
 
-			protected.GET("/customers", masterHandler.GetCustomers)
-			protected.GET("/customers/:id", masterHandler.GetCustomerByID)
+			protected.GET("/customers", handlers.HideCustomerSensitive(), masterHandler.GetCustomers)
+			protected.GET("/customers/:id", handlers.HideCustomerSensitive(), masterHandler.GetCustomerByID)
 			protected.POST("/customers", masterHandler.CreateCustomer)
 			protected.PUT("/customers/:id", masterHandler.UpdateCustomer)
 			protected.DELETE("/customers/:id", masterHandler.DeleteCustomer)
@@ -630,7 +630,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.DELETE("/assembly/finished/:id", assemblyHandler.DeleteAssemblyFinished)
 
 			// Accounting
-			protected.GET("/accounting/accounts", accountingHandler.GetAccounts)
+			protected.GET("/accounting/accounts", handlers.HideAccountBalances(), accountingHandler.GetAccounts)
 			protected.POST("/accounting/accounts", accountingHandler.CreateAccount)
 			protected.PUT("/accounting/accounts/:id", accountingHandler.UpdateAccount)
 			protected.DELETE("/accounting/accounts/:id", accountingHandler.DeleteAccount)

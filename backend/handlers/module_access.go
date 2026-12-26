@@ -62,8 +62,8 @@ var apiRules = []apiRule{
 	{pat: "/customer-app", any: true},
 	{pat: "/sales-incentive/me", any: true},
 	{pat: "/security", any: true}, // sudah RequireRole SuperAdmin
-	{pat: "/users", anyR: true, write: m("User Manajemen")},
-	{pat: "/roles", anyR: true, write: m("User Manajemen")},
+	{pat: "/users", read: m("User Manajemen", "Sales"), write: m("User Manajemen")},
+	{pat: "/roles", read: m("User Manajemen"), write: m("User Manajemen")},
 	{pat: "/companies", anyR: true, write: m("Data Perusahaan")},
 	{pat: "/branches", anyR: true, write: m("Unit Usaha & Cabang")},
 
