@@ -4196,6 +4196,11 @@ func (h *SalesHandler) AdminApproveSalesReturn(c *gin.Context) {
 		return
 	}
 
+	// CDOB: Nota Permohonan Retur dan Surat Jalan wajib sudah diunggah sebelum Admin menyetujui
+	if !requireCDOBDocuments(c, companyID, "sales_return", ret.ID, "retur penjualan") {
+		return
+	}
+
 	if ret.DeliveryMethod == "DIKIRIM" && strings.TrimSpace(req.ShippingTrackingNo) == "" {
 		utils.SendError(c, http.StatusBadRequest, "Untuk retur melalui pengiriman, No. Resi / Surat Jalan Pengiriman wajib diisi.", nil)
 		return

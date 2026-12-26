@@ -2514,6 +2514,11 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&req)
 
+	// CDOB: Faktur Asli PBF dan Surat Jalan wajib sudah diunggah sebelum Admin menyetujui
+	if !requireCDOBDocuments(c, companyID, "purchase", purchase.ID, "faktur pembelian") {
+		return
+	}
+
 	// No. Faktur Supplier wajib diisi sebelum verifikasi admin
 	if strings.TrimSpace(req.PBFInvoiceNo) == "" && strings.TrimSpace(purchase.PBFInvoiceNo) == "" {
 		utils.SendError(c, http.StatusBadRequest, "No. Faktur PBF / Supplier wajib diisi sebelum verifikasi.", "pbf_invoice_no required")
@@ -4090,6 +4095,11 @@ func (h *PurchaseHandler) AdminApprovePurchaseReturn(c *gin.Context) {
 
 	if ret.Status != "VERIFIKASI_GUDANG" && ret.Status != "DRAFT" {
 		utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Status retur (%s) tidak dapat disetujui admin.", ret.Status), nil)
+		return
+	}
+
+	// CDOB: Nota Retur dan Surat Jalan wajib sudah diunggah sebelum Admin menyetujui
+	if !requireCDOBDocuments(c, companyID, "purchase_return", ret.ID, "retur pembelian") {
 		return
 	}
 
