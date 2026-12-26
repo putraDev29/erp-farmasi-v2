@@ -3,6 +3,8 @@ package handlers
 import (
 	"database/sql"
 	"net/http"
+	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
@@ -81,6 +83,39 @@ type CreateUserRequest struct {
 	IsOwner             bool      `json:"is_owner"`
 }
 
+var usernameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{3,50}$`)
+
+// validateNewUserIdentity: username tanpa spasi (3–50 huruf/angka/. _ -), email berformat benar, nama tidak kosong.
+func validateNewUserIdentity(username, email, fullName string) string {
+	if !usernameRe.MatchString(username) {
+		return "Username 3–50 karakter, hanya huruf, angka, titik, garis bawah, atau strip (tanpa spasi)"
+	}
+	if a, err := mail.ParseAddress(email); err != nil || a.Address != email || !strings.Contains(email[strings.LastIndex(email, "@"):], ".") {
+		return "Format email tidak valid"
+	}
+	if strings.TrimSpace(fullName) == "" {
+		return "Nama lengkap wajib diisi"
+	}
+	return ""
+}
+
+// validRoleIDs: semua peran yang dikirim harus ada. Peran yang tidak dikenal sebelumnya diabaikan diam-diam,
+// sehingga pengguna baru tanpa peran atau (saat ubah) kehilangan semua peran lamanya.
+func validRoleIDs(ids []string) string {
+	for _, s := range ids {
+		id, err := uuid.Parse(s)
+		var n int64
+		if err != nil {
+			return "ID peran tidak valid"
+		}
+		database.DB.Model(&models.Role{}).Where("id = ?", id).Count(&n)
+		if n == 0 {
+			return "Peran tidak ditemukan"
+		}
+	}
+	return ""
+}
+
 // branchInCompany: cabang harus milik unit usaha user (data PBF & Apotek terpisah).
 func branchInCompany(branchID, companyID uuid.UUID) bool {
 	var n int64
@@ -93,6 +128,15 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 	var req CreateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data pengguna tidak lengkap", err.Error())
+		return
+	}
+	req.Username, req.Email, req.FullName = strings.TrimSpace(req.Username), strings.TrimSpace(req.Email), strings.TrimSpace(req.FullName)
+	if msg := validateNewUserIdentity(req.Username, req.Email, req.FullName); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
+		return
+	}
+	if msg := validRoleIDs(req.RoleIDs); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
 		return
 	}
 
@@ -202,6 +246,10 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 		return
 	}
 
+	if msg := validRoleIDs(updateData.RoleIDs); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
+		return
+	}
 	if updateData.FullName != "" {
 		user.FullName = updateData.FullName
 	}
@@ -467,6 +515,10 @@ func (h *UserHandler) CreateRole(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Nama kelompok akses tidak boleh kosong", "")
 		return
 	}
+	if len([]rune(trimmedName)) > 50 || len([]rune(strings.TrimSpace(req.Description))) > 255 {
+		utils.SendError(c, http.StatusBadRequest, "Nama maksimal 50 karakter dan keterangan maksimal 255 karakter", nil)
+		return
+	}
 
 	var existing models.Role
 	if err := database.DB.Where("LOWER(name) = ?", strings.ToLower(trimmedName)).First(&existing).Error; err == nil {
@@ -516,6 +568,15 @@ func (h *UserHandler) UpdateRole(c *gin.Context) {
 	}
 
 	trimmedName := strings.TrimSpace(req.Name)
+	if len([]rune(trimmedName)) > 50 || len([]rune(strings.TrimSpace(req.Description))) > 255 {
+		utils.SendError(c, http.StatusBadRequest, "Nama maksimal 50 karakter dan keterangan maksimal 255 karakter", nil)
+		return
+	}
+	if role.IsSystem && trimmedName != "" && trimmedName != role.Name {
+		// kode memeriksa peran sistem lewat namanya; mengganti nama memutus pemeriksaan itu
+		utils.SendError(c, http.StatusForbidden, "Nama kelompok akses sistem tidak dapat diubah", nil)
+		return
+	}
 	if trimmedName != "" && trimmedName != role.Name {
 		// check uniqueness
 		var duplicate models.Role

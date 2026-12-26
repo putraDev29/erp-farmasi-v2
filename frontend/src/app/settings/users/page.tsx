@@ -186,7 +186,7 @@ export default function UsersPage() {
     setPassword("");
     setNamaUser("");
     setEmail("");
-    setKelompokUser(roles[0]?.id || "");
+    setKelompokUser(""); // sengaja kosong: peran pertama di daftar adalah ADMINISTRATOR
     setLoginGudangDept("terbatas");
     setAktifPeriodeLogin(false);
     setJamDari("08:00");
@@ -202,7 +202,6 @@ export default function UsersPage() {
   const handleOpenCreate = () => {
     setModalMode("create");
     resetForm();
-    if (roles.length > 0) setKelompokUser(roles[0].id);
     setModalOpen(true);
   };
 
@@ -559,6 +558,9 @@ export default function UsersPage() {
                     value={userId}
                     onChange={(e) => setUserId(e.target.value)}
                     placeholder="Contoh: kasir1"
+                    autoComplete="off"
+                    pattern="[A-Za-z0-9._\-]{3,50}"
+                    title="3-50 karakter: huruf, angka, titik, garis bawah, atau strip (tanpa spasi)"
                     className="w-full h-7 px-2 text-xs border border-slate-300 rounded focus:outline-none focus:border-cyan-500 font-semibold"
                     disabled={modalMode === "edit"}
                   />
@@ -573,7 +575,9 @@ export default function UsersPage() {
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={modalMode === "edit" ? "(Kosongkan jika tidak diubah)" : "Minimal 6 karakter"}
+                    placeholder={modalMode === "edit" ? "(Kosongkan jika tidak diubah)" : "Minimal 8 karakter"}
+                    autoComplete="new-password"
+                    required={modalMode === "create"}
                     className="w-full h-7 px-2 text-xs border border-slate-300 rounded focus:outline-none focus:border-cyan-500 font-semibold"
                   />
                 </div>
@@ -603,6 +607,8 @@ export default function UsersPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="user@apotek.com"
+                    autoComplete="off"
+                    required={modalMode === "create"}
                     className="w-full h-7 px-2 text-xs border border-slate-300 rounded focus:outline-none focus:border-cyan-500"
                   />
                 </div>
@@ -615,8 +621,10 @@ export default function UsersPage() {
                   <select
                     value={kelompokUser}
                     onChange={(e) => setKelompokUser(e.target.value)}
+                    required={modalMode === "create"}
                     className="w-full h-7 px-2 text-xs border border-slate-300 rounded font-semibold text-slate-800 focus:outline-none focus:border-cyan-500"
                   >
+                    <option value="" disabled>-- Pilih kelompok user --</option>
                     {roles.map((r: any) => (
                       <option key={r.id} value={r.id}>
                         {r.name}
