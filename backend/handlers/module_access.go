@@ -151,7 +151,7 @@ var apiRules = []apiRule{
 
 	// --- Pembelian ---
 	{pat: "/purchases/product-batches", any: true},
-	{pat: "/purchases/cheapest-price", any: true},
+	{pat: "/purchases/cheapest-price", read: readPurchase},
 	{pat: "/purchases/price-history", read: m("History Harga Beli", "Pembelian", "Pesanan Pembelian")},
 	{pat: "/purchases/suggestions", read: m("Usulan Pembelian", "Pesanan Pembelian")},
 	{pat: "/purchases/check-tax-invoice", read: m("Faktur Pajak Masukan", "Pembelian")},

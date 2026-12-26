@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../config/app_theme.dart';
 import '../models/product_model.dart';
+import 'auth_network_image.dart';
 
 class ProductCard extends StatelessWidget {
   final ProductModel product;
@@ -52,7 +53,7 @@ class ProductCard extends StatelessWidget {
             if (product.fullImageUrl != null) ...[
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
-                child: Image.network(
+                child: AuthNetworkImage(
                   product.fullImageUrl!,
                   height: 76,
                   width: double.infinity,

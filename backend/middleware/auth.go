@@ -64,6 +64,7 @@ func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 		c.Set("username", claims.Username)
 		c.Set("email", claims.Email)
 		c.Set("roles", claims.Roles)
+		setFileCookie(c, parts[1], claims)
 
 		c.Next()
 	}

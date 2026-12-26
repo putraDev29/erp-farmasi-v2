@@ -39,8 +39,8 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 
 	// Serve static uploaded files (both root and api prefix for maximum client compatibility)
 	// Berkas unggahan: header pengaman supaya isi berkas tidak dijalankan browser sebagai halaman/skrip
-	r.Group("/uploads", middleware.UploadHeaders()).Static("/", "./uploads")
-	r.Group("/api/v1/uploads", middleware.UploadHeaders()).Static("/", "./uploads")
+	r.Group("/uploads", middleware.UploadHeaders(), middleware.UploadAuth(cfg)).Static("/", "./uploads")
+	r.Group("/api/v1/uploads", middleware.UploadHeaders(), middleware.UploadAuth(cfg)).Static("/", "./uploads")
 
 	authHandler := handlers.NewAuthHandler(cfg)
 	companyHandler := handlers.NewCompanyHandler()
@@ -170,14 +170,14 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/permissions", userHandler.GetPermissions)
 
 			// Master Data
-			protected.GET("/products", masterHandler.GetProducts)
+			protected.GET("/products", handlers.HideCostFields(), masterHandler.GetProducts)
 			protected.GET("/products/weights", masterHandler.GetProductWeights)
 			protected.GET("/products/unit-weights", masterHandler.GetUnitWeights)
 			protected.PUT("/products/weights", masterHandler.SaveProductWeights)
 			protected.GET("/products/export", masterHandler.ExportProducts)
 			protected.GET("/products/barcode-sheet", masterHandler.GetProductBarcodeSheet)
 			protected.POST("/products/barcode-import", masterHandler.ImportProductBarcodes)
-			protected.GET("/products/:id", masterHandler.GetProductByID)
+			protected.GET("/products/:id", handlers.HideCostFields(), masterHandler.GetProductByID)
 			protected.GET("/products/:id/racks", masterHandler.GetProductRacks)
 			protected.PUT("/products/:id/racks", masterHandler.SaveProductRacks)
 			protected.POST("/products/:id/racks/open", masterHandler.OpenProductPack)
@@ -295,7 +295,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.GET("/payment-methods", masterHandler.GetPaymentMethods)
 
 			// Inventory
-			protected.GET("/inventory/balances", inventoryHandler.GetStockBalances)
+			protected.GET("/inventory/balances", handlers.HideCostFields(), inventoryHandler.GetStockBalances)
 			protected.GET("/inventory/stock-card", inventoryHandler.GetStockCard)
 			protected.GET("/inventory/stock-card/by-label", inventoryHandler.GetProductsByLabel)
 			protected.GET("/inventory/opname", inventoryHandler.GetStockOpnames)

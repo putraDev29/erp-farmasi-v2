@@ -1,3 +1,4 @@
+import '../../widgets/auth_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
@@ -84,7 +85,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     const SizedBox(height: 10),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
+                      child: AuthNetworkImage(
                         product.fullImageUrl!,
                         height: 140,
                         width: double.infinity,
