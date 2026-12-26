@@ -536,7 +536,7 @@ func SeedChartOfAccounts(db *gorm.DB, companyID uuid.UUID) map[string]uuid.UUID 
 		{"1-1141", "KAS DEPOSIT", "ASSET", "CASH_BANK", "DEBIT", false, "1-1100"},
 		{"1-1142", "PIUTANG CABANG", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1100"},
 		{"1-1200", "PIUTANG", "ASSET", "HEADER", "DEBIT", true, "1-1000"},
-		{"1-1210", "PIUTANG USAHA", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
+		{"1-1210", "Piutang / Kredit Retur Supplier", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
 		{"1-1211", "PIUTANG KONSINYASI", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
 		{"1-1212", "PIUTANG PPN", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},
 		{"1-1220", "PIUTANG KARTU KREDIT", "ASSET", "RECEIVABLE", "DEBIT", false, "1-1200"},

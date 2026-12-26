@@ -746,7 +746,7 @@ func (h *PharmacyHandler) CreateDestruction(c *gin.Context) {
 			CompanyID: companyID, BranchID: wh.BranchID, Date: date, RefType: "ITEM_OUT", RefNo: exitNo,
 			Description: fmt.Sprintf("Pemusnahan obat %s", docNo), CreatedBy: userID,
 			Entries: []services.JournalEntryParam{
-				{AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"), Debit: totalCost, Description: "Beban pemusnahan obat " + docNo},
+				{AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan / Selisih Stok", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"), Debit: totalCost, Description: "Beban pemusnahan obat " + docNo},
 				{AccountCode: inventoryAcc, Credit: totalCost, Description: "Pengurangan persediaan (pemusnahan) " + docNo},
 			},
 		}); err != nil {

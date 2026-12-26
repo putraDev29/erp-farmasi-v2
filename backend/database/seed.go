@@ -234,7 +234,7 @@ func SeedInitialData(db *gorm.DB) error {
 		{"4-1300", "RETUR PENJUALAN", "REVENUE", "SALES", "DEBIT", false},
 		{"4-1400", "KERINGANAN PIUTANG", "REVENUE", "SALES", "DEBIT", false},
 		{"4-2000", "Pendapatan Jasa Apotek / Resep", "REVENUE", "SALES", "CREDIT", false},
-		{"4-9000", "Pendapatan Lain-lain", "REVENUE", "SALES", "CREDIT", false},
+		{"4-9000", "Pendapatan Usaha Lainnya", "REVENUE", "SALES", "CREDIT", false},
 
 		{"5-0000", "BEBAN POKOK PENJUALAN (HPP)", "EXPENSE", "HEADER", "DEBIT", true},
 		{"5-1000", "HPP Penjualan Obat", "EXPENSE", "COGS", "DEBIT", false},
@@ -247,7 +247,7 @@ func SeedInitialData(db *gorm.DB) error {
 		{"6-1000", "Beban Gaji & Tunjangan", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false},
 		{"6-2000", "Beban Listrik, Air & Internet", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false},
 		{"6-3000", "Beban Penyusutan Aset", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false},
-		{"6-4000", "Beban Selisih Stok Opname", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false},
+		{"6-4000", "Beban Item Keluar / Pemusnahan / Selisih Stok", "EXPENSE", "OPERATING_EXPENSE", "DEBIT", false},
 	}
 
 	for _, acc := range accounts {

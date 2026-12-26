@@ -214,7 +214,7 @@ func (h *InventoryHandler) CreateItemExit(c *gin.Context) {
 		_, err = services.PostDoubleEntryJournal(tx, services.JournalPostParams{CompanyID: companyID, BranchID: wh.BranchID, Date: exit.Date,
 			RefType: "ITEM_OUT", RefNo: docNo, Description: "Jurnal Item Keluar " + docNo, CreatedBy: userID,
 			Entries: []services.JournalEntryParam{
-				{AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"), Debit: exit.TotalValue, Description: "Beban Item Keluar " + docNo},
+				{AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan / Selisih Stok", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"), Debit: exit.TotalValue, Description: "Beban Item Keluar " + docNo},
 				{AccountCode: services.InventoryAccountCode(tx, companyID), Credit: exit.TotalValue, Description: "Pengurangan Persediaan Item Keluar " + docNo},
 			}})
 		return err
@@ -492,7 +492,7 @@ func postStockDiffJournal(tx *gorm.DB, companyID, branchID, userID uuid.UUID, da
 			services.JournalEntryParam{AccountCode: services.OtherIncomeAccountCode(tx, companyID), Credit: gain, Description: desc})
 	}
 	if loss > 0 {
-		entries = append(entries, services.JournalEntryParam{AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"), Debit: loss, Description: desc},
+		entries = append(entries, services.JournalEntryParam{AccountCode: services.ResolveSettingAccountCode(tx, companyID, "item_out_expense", "6-4000", "Beban Item Keluar / Pemusnahan / Selisih Stok", "EXPENSE", "OPERATING_EXPENSE", "DEBIT"), Debit: loss, Description: desc},
 			services.JournalEntryParam{AccountCode: inventory, Credit: loss, Description: desc})
 	}
 	if len(entries) == 0 {
