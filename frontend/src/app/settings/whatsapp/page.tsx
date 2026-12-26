@@ -22,8 +22,9 @@ const SCOPES: [string, string, string][] = [
   ["sales", "Faktur penjualan", "Ubah, hapus, dan batal item"],
   ["purchases", "Faktur pembelian & pesanan yang sudah dikirim ke supplier", "Ubah, hapus, dan batal sisa"],
   ["returns", "Retur penjualan & pembelian", "Hapus"],
-  ["payments", "Pembayaran piutang, hutang, insentif, dan aset tetap", "Hapus, batal BG/Cek, dan batal penyusutan"],
+  ["payments", "Pembayaran piutang, hutang, insentif, dan aset tetap", "Hapus (termasuk Kas Masuk/Keluar dan Deposit), batal BG/Cek, dan batal penyusutan"],
   ["orders", "Pesanan yang belum diproses", "Ubah dan hapus. Biasanya tidak perlu"],
+  ["stock", "Dokumen stok", "Hapus Barang Masuk/Keluar, Transfer, Stok Awal, dan batal Opname. Mati bawaan"],
 ];
 const KIND: Record<string, string> = { FAKTUR_JUAL: "Faktur penjualan", FAKTUR_BELI: "Faktur pembelian", SP: "Surat Pesanan" };
 

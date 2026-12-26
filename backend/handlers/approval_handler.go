@@ -47,6 +47,8 @@ const (
 	approvalTTL         = 10 * time.Minute
 	approvalMaxAttempts = 5
 	approvalMaxPer10Min = 10
+	approvalMaxLocked   = 2
+	approvalLockWindow  = 10 * time.Minute
 	approvalPage        = "/settings/whatsapp"
 )
 
@@ -59,7 +61,7 @@ const (
 	apReplaced = "DIGANTI"
 )
 
-var approvalScopes = []string{"sales", "purchases", "returns", "payments", "orders"}
+var approvalScopes = []string{"sales", "purchases", "returns", "payments", "orders", "stock"}
 var defaultApprovalScopes = []string{"sales", "purchases", "returns", "payments"}
 
 type waRecipient struct {
@@ -110,9 +112,17 @@ var approvalRules = map[string]approvalRule{
 	"DELETE /accounting/initial-balances/:id":     {scope: "payments", action: "Hapus Saldo Awal", table: "initial_balance_entries", doc: "invoice_no", party: "-"},
 	"DELETE /accounting/fixed-assets/:id":         {scope: "payments", action: "Hapus Aset Tetap", table: "fixed_assets", doc: "asset_code", party: "-"},
 	"POST /accounting/assets/depreciate/runs/:id/cancel": {scope: "payments", action: "Batalkan Penyusutan Aset", table: "asset_depreciation_runs", doc: "doc_no", party: "-"},
-	"PUT /sales/bg-checks/:id":                    {scope: "payments", action: "Batalkan BG/Cek Piutang", table: "customer_payments", doc: "payment_no", party: "customers", bgCancel: true},
-	"PUT /purchases/bg-checks/:id":                {scope: "payments", action: "Batalkan BG/Cek Hutang", table: "supplier_payments", doc: "payment_no", party: "suppliers", bgCancel: true},
-	"PUT /sales/commissions/bg-checks/:id":        {scope: "payments", action: "Batalkan BG/Cek Insentif Sales", table: "sales_commission_payments", doc: "payment_no", party: "sales_representatives", bgCancel: true},
+	"PUT /sales/bg-checks/:id":                           {scope: "payments", action: "Batalkan BG/Cek Piutang", table: "customer_payments", doc: "payment_no", party: "customers", bgCancel: true},
+	"PUT /purchases/bg-checks/:id":                       {scope: "payments", action: "Batalkan BG/Cek Hutang", table: "supplier_payments", doc: "payment_no", party: "suppliers", bgCancel: true},
+	"PUT /sales/commissions/bg-checks/:id":               {scope: "payments", action: "Batalkan BG/Cek Insentif Sales", table: "sales_commission_payments", doc: "payment_no", party: "sales_representatives", bgCancel: true},
+	"DELETE /accounting/cash-transactions/:id":         {scope: "payments", action: "Hapus Kas Masuk/Keluar", table: "cash_transactions", doc: "trx_no", party: "-"},
+	"DELETE /accounting/deposits/:id":                  {scope: "payments", action: "Hapus Setoran/Deposit", table: "deposit_records", doc: "doc_no", party: "-"},
+	"DELETE /inventory/item-entries/:id":               {scope: "stock", action: "Hapus Barang Masuk", table: "item_entries", doc: "doc_no", party: "-"},
+	"DELETE /inventory/item-exits/:id":                 {scope: "stock", action: "Hapus Barang Keluar", table: "item_exits", doc: "doc_no", party: "-"},
+	"DELETE /inventory/transfers/:id":                  {scope: "stock", action: "Hapus Transfer Gudang", table: "warehouse_transfers", doc: "transfer_no", party: "-"},
+	"DELETE /inventory/transfer-orders/:id":            {scope: "stock", action: "Hapus Pesanan Transfer", table: "item_transfer_orders", doc: "order_no", party: "-"},
+	"DELETE /inventory/initial-stock/:id":              {scope: "stock", action: "Hapus Stok Awal", table: "initial_stock_entries", doc: "doc_no", party: "-"},
+	"DELETE /inventory/opname/:id":                     {scope: "stock", action: "Batalkan Stok Opname", table: "stock_opnames", doc: "opname_no", party: "-"},
 }
 
 func rowStr(row map[string]interface{}, k string) string {
@@ -256,6 +266,15 @@ func RequireApproval() gin.HandlerFunc {
 			return
 		}
 
+		// Tebakan kode lewat permohonan ulang: dua permohonan untuk transaksi ini sudah hangus karena salah kode
+		var locked int64
+		database.DB.Model(&models.ApprovalRequest{}).Where("requested_by = ? AND entity_id = ? AND status = ? AND attempts >= ? AND updated_at > ?",
+			userID, id.String(), apExpired, approvalMaxAttempts, time.Now().Add(-approvalLockWindow)).Count(&locked)
+		if locked >= approvalMaxLocked {
+			utils.SendError(c, http.StatusTooManyRequests, "Kode salah terlalu sering untuk transaksi ini. Tunggu 10 menit sebelum mengajukan lagi.", nil)
+			c.Abort()
+			return
+		}
 		var recent int64
 		database.DB.Model(&models.ApprovalRequest{}).Where("requested_by = ? AND created_at > ?", userID, time.Now().Add(-10*time.Minute)).Count(&recent)
 		if recent >= approvalMaxPer10Min {
@@ -633,7 +652,22 @@ func newCode() (string, error) {
 	return fmt.Sprintf("%06d", n.Int64()), nil
 }
 
+// waSafe menetralkan tanda format WhatsApp pada teks yang diisi petugas, supaya tidak bisa membuat
+// bagian pesan tampak tebal, miring, atau berupa kode yang menyerupai blok kode otorisasi.
+func waSafe(s string) string {
+	return strings.Join(strings.Fields(strings.NewReplacer("*", "", "_", " ", "~", "-", "`", "'").Replace(s)), " ")
+}
+
 func approvalText(ap models.ApprovalRequest, who, code string) string {
+	ap.Action, ap.DocNo, ap.Party, ap.Reason = waSafe(ap.Action), waSafe(ap.DocNo), waSafe(ap.Party), waSafe(ap.Reason)
+	who = waSafe(who)
+	ap.Changes = strings.Join(func() []string {
+		ls := strings.Split(ap.Changes, "\n")
+		for i := range ls {
+			ls[i] = waSafe(ls[i])
+		}
+		return ls
+	}(), "\n")
 	var b strings.Builder
 	b.WriteString("Halo Bapak/Ibu Owner,\nPetugas mengajukan permohonan otorisasi:\n\n")
 	fmt.Fprintf(&b, "📋 *Aksi*: %s\n🧾 *No. Transaksi*: %s\n🏥 *Pihak*: %s\n💰 *Nilai Transaksi*: %s\n", ap.Action, ap.DocNo, ap.Party, formatRp(ap.Amount))
