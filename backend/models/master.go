@@ -60,6 +60,7 @@ type Product struct {
 	DrugClassification   string `gorm:"size:50;default:'OBAT_KERAS'" json:"drug_classification"`    // OBAT_BEBAS, OBAT_BEBAS_TERBATAS, OBAT_KERAS, PSIKOTROPIKA, NARKOTIKA, PREKURSOR, OOT, OBAT_KHUSUS_RS, ALKES, LAINNYA
 	RequiresPrescription bool   `gorm:"not null;default:false" json:"requires_prescription"`        // wajib resep di kasir (narkotika & psikotropika selalu wajib)
 	BPOMNumber           string `gorm:"size:100" json:"bpom_number"`                                // Nomor Izin Edar BPOM (NIE)
+	DosageForm           string `gorm:"size:30" json:"dosage_form"`                                 // TABLET_KAPSUL, SIRUP, INJEKSI, SALEP, TETES, LAINNYA (penentu rak khusus injeksi / salep)
 	StorageLocation      string `gorm:"size:200" json:"storage_location"`                           // Lokasi penyimpanan (gudang, suhu, kondisi)
 	RackUnits            any    `gorm:"-" json:"rack_units,omitempty"`                              // daftar item: rak & isi per satuan
 

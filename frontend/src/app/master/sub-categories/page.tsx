@@ -1,7 +1,7 @@
 "use client";
 
 import { usePrintAll } from "@/lib/usePrintAll";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -135,6 +135,15 @@ export default function SubCategoriesPage() {
     setPage(1);
   };
 
+  useEffect(() => {
+    if (searchParam === keyword) return;
+    const t = setTimeout(() => {
+      setSearchParam(keyword);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [keyword, searchParam]);
+
   const totalPages = Math.max(1, Math.ceil(subCategories.length / pageSize));
   const paginatedData = printing ? subCategories : subCategories.slice((page - 1) * pageSize, page * pageSize);
 
@@ -198,13 +207,6 @@ export default function SubCategoriesPage() {
             placeholder="Cari sub jenis atau keterangan..."
             className="flex-1 max-w-md h-6 px-2.5 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
           />
-          <button
-            onClick={handleSearch}
-            className="h-6 px-4 bg-sky-500 hover:bg-sky-600 text-white font-medium rounded flex items-center gap-1.5 shadow-xs transition text-xs"
-          >
-            <Search className="w-3.5 h-3.5" />
-            <span>Cari</span>
-          </button>
         </div>
       </div>
 

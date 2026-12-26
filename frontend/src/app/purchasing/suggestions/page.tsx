@@ -39,13 +39,13 @@ export default function PurchaseSuggestionsPage() {
       title="Usulan Pembelian"
       subtitle="Dihitung dari rata-rata penjualan harian × hari persediaan yang diinginkan, minimal sebesar stok minimum, dikurangi stok saat ini."
       actions={<>
-        <button className={btn.ghost} onClick={exportCSV}><Download className="w-4 h-4" /> CSV</button>
+        <button className={btn.ghost} disabled={!chosen.length} onClick={exportCSV}><Download className="w-4 h-4" /> CSV</button>
         <button className={btn.primary} disabled={!chosen.length} onClick={toPO}><ShoppingCart className="w-4 h-4" /> Buat PO</button>
       </>}
     >
       <Card className="p-3 flex flex-wrap items-end gap-3">
-        <Field label="Dasar penjualan (hari terakhir)"><input type="number" className={inputCls + " w-36"} value={days} onChange={(e) => setDays(Number(e.target.value) || 30)} /></Field>
-        <Field label="Stok cukup untuk (hari)"><input type="number" className={inputCls + " w-36"} value={cover} onChange={(e) => setCover(Number(e.target.value) || 14)} /></Field>
+        <Field label="Dasar penjualan (hari terakhir)"><input type="number" min={1} className={inputCls + " w-36"} value={days} onChange={(e) => setDays(Math.max(1, Number(e.target.value) || 30))} /></Field>
+        <Field label="Stok cukup untuk (hari)"><input type="number" min={1} className={inputCls + " w-36"} value={cover} onChange={(e) => setCover(Math.max(1, Number(e.target.value) || 14))} /></Field>
       </Card>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <Stat label="Item diusulkan" value={`${chosen.length} / ${items.length}`} />
@@ -62,7 +62,7 @@ export default function PurchaseSuggestionsPage() {
               <td className="px-3 py-2 text-right">{num(r.min_stock)}</td>
               <td className="px-3 py-2 text-right">{num(r.sold_qty, 2)}</td>
               <td className="px-3 py-2 text-right">{num(r.avg_daily, 2)}</td>
-              <td className="px-3 py-2 w-28"><input type="number" className={inputCls} value={q(r)} onChange={(e) => setQty({ ...qty, [r.product_id]: Number(e.target.value) })} /></td>
+              <td className="px-3 py-2 w-28"><input type="number" min={1} className={inputCls} value={q(r)} onChange={(e) => setQty({ ...qty, [r.product_id]: Math.max(1, Number(e.target.value) || 1) })} /></td>
               <td className="px-3 py-2 text-right">{rp(r.last_price)}</td>
               <td className="px-3 py-2">{r.supplier_name || "-"}</td>
               <td className="px-3 py-2 text-right font-semibold">{rp(q(r) * r.last_price)}</td>

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePrintAll } from "@/lib/usePrintAll";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -80,10 +80,19 @@ export default function SuppliersPage() {
   // Create / Update Mutation
   const saveMutation = useMutation({
     mutationFn: async (payload: typeof formData) => {
-      if (isEditing && payload.id) {
-        return await api.put(`/suppliers/${payload.id}`, payload);
+      const cleaned: Record<string, any> = {
+        ...payload,
+        pbf_license_expiry_date: payload.pbf_license_expiry_date || null,
+        cdob_license_expiry_date: payload.cdob_license_expiry_date || null,
+        apj_sipa_expiry_date: payload.apj_sipa_expiry_date || null,
+      };
+      if (!isEditing || !payload.id) {
+        delete cleaned.id;
       }
-      return await api.post("/suppliers", payload);
+      if (isEditing && payload.id) {
+        return await api.put(`/suppliers/${payload.id}`, cleaned);
+      }
+      return await api.post("/suppliers", cleaned);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["suppliers"] });
@@ -190,6 +199,15 @@ export default function SuppliersPage() {
     setPage(1);
   };
 
+  useEffect(() => {
+    if (searchParam === keyword) return;
+    const t = setTimeout(() => {
+      setSearchParam(keyword);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [keyword, searchParam]);
+
   const toggleSortDir = () => {
     setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
   };
@@ -269,7 +287,7 @@ export default function SuppliersPage() {
       <div className="shrink-0 bg-white border border-slate-200 rounded p-2 shadow-2xs space-y-1.5">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
           {/* Kata Kunci */}
-          <div className="md:col-span-5 flex items-center gap-2">
+          <div className="md:col-span-6 flex items-center gap-2">
             <label className="w-24 shrink-0 text-slate-700 font-medium">Kata Kunci :</label>
             <input
               type="text"
@@ -282,7 +300,7 @@ export default function SuppliersPage() {
           </div>
 
           {/* Urut Berdasar (5 Pilihan Standar) */}
-          <div className="md:col-span-5">
+          <div className="md:col-span-6">
             <TableSortSelect
               value={sortOption}
               onChange={(val) => {
@@ -295,17 +313,6 @@ export default function SuppliersPage() {
               codeLabel="Kode Supplier"
               nameLabel="Nama Supplier"
             />
-          </div>
-
-          {/* Cari Button */}
-          <div className="md:col-span-2 flex justify-end">
-            <button
-              onClick={handleSearch}
-              className="h-6 px-4 bg-sky-500 hover:bg-sky-600 text-white font-medium rounded flex items-center gap-1.5 shadow-xs transition text-xs"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Cari</span>
-            </button>
           </div>
         </div>
       </div>

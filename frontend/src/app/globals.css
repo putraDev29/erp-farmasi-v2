@@ -78,3 +78,44 @@ body {
     backdrop-filter: none !important;
   }
 }
+
+/* Tombol Simpan / Ubah yang baru berhasil menyimpan (lihat components/common/SaveFlash.tsx) */
+.save-flash {
+  background-color: #16a34a !important;
+  border-color: #15803d !important;
+  color: #fff !important;
+  transition: background-color 0.15s ease;
+}
+.save-flash::after {
+  content: " ✓ Tersimpan";
+  font-weight: 700;
+  white-space: nowrap;
+}
+.save-flash-icon::after {
+  content: none;
+}
+
+/* Pesan "Tersimpan" melayang (lihat components/common/SaveFlash.tsx) */
+#save-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 24px;
+  z-index: 100000;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: #16a34a;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+  animation: save-toast-in 0.18s ease-out;
+  transition: opacity 0.4s ease;
+}
+#save-toast.save-toast-out {
+  opacity: 0;
+}
+@keyframes save-toast-in {
+  from { transform: translateY(8px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}

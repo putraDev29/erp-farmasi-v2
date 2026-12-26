@@ -92,6 +92,7 @@ const menuItems: MenuItem[] = [
         children: [
           { title: "Point Pelanggan", href: "/master/customer-points" },
           { title: "Daftar Satuan", href: "/master/units" },
+          { title: "Daftar Rak", href: "/master/racks" },
           { title: "Daftar Merek", href: "/master/brands" },
           { title: "Daftar Jenis", href: "/master/categories" },
           { title: "Daftar Sub Jenis", href: "/master/sub-categories" },
@@ -204,6 +205,7 @@ const menuItems: MenuItem[] = [
       { title: "Stock Minimum", href: "/inventory/minimum-stock" },
       { title: "Obat Kadaluarsa (ED)", href: "/inventory/expired" },
       { title: "Karantina Stok", href: "/inventory/quarantine" },
+      { title: "Tugas & Riwayat Rak", href: "/inventory/rack-tasks" },
       { title: "Pemusnahan & Berita Acara", href: "/inventory/destructions" },
       { title: "Penelusuran Batch / Recall", href: "/inventory/batch-trace" },
       { title: "Log Suhu Gudang (CDOB)", href: "/inventory/temperature" },
@@ -222,7 +224,6 @@ const menuItems: MenuItem[] = [
       { title: "Kas Keluar", href: "/accounting/cash-out" },
       { title: "Kas Transfer", href: "/accounting/cash-transfer" },
       { title: "Jurnal", href: "/accounting/journals" },
-      { title: "Jurnal Manual", href: "/accounting/manual-journal" },
       { title: "Buku Besar", href: "/accounting/ledger" },
       { title: "Neraca Saldo", href: "/accounting/trial-balance" },
       { title: "Laba Rugi", href: "/accounting/profit-and-loss" },

@@ -72,9 +72,10 @@ type StockOpname struct {
 	ApprovedByName  string     `gorm:"size:100" json:"approved_by_name"`
 	RejectNote      string     `gorm:"size:255" json:"reject_note"`
 	Kind            string     `gorm:"size:12;not null;default:'BIASA'" json:"kind"` // BIASA, SALDO_AWAL (selisih lebih = saldo awal persediaan, lawan Modal; bukan pendapatan)
-	FreezeStock     bool       `gorm:"default:false" json:"freeze_stock"`                // obat di lembar ini tidak boleh bergerak sampai lembar selesai
+	FreezeStock     bool       `gorm:"default:false" json:"freeze_stock"`            // obat di lembar ini tidak boleh bergerak sampai lembar selesai
 	GainValue       float64    `gorm:"type:numeric(15,2);default:0" json:"gain_value"`
 	LossValue       float64    `gorm:"type:numeric(15,2);default:0" json:"loss_value"`
+	DiffAccountID   *uuid.UUID `gorm:"type:uuid" json:"diff_account_id"` // akun selisih opname (lebih = kredit, kurang = debit); kosong = akun dari Pengaturan Akun "Selisih Opname"
 	DocCancel
 
 	Warehouse *Warehouse `gorm:"foreignKey:WarehouseID" json:"warehouse,omitempty"`

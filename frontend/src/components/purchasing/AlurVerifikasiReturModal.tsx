@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -326,7 +326,19 @@ export const AlurVerifikasiReturModal: React.FC<AlurVerifikasiReturModalProps> =
                       : "bg-slate-700 text-slate-300 border border-slate-600"
                   }`}
                 >
-                  {currentStatus}
+                  {currentStatus === "VERIFIKASI_GUDANG"
+                    ? "Verifikasi Gudang"
+                    : currentStatus === "DISETUJUI_ADMIN"
+                    ? "Disetujui Admin"
+                    : currentStatus === "DALAM_PENGIRIMAN"
+                    ? "Dalam Pengiriman"
+                    : currentStatus === "MENUNGGU_KONFIRMASI_PBF"
+                    ? "Konfirmasi PBF"
+                    : currentStatus === "SELESAI"
+                    ? "Selesai"
+                    : currentStatus === "DITOLAK"
+                    ? "Ditolak"
+                    : "Draft"}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
@@ -997,7 +1009,7 @@ export const AlurVerifikasiReturModal: React.FC<AlurVerifikasiReturModalProps> =
         {/* MODAL FOOTER */}
         <div className="shrink-0 bg-slate-100 px-4 py-2.5 border-t border-slate-200 flex items-center justify-between text-xs">
           <div className="text-[11px] text-slate-500 font-medium">
-            Dokumen Retur Standar BPOM / CDOB • PT Farmasi Medika Nusantara
+            Dokumen Retur Standar BPOM / CDOB • PT Berkat Jaya Pharma
           </div>
           <button
             type="button"

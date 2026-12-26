@@ -276,11 +276,12 @@ func shipRows(companyID uuid.UUID, tab string) *gorm.DB {
 }
 
 // deliveryTimeSQL: waktu pengiriman, mulai beda per cara kirim (alias s = sales, sd = sales_deliveries).
-//   SOPIR     : mulai saat sopir scan Ambil Barang, selesai saat foto bukti diupload
-//   SALES     : mulai saat diserahkan ke sales (Kirim), selesai saat sales konfirmasi diterima
-//   EKSPEDISI : mulai saat diserahkan ke ekspedisi (Kirim), selesai saat resi diisi
-//   DIAMBIL   : mulai = selesai, saat diserahkan ke pengambil
-//   nota lama : mulai saat ditandai Dikirim, selesai saat dikonfirmasi diterima
+//
+//	SOPIR     : mulai saat sopir scan Ambil Barang, selesai saat foto bukti diupload
+//	SALES     : mulai saat diserahkan ke sales (Kirim), selesai saat sales konfirmasi diterima
+//	EKSPEDISI : mulai saat diserahkan ke ekspedisi (Kirim), selesai saat resi diisi
+//	DIAMBIL   : mulai = selesai, saat diserahkan ke pengambil
+//	nota lama : mulai saat ditandai Dikirim, selesai saat dikonfirmasi diterima
 //
 // SOPIR yang diselesaikan Admin tanpa scan Ambil Barang memakai jam Kirim. Konfirmasi pelanggan dari aplikasinya
 // belum mengakhiri waktu: tiap cara kirim selesai pada langkahnya sendiri (proof_at).

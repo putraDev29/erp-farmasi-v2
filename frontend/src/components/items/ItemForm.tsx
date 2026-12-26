@@ -24,6 +24,7 @@ import { SearchableAccountSelect } from "@/components/common/SearchableAccountSe
 import { CurrencyInput } from "@/components/common/CurrencyInput";
 import { useUnchanged } from "@/lib/useUnchanged";
 import { RackStockModal } from "./RackStockModal";
+import { useRackLocations, useRackSuggestion, DOSAGE_FORMS } from "@/lib/rackLocations";
 
 interface ItemDiscountRow {
   group_code: string;
@@ -199,9 +200,12 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
   // Regulasi Farmasi (PBF vs Apotek & BPOM)
   const [distributionChannel, setDistributionChannel] = useState<string>("ALL");
   const [isSoldInPharmacy, setIsSoldInPharmacy] = useState<boolean>(true);
-  const [drugClassification, setDrugClassification] = useState<string>("OBAT_KERAS");
+  const [drugClassification, setDrugClassification] = useState<string>("OBAT_BEBAS");
   const [requiresPrescription, setRequiresPrescription] = useState<boolean>(false);
   const [bpomNumber, setBpomNumber] = useState<string>("");
+  const [dosageForm, setDosageForm] = useState<string>("");
+  const rackOptions = useRackLocations();
+  const rackSuggestion = useRackSuggestion(name, drugClassification, dosageForm);
   const [storageLocation, setStorageLocation] = useState<string>("");
 
   // Populate data when editing
@@ -225,8 +229,10 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
       setDistributionChannel(initialData.distribution_channel || "ALL");
       setRequiresPrescription(Boolean(initialData.requires_prescription));
       setIsSoldInPharmacy(initialData.is_sold_in_pharmacy !== undefined ? Boolean(initialData.is_sold_in_pharmacy) : true);
-      setDrugClassification(initialData.drug_classification || "OBAT_KERAS");
+      setDrugClassification(initialData.drug_classification || "OBAT_BEBAS");
       setBpomNumber(initialData.bpom_number || "");
+      setDosageForm(initialData.dosage_form || "");
+      setDosageForm(initialData.dosage_form || "");
       setStorageLocation(initialData.storage_location || "");
 
       setLockPriceOnSale(Boolean(initialData.lock_price_on_sale));
@@ -390,6 +396,14 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
     },
   });
 
+  const { data: subCategories = [] } = useQuery({
+    queryKey: ["sub-categories"],
+    queryFn: async () => {
+      const res = await api.get("/sub-categories");
+      return res.data?.data || [];
+    },
+  });
+
   const { data: brands = [] } = useQuery({
     queryKey: ["brands"],
     queryFn: async () => {
@@ -484,21 +498,22 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
     }
   }, [accounts, isEdit, cogsAccountID, salesAccountID, serviceRevenueAccountID, inventoryAccountID, nonInventoryExpenseAccountID, wipInventoryAccountID, assemblyLaborAccountID, assemblyOverheadAccountID]);
 
-  // Set default base unit if not set
+  // Jangan otomatis memilih satuan pertama secara alfabet (mis. AMPL) untuk item baru;
+  // biarkan pengguna memilih satuan dasar secara eksplisit.
   useEffect(() => {
-    if (units.length > 0 && !baseUnitID) {
-      const defaultUnitId = units[0].id;
-      setBaseUnitID(defaultUnitId);
+    if (isEdit && units.length > 0 && !baseUnitID && initialData?.base_unit_id) {
+      const unitId = initialData.base_unit_id;
+      setBaseUnitID(unitId);
       setPricingRows((prev) => {
-        if (prev.length === 0) return [{ ...createEmptyPricingRow(true), unit_id: defaultUnitId }];
+        if (prev.length === 0) return [{ ...createEmptyPricingRow(true), unit_id: unitId }];
         const next = [...prev];
         if (!next[0].unit_id) {
-          next[0] = { ...next[0], unit_id: defaultUnitId };
+          next[0] = { ...next[0], unit_id: unitId };
         }
         return next;
       });
     }
-  }, [units, baseUnitID]);
+  }, [isEdit, units, baseUnitID, initialData]);
 
   // Inline table cell updater for Satuan dan Harga
   const updatePricingRow = (rowIndex: number, updater: (row: PricingRow, allRows: PricingRow[]) => PricingRow) => {
@@ -630,6 +645,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
     },
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["products-list"] });
       const savedId = initialData?.id || res?.data?.data?.id;
       if (savedId) {
         queryClient.invalidateQueries({ queryKey: ["product", savedId] });
@@ -642,6 +658,47 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
         );
         setTimeout(() => setSuccessToast(null), 3500);
       } else {
+        // Bersihkan filter pencarian daftar item agar item baru langsung terlihat di urutan teratas
+        if (typeof window !== "undefined") {
+          try {
+            let savedWarehouse = "";
+            const prevRaw = window.sessionStorage.getItem("ps:master/items:appliedFilters");
+            if (prevRaw) {
+              const prev = JSON.parse(prevRaw);
+              if (prev?.warehouseID) savedWarehouse = prev.warehouseID;
+            }
+            window.sessionStorage.setItem("ps:master/items:keyword", JSON.stringify(""));
+            window.sessionStorage.setItem("ps:master/items:rack", JSON.stringify(""));
+            window.sessionStorage.setItem("ps:master/items:itemType", JSON.stringify("Semua"));
+            window.sessionStorage.setItem("ps:master/items:categoryID", JSON.stringify("Semua"));
+            window.sessionStorage.setItem("ps:master/items:brandID", JSON.stringify("Semua"));
+            window.sessionStorage.setItem("ps:master/items:stockOption", JSON.stringify("Semua Data"));
+            window.sessionStorage.setItem("ps:master/items:discontinued", JSON.stringify(false));
+            window.sessionStorage.setItem("ps:master/items:sortOption", JSON.stringify("created_at_desc"));
+            window.sessionStorage.setItem("ps:master/items:sortBy", JSON.stringify("created_at"));
+            window.sessionStorage.setItem("ps:master/items:sortDir", JSON.stringify("desc"));
+            window.sessionStorage.setItem("ps:master/items:page", JSON.stringify(1));
+            window.sessionStorage.setItem("ps:master/items:jumpPageInput", JSON.stringify("1"));
+            window.sessionStorage.setItem(
+              "ps:master/items:appliedFilters",
+              JSON.stringify({
+                keyword: "",
+                warehouseID: savedWarehouse,
+                itemType: "Semua",
+                categoryID: "Semua",
+                brandID: "Semua",
+                rack: "",
+                stockOption: "Semua Data",
+                sortOption: "created_at_desc",
+                sortBy: "created_at",
+                sortDir: "desc",
+                discontinued: false,
+              })
+            );
+          } catch {
+            /* abaikan error sessionStorage */
+          }
+        }
         router.push("/master/items");
       }
     },
@@ -672,6 +729,12 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
 
     const row0 = pricingRows[0] || createEmptyPricingRow(true);
     const activeBaseUnitId = row0.unit_id || baseUnitID || null;
+
+    if (!activeBaseUnitId && needsWeight) {
+      setErrorMsg("Satuan dasar wajib dipilih");
+      setActiveTab("satuan-harga");
+      return;
+    }
 
     // Build conversions from non-base rows
     const conversionsPayload = pricingRows
@@ -761,6 +824,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
       requires_prescription: requiresPrescription || ["NARKOTIKA", "PSIKOTROPIKA"].includes(drugClassification),
       drug_classification: drugClassification,
       bpom_number: bpomNumber.trim(),
+      dosage_form: dosageForm,
       storage_location: storageLocation.trim(),
 
       lock_price_on_sale: lockPriceOnSale,
@@ -903,7 +967,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
     { id: "data-pajak", label: "Data Pendukung Pajak" },
   ];
 
-  const unchanged = useUnchanged([itemType, isSerial, code, name, categoryID, subCategoryID, brandID, rack, batchNumber, expiredDate, salesStatus, minStock, supplierID, notes, lockPriceOnSale, pricingType, baseUnitID, barcode, sku, purchasePrice, markupPercent, sellingPrice, points, salesCommission, pricingRows, weight, length, width, height, discounts, cogsAccountID, salesAccountID, serviceRevenueAccountID, inventoryAccountID, nonInventoryExpenseAccountID, wipInventoryAccountID, assemblyLaborAccountID, assemblyOverheadAccountID, images, canShare, youtubeVideoID, itemCondition, shareWarehouseID, subDescription, longDescription, syncMarketplace, marketplaceCode, taxType, taxIncludePercent, taxReferenceCode, taxGoodsServicesOption, distributionChannel, isSoldInPharmacy, drugClassification, requiresPrescription, bpomNumber, storageLocation], isEdit && initialData?.id && `${initialData.id}:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
+  const unchanged = useUnchanged([itemType, isSerial, code, name, categoryID, subCategoryID, brandID, rack, batchNumber, expiredDate, salesStatus, minStock, supplierID, notes, lockPriceOnSale, pricingType, baseUnitID, barcode, sku, purchasePrice, markupPercent, sellingPrice, points, salesCommission, pricingRows, weight, length, width, height, discounts, cogsAccountID, salesAccountID, serviceRevenueAccountID, inventoryAccountID, nonInventoryExpenseAccountID, wipInventoryAccountID, assemblyLaborAccountID, assemblyOverheadAccountID, images, canShare, youtubeVideoID, itemCondition, shareWarehouseID, subDescription, longDescription, syncMarketplace, marketplaceCode, taxType, taxIncludePercent, taxReferenceCode, taxGoodsServicesOption, distributionChannel, isSoldInPharmacy, drugClassification, requiresPrescription, bpomNumber, dosageForm, storageLocation], isEdit && initialData?.id && `${initialData.id}:${saveMutation.isSuccess ? saveMutation.submittedAt : 0}`);
   return (
     <form onSubmit={handleSubmit} className="flex flex-col h-full min-h-0 bg-white border border-slate-200 rounded shadow-sm text-xs select-none">
       {/* Error alert if any */}
@@ -1048,11 +1112,13 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
                 >
                   <option value="">Select...</option>
-                  {categories.map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} (Sub)
-                    </option>
-                  ))}
+                  {subCategories
+                    .filter((sc: any) => !categoryID || !sc.category_id || sc.category_id === categoryID)
+                    .map((sc: any) => (
+                      <option key={sc.id} value={sc.id}>
+                        {sc.name}
+                      </option>
+                    ))}
                 </select>
               </div>
             </div>
@@ -1097,11 +1163,25 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                 <label className="block text-slate-700 font-medium mb-1">Rak :</label>
                 <input
                   type="text"
+                  list="rack-location-options"
                   value={rack}
-                  onChange={(e) => setRack(e.target.value)}
-                  placeholder="Lokasi rak / bin"
+                  onChange={(e) => setRack(e.target.value.toUpperCase())}
+                  placeholder={rackOptions.length ? "Pilih dari Daftar Rak" : "Lokasi rak / bin"}
                   className="w-full sm:w-80 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
                 />
+                <datalist id="rack-location-options">
+                  {rackOptions.map((r) => <option key={r.id} value={r.code}>{r.name}</option>)}
+                </datalist>
+                {rackSuggestion && (
+                  <div className={`mt-1 text-[11px] ${rack && rack.trim().toUpperCase() !== rackSuggestion.code ? "text-amber-700" : "text-slate-500"}`}>
+                    Saran rak: <b>{rackSuggestion.code}</b> ({rackSuggestion.reason})
+                    {rack && rack.trim().toUpperCase() !== rackSuggestion.code && " - rak yang dipilih berbeda dari saran"}
+                    {rackOptions.length > 0 && !rackSuggestion.exists && " - rak saran belum dibuat di Daftar Rak"}
+                    {rack.trim().toUpperCase() !== rackSuggestion.code && (
+                      <button type="button" onClick={() => setRack(rackSuggestion.code)} className="ml-2 underline text-sky-700">Pakai saran</button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Lokasi Penyimpanan */}
@@ -1183,6 +1263,20 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
               </span>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Bentuk Sediaan */}
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Bentuk Sediaan :</label>
+                  <select
+                    value={dosageForm}
+                    onChange={(e) => setDosageForm(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 bg-white focus:outline-none focus:border-emerald-500 font-medium"
+                  >
+                    <option value="">- belum diisi -</option>
+                    {DOSAGE_FORMS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
+                  </select>
+                  <div className="text-[11px] text-slate-500 mt-1">Menentukan rak saran (injeksi dan salep punya rak sendiri).</div>
+                </div>
+
                 {/* Golongan Obat */}
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Golongan Obat :</label>
@@ -2340,7 +2434,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
                 onChange={(e) => setTaxType(e.target.value)}
                 className="w-full sm:w-80 px-2.5 py-1.5 border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
               >
-                <option value="NON_PAJAK">Select...</option>
+                <option value="">Select...</option>
                 <option value="NON_PAJAK">NON PAJAK</option>
                 <option value="PPN_11">PPN 11%</option>
                 <option value="PPN_12">PPN 12%</option>

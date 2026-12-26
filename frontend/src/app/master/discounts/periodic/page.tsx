@@ -139,7 +139,7 @@ export default function PeriodicDiscountPage() {
       <div className="shrink-0 bg-amber-50 border border-amber-200/80 rounded p-2 px-3 flex items-center gap-2 text-xs text-amber-800 font-medium">
         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
         <span>
-          <strong>PENTING :</strong> Jika ada perubahan harap lakukan logout pada setiap aplikasi agar periode terupdate!.
+          <strong>PENTING :</strong> Jika ada perubahan harap lakukan logout pada setiap aplikasi agar periode terupdate.
         </span>
       </div>
 
@@ -184,7 +184,7 @@ export default function PeriodicDiscountPage() {
                         {d.code}
                       </td>
                       <td className="py-2 px-4 border-r border-slate-100 text-slate-700">
-                        {d.period_type}
+                        {String(d.period_type || "").toUpperCase()}
                       </td>
                       <td className="py-2 px-4 border-r border-slate-100">
                         <span
@@ -248,6 +248,10 @@ export default function PeriodicDiscountPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (formData.discount_percent < 0 || formData.discount_percent > 100) {
+                  alert("Potongan (%) harus antara 0 sampai 100.");
+                  return;
+                }
                 saveMutation.mutate(formData);
               }}
               className="p-5 space-y-3.5 text-xs"
@@ -285,6 +289,8 @@ export default function PeriodicDiscountPage() {
                   <label className="block text-slate-700 font-semibold mb-1">Potongan (%)</label>
                   <input
                     type="number"
+                    min="0"
+                    max="100"
                     step="0.1"
                     value={formData.discount_percent}
                     onChange={(e) => setFormData({ ...formData, discount_percent: Number(e.target.value) })}

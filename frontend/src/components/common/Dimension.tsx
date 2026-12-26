@@ -11,7 +11,7 @@ type Dim = { product_id: string; unit_id?: string | null; length: number; width:
 
 const angka = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 2 });
 /** cm³ → "750 cm³", "12,5 liter", "1,2 m³" */
-const fmtVolume = (cm3: number) => (cm3 < 1000 ? `${angka(cm3)} cm³` : cm3 < 1_000_000 ? `${angka(cm3 / 1000)} liter` : `${angka(cm3 / 1_000_000)} m³`);
+export const fmtVolume = (cm3: number) => (cm3 < 1000 ? `${angka(cm3)} cm³` : cm3 < 1_000_000 ? `${angka(cm3 / 1000)} liter` : `${angka(cm3 / 1_000_000)} m³`);
 
 export function useDimensions(rows: Row[]) {
   const ids = Array.from(new Set(rows.map((r) => r.product_id).filter(Boolean) as string[])).sort();

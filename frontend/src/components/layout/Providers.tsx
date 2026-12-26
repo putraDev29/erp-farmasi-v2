@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApprovalDialog } from "@/components/common/ApprovalDialog";
 import { BusyOverlay } from "@/components/common/BusyOverlay";
+import { SaveFlash } from "@/components/common/SaveFlash";
 import { AppLayout } from "@/components/layout/AppLayout";
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -25,6 +26,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <AppLayout>{children}</AppLayout>
       <ApprovalDialog />
       <BusyOverlay />
+      <SaveFlash />
     </QueryClientProvider>
   );
 }

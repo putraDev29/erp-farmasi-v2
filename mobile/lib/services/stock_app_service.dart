@@ -94,6 +94,12 @@ class StockAppService {
     return Map<String, dynamic>.from(r['data'] ?? {});
   }
 
+  /// "Stok pas": fisik = stok sistem untuk baris yang belum dihitung. Angka stok sistem tidak dikirim balik (hitung buta).
+  static Future<String> pas(String opnameId, String itemId) async {
+    final r = await ApiClient.post('$_b/opname/$opnameId/pas', body: {'item_id': itemId}, timeout: const Duration(seconds: 15));
+    return '${r['message'] ?? 'Dicatat stok pas'}';
+  }
+
   static Future<List<Map<String, dynamic>>> myCounts(String opnameId) async {
     final r = await ApiClient.get('$_b/opname/$opnameId/my-counts');
     return ((r['data'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e)).toList();

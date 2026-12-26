@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
 import { useSPTypes, spDrugClass } from "@/lib/spTypes";
+import { useProductUnits } from "@/lib/productUnits";
 
 interface CariItemModalProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ interface CariItemModalProps {
   supplierCode?: string;
   defaultWarehouseId?: string;
   spType?: string;
+  pickUnit?: boolean; // tampilkan pilihan satuan (Tablet / Strip / Box); stok, rak, dan harga mengikuti satuan terpilih
 }
 
 export const CariItemModal: React.FC<CariItemModalProps> = ({
@@ -31,6 +33,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
   supplierCode = "",
   defaultWarehouseId,
   spType,
+  pickUnit = false,
 }) => {
   const { data: spTypeList } = useSPTypes();
   const spClass = spDrugClass(spTypeList, spType);
@@ -132,11 +135,51 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
   const total = resultData?.total || 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
+  // Pilihan satuan per baris (hanya bila pickUnit): satuan terpilih menggantikan satuan dasar pada item yang dikirim ke form.
+  const unitOptionsOf = useProductUnits(pickUnit ? items.map((it: any) => it.id) : []);
+  const [pickedUnit, setPickedUnit] = useState<Record<string, string>>({});
+  // Nilai satu baris untuk satuan terpilih: isi, stok, rak, dan harga
+  const unitView = (it: any) => {
+    const opts = pickUnit ? unitOptionsOf(it.id) : [];
+    const sel = opts.find((o) => o.unit_id === pickedUnit[it.id]);
+    const m = sel && sel.multiplier > 1 ? sel.multiplier : 1;
+    const baseSell = Number(it.selling_price || opts.find((o) => o.multiplier === 1)?.selling_price || 0);
+    const rackRow = m > 1 ? (it.rack_units || []).find((r: any) => r.unit_id === sel!.unit_id) : null;
+    return {
+      opts,
+      sel,
+      m,
+      unitName: m > 1 ? sel!.name : it.base_unit?.name || it.unit || "PCS",
+      stock: Number(it.stock ?? it.total_stock ?? 0) / m,
+      rack: m > 1 ? rackRow?.rack || rackRow?.storage_location || "-" : it.rack || "-",
+      purchase: m > 1 ? ((sel!.purchase_price || 0) > 0 ? Number(sel!.purchase_price) : Number(it.purchase_price || 0) * m) : Number(it.purchase_price || 0),
+      avg: Number(it.average_cost || it.purchase_price || 0) * m,
+      sell: m > 1 ? (sel!.selling_price > 0 ? sel!.selling_price : Math.round(baseSell * m)) : Number(it.selling_price || 0),
+    };
+  };
+  const withPickedUnit = (it: any) => {
+    const v = unitView(it);
+    if (v.m === 1) return it;
+    return {
+      ...it,
+      base_unit_id: v.sel!.unit_id,
+      unit_id: v.sel!.unit_id,
+      base_unit: { ...(it.base_unit || {}), id: v.sel!.unit_id, name: v.sel!.name },
+      unit_name: v.sel!.name,
+      stock: v.stock,
+      rack: v.rack,
+      purchase_price: v.purchase,
+      average_cost: v.avg,
+      selling_price: v.sell,
+    };
+  };
+
   const handleChoose = (item: any) => {
     if (!item) return;
+    const chosen = withPickedUnit(item);
     onSelect({
-      ...item,
-      stock: Number(item.stock ?? item.total_stock ?? 0),
+      ...chosen,
+      stock: Number(chosen.stock ?? chosen.total_stock ?? 0),
     });
     setSelectedProduct(null);
     onClose();
@@ -454,6 +497,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
               ) : (
                 items.map((it: any) => {
                   const isSelected = selectedProduct?.id === it.id;
+                  const uv = unitView(it);
                   return (
                     <tr
                       key={it.id}
@@ -497,10 +541,27 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
                         {it.name}
                       </td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 text-right font-mono font-bold text-slate-800">
-                        {Number(it.stock ?? it.total_stock ?? 0).toFixed(2)}
+                        {uv.stock.toFixed(2)}
                       </td>
                       <td className="py-1.5 px-2 border-r border-slate-200 text-center font-semibold text-slate-700">
-                        {it.base_unit?.name || it.unit || "PCS"}
+                        {pickUnit && uv.opts.length > 1 ? (
+                          <select
+                            value={pickedUnit[it.id] || uv.opts.find((o) => o.multiplier === 1)?.unit_id || ""}
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setPickedUnit((p) => ({ ...p, [it.id]: e.target.value }))}
+                            title="Pilih satuan sebelum memilih item"
+                            className="h-5 max-w-[110px] px-0.5 border border-slate-300 rounded text-[11px] bg-white font-normal focus:outline-none focus:border-sky-500"
+                          >
+                            {uv.opts.map((o) => (
+                              <option key={o.unit_id} value={o.unit_id}>
+                                {o.multiplier > 1 ? `${o.name} (${o.multiplier})` : o.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          uv.unitName
+                        )}
                       </td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 text-slate-700">
                         {it.category?.name || "-"}
@@ -509,22 +570,22 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
                         {it.brand?.name || "-"}
                       </td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 text-slate-600">
-                        {it.rack || "-"}
+                        {uv.rack}
                       </td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 text-right font-mono text-slate-700">
-                        {Number(it.purchase_price || 0).toLocaleString("id-ID", {
+                        {uv.purchase.toLocaleString("id-ID", {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
                         })}
                       </td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 text-right font-mono text-slate-600">
-                        {Number(it.average_cost || it.purchase_price || 0).toLocaleString("id-ID", {
+                        {uv.avg.toLocaleString("id-ID", {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
                         })}
                       </td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 text-right font-mono font-bold text-emerald-700">
-                        {Number(it.selling_price || 0).toLocaleString("id-ID", {
+                        {uv.sell.toLocaleString("id-ID", {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
                         })}

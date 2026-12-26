@@ -14,9 +14,9 @@ type AuditLog struct {
 	Action       string    `gorm:"size:50;not null;index" json:"action"`                       // CREATE, UPDATE, DELETE, POST, REVERSE, LOGIN, LOGOUT
 	Entity       string    `gorm:"size:50;not null;index" json:"entity"`                       // PENJUALAN, PEMBELIAN, KAS, ITEM, SUPPLIER, PELANGGAN, USER, LOGIN, dll
 	EntityID     string    `gorm:"size:100;not null;index" json:"entity_id"`
-	DocNo        string    `gorm:"size:100;index" json:"doc_no"`                               // No Transaksi / Kode e.g. 079109/KSR/UTAMA/112
-	Description  string    `gorm:"type:text" json:"description"`                               // Keterangan e.g. Insert Penjualan, Edit Item
-	Status       string    `gorm:"size:20;default:'Sukses';not null" json:"status"`            // Sukses, Gagal, Info, OK
+	DocNo        string    `gorm:"size:100;index" json:"doc_no"`                    // No Transaksi / Kode e.g. 079109/KSR/UTAMA/112
+	Description  string    `gorm:"type:text" json:"description"`                    // Keterangan e.g. Insert Penjualan, Edit Item
+	Status       string    `gorm:"size:20;default:'Sukses';not null" json:"status"` // Sukses, Gagal, Info, OK
 	OldValues    string    `gorm:"type:text" json:"old_values,omitempty"`
 	NewValues    string    `gorm:"type:text" json:"new_values,omitempty"`
 	IPAddress    string    `gorm:"size:45" json:"ip_address"`

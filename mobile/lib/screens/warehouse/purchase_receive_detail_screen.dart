@@ -23,6 +23,7 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
   late final List<bool> _ok = List.filled(widget.purchase.items.length, false);
   bool _busy = false;
   final _weighed = TextEditingController();
+  List<String> _racks = const [];
 
   @override
   void dispose() {
@@ -30,8 +31,39 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
     super.dispose();
   }
 
-  PurchaseModel get p => widget.purchase;
-  bool get _editable => p.isWaitingReceipt;
+  late PurchaseModel _p = widget.purchase;
+  bool _hintsReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    fetchActiveRackCodes().then((r) {
+      if (mounted) setState(() => _racks = r);
+    }).catchError((_) {});
+    _loadHints();
+  }
+
+  /// Ambil data terbaru (membawa rak & penyimpanan sebelumnya per satuan), lalu isi otomatis isian yang masih kosong.
+  Future<void> _loadHints() async {
+    if (_editable) {
+      try {
+        final fresh = await WarehouseService.getPurchaseDetail(_p.id);
+        if (!mounted) return;
+        if (fresh.items.length == _p.items.length) _p = fresh;
+      } catch (_) {}
+    }
+    for (final it in _p.items) {
+      final i = it.hintUnits.indexWhere((u) => u.unitId == it.unitId);
+      if (i < 0) continue;
+      if (it.receiveRack.isEmpty) it.receiveRack = it.hintUnits[i].rack;
+      if (it.receiveStorage.isEmpty) it.receiveStorage = it.hintUnits[i].storage;
+      if (i > 0 && it.receiveOpenRack.isEmpty) it.receiveOpenRack = it.hintUnits[i - 1].rack;
+    }
+    if (mounted) setState(() => _hintsReady = true);
+  }
+
+  PurchaseModel get p => _p;
+  bool get _editable => p.isWaitingReceipt || p.isWarehouseInProgress;
   int get _checked => _ok.where((v) => v).length;
   bool get _allChecked => _ok.isNotEmpty && _checked == _ok.length;
 
@@ -71,42 +103,66 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
   /// Ada selisih: gudang tidak mengubah data, hanya melapor ke Admin.
   Future<void> _reportIssue() async {
     final c = TextEditingController();
+    String? err;
     final note = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(18, 16, 18, 18 + MediaQuery.of(ctx).viewInsets.bottom),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Laporkan Ketidaksesuaian', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          const Text('Tulis item yang tidak sesuai (qty kurang, batch / ED beda, rusak). Admin yang memperbaiki data.',
-              style: TextStyle(color: AppTheme.textSecondary, fontSize: 12.5)),
-          const SizedBox(height: 12),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final r in const ['Qty kurang', 'Batch beda', 'ED beda', 'Barang rusak', 'Barang tidak ada'])
-              ActionChip(label: Text(r), onPressed: () => c.text = c.text.isEmpty ? r : '${c.text}, $r'),
-          ]),
-          const SizedBox(height: 10),
-          TextField(
-            controller: c,
-            autofocus: true,
-            maxLines: 3,
-            decoration: InputDecoration(hintText: 'Contoh: ABBOCATH 24G datang 45 pcs, faktur 50', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.warning, foregroundColor: Colors.white),
-              onPressed: () => Navigator.pop(ctx, c.text.trim()),
-              child: const Text('KIRIM KE ADMIN', style: TextStyle(fontWeight: FontWeight.bold)),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setM) => Padding(
+          padding: EdgeInsets.fromLTRB(18, 16, 18, 18 + MediaQuery.of(ctx).viewInsets.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Laporkan Ketidaksesuaian', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            const Text('Tulis item yang tidak sesuai (qty kurang, batch / ED beda, rusak). Admin yang memperbaiki data.',
+                style: TextStyle(color: AppTheme.textSecondary, fontSize: 12.5)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final r in const ['Qty kurang', 'Batch beda', 'ED beda', 'Barang rusak', 'Barang tidak ada'])
+                ActionChip(
+                  label: Text(r),
+                  onPressed: () => setM(() {
+                    c.text = c.text.isEmpty ? r : '${c.text}, $r';
+                    err = null;
+                  }),
+                ),
+            ]),
+            const SizedBox(height: 10),
+            TextField(
+              controller: c,
+              autofocus: true,
+              maxLines: 3,
+              onChanged: (_) {
+                if (err != null) setM(() => err = null);
+              },
+              decoration: InputDecoration(
+                hintText: 'Contoh: ABBOCATH 24G datang 45 pcs, faktur 50',
+                errorText: err,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
             ),
-          ),
-        ]),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 50,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.warning, foregroundColor: Colors.white),
+                onPressed: () {
+                  final v = c.text.trim();
+                  if (v.isEmpty) {
+                    setM(() => err = 'Catatan ketidaksesuaian wajib diisi.');
+                    return;
+                  }
+                  Navigator.pop(ctx, v);
+                },
+                child: const Text('KIRIM KE ADMIN', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ]),
+        ),
       ),
     );
+    c.dispose();
     if (note == null || note.isEmpty) return;
     await _send(notes: 'TIDAK SESUAI: $note');
   }
@@ -115,7 +171,17 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
     setState(() => _busy = true);
     try {
       // items kosong = hanya verifikasi; data faktur (input Admin) tidak diubah
-      await WarehouseService.receivePurchaseGoods(purchaseId: p.id, notes: notes, items: const [], actualWeightKg: parseKg(_weighed.text));
+      await WarehouseService.receivePurchaseGoods(purchaseId: p.id, notes: notes, items: const [], actualWeightKg: parseKg(_weighed.text), racks: [
+        for (final it in p.items)
+          if (it.receiveRack.trim().isNotEmpty || it.receiveStorage.trim().isNotEmpty || it.receiveOpenQty > 0 || it.receiveOpenRack.trim().isNotEmpty)
+            {
+              'item_id': it.id,
+              'rack': it.receiveRack.trim(),
+              'storage': it.receiveStorage.trim(),
+              'open_qty': it.receiveOpenQty,
+              'open_rack': it.receiveOpenQty > 0 ? it.receiveOpenRack.trim() : '',
+            },
+      ]);
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       await showDialog(
@@ -178,10 +244,20 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
               const Icon(Icons.domain_rounded, size: 16, color: Color(0xFF0284C7)),
               const SizedBox(width: 6),
               Expanded(child: Text(p.supplierName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold))),
-              StatusBadge(status: p.verificationStatus),
+              StatusBadge(
+                status: p.verificationStatus,
+                label: p.isApprovedByAdmin
+                    ? 'Disetujui Admin'
+                    : (p.verificationStatus == 'VERIFIKASI_GUDANG'
+                        ? 'Verifikasi Gudang'
+                        : (p.isWaitingReceipt ? 'Menunggu Penerimaan' : p.verificationStatus)),
+              ),
             ]),
             const SizedBox(height: 4),
-            Text('${p.warehouseName}${(p.poOrderNo ?? '').isNotEmpty ? ' • PO ${p.poOrderNo}' : ''}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+            Text(
+              '${p.warehouseName}${(p.poOrderNo ?? '').isNotEmpty ? (p.poOrderNo!.toUpperCase().startsWith('PO') ? ' • ${p.poOrderNo}' : ' • PO ${p.poOrderNo}') : ''}',
+              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+            ),
             const Divider(height: 22),
             Row(children: [_info('No. Surat Jalan PBF', p.pbfDeliveryOrderNo), _info('No. Faktur PBF', p.pbfInvoiceNo)]),
             if ((p.notes ?? '').isNotEmpty) ...[
@@ -199,7 +275,7 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
               Icon(Icons.info_outline, color: Color(0xFF2563EB), size: 20),
               SizedBox(width: 8),
               Expanded(
-                child: Text('Cocokkan fisik barang dengan data di bawah, lalu centang item yang sesuai. Data diinput Admin, yang bisa diisi di sini hanya berat hasil timbang.',
+                child: Text('Cocokkan fisik barang dengan data di bawah, lalu centang item yang sesuai. Rak, penyimpanan, buka dus ke rak eceran, dan berat timbang (opsional) dapat diisi di sini.',
                     style: TextStyle(fontSize: 12.5, color: Color(0xFF1E3A8A))),
               ),
             ]),
@@ -257,6 +333,160 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
     );
   }
 
+  InputDecoration _dec(String label, {String? hint}) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        isDense: true,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+      );
+
+  /// Pilihan rak dari Master Rak; bila Master Rak masih kosong, rak boleh diketik bebas.
+  Widget _rackPick(String key, String label, String value, void Function(String) onChanged) {
+    if (_racks.isEmpty) {
+      return TextFormField(
+        key: ValueKey(key),
+        initialValue: value,
+        textCapitalization: TextCapitalization.characters,
+        decoration: _dec(label),
+        onChanged: onChanged,
+      );
+    }
+    return InkWell(
+      key: ValueKey('$key-$value'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () async {
+        final r = await _pickRackSheet(label, value);
+        if (r != null) setState(() => onChanged(r));
+      },
+      child: InputDecorator(
+        decoration: _dec(label).copyWith(
+          suffixIcon: value.isEmpty
+              ? const Icon(Icons.search, size: 20)
+              : IconButton(
+                  tooltip: 'Kosongkan',
+                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: () => setState(() => onChanged('')),
+                ),
+        ),
+        child: Text(
+          value.isEmpty ? 'Cari / pilih rak' : value,
+          style: TextStyle(fontSize: 14, color: value.isEmpty ? AppTheme.textSecondary : null),
+        ),
+      ),
+    );
+  }
+
+  /// Daftar rak yang bisa dicari. Mengembalikan kode rak, '' bila dikosongkan, atau null bila ditutup.
+  Future<String?> _pickRackSheet(String label, String current) {
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) {
+        var q = '';
+        return StatefulBuilder(builder: (ctx, setM) {
+          final opts = <String>{..._racks, if (current.isNotEmpty) current}
+              .where((r) => r.toLowerCase().contains(q.toLowerCase()))
+              .toList();
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              const SizedBox(height: 10),
+              TextField(
+                autofocus: true,
+                textCapitalization: TextCapitalization.characters,
+                decoration: _dec('Cari rak'),
+                onChanged: (v) => setM(() => q = v.trim()),
+              ),
+              const SizedBox(height: 6),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.layers_clear_outlined),
+                title: const Text('Kosongkan (tanpa rak)'),
+                onTap: () => Navigator.pop(ctx, ''),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: opts.isEmpty
+                    ? const Padding(padding: EdgeInsets.all(16), child: Text('Rak tidak ditemukan'))
+                    : ListView(shrinkWrap: true, children: [
+                        for (final r in opts)
+                          ListTile(
+                            dense: true,
+                            title: Text(r),
+                            trailing: r == current ? const Icon(Icons.check, size: 18) : null,
+                            onTap: () => Navigator.pop(ctx, r),
+                          ),
+                      ]),
+              ),
+            ]),
+          );
+        });
+      },
+    );
+  }
+
+  /// Rak, penyimpanan, dan (opsional) buka dus langsung ke rak eceran. Rak & penyimpanan sebelumnya terisi otomatis.
+  Widget _rackSection(PurchaseItemModel it) {
+    final i = it.hintUnits.indexWhere((u) => u.unitId == it.unitId);
+    final me = i >= 0 ? it.hintUnits[i] : null;
+    final small = i > 0 ? it.hintUnits[i - 1] : null;
+    final maxOpen = it.qty.floor();
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Rak & penyimpanan ${it.unitName} (opsional)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 2),
+        const Text('Kosongkan = masuk gudang dus-dusan, penempatan rak dilakukan nanti di menu Rak.',
+            style: TextStyle(fontSize: 10.5, color: AppTheme.textSecondary)),
+        const SizedBox(height: 8),
+        _rackPick('${it.id}-rak', 'Rak ${it.unitName}', it.receiveRack, (v) => it.receiveRack = v),
+        const SizedBox(height: 8),
+        TextFormField(
+          key: ValueKey('${it.id}-simpan'),
+          initialValue: it.receiveStorage,
+          decoration: _dec('Penyimpanan', hint: 'mis. Suhu ruang (< 30°C), terlindung dari cahaya'),
+          onChanged: (v) => it.receiveStorage = v,
+        ),
+        if (small != null && me != null && maxOpen > 0) ...[
+          const Divider(height: 20),
+          Row(children: [
+            Expanded(
+              child: Text('Langsung buka ${it.unitName} ke rak ${small.unitName}',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: it.receiveOpenQty > 0 ? () => setState(() => it.receiveOpenQty -= 1) : null,
+              icon: const Icon(Icons.remove_circle_outline),
+            ),
+            Text(_q(it.receiveOpenQty), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: it.receiveOpenQty < maxOpen ? () => setState(() => it.receiveOpenQty += 1) : null,
+              icon: const Icon(Icons.add_circle_outline),
+            ),
+          ]),
+          if (it.receiveOpenQty > 0) ...[
+            Text(
+              '${_q(it.receiveOpenQty)} ${it.unitName} dibuka = ${_q(it.receiveOpenQty * me.multiplier / small.multiplier)} ${small.unitName} masuk rak eceran',
+              style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            _rackPick('${it.id}-eceran', 'Rak ${small.unitName}', it.receiveOpenRack, (v) => it.receiveOpenRack = v),
+          ],
+        ],
+      ]),
+    );
+  }
+
   Widget _itemCard(int i) {
     final it = p.items[i];
     final on = _ok[i];
@@ -271,33 +501,49 @@ class _PurchaseReceiveDetailScreenState extends State<PurchaseReceiveDetailScree
       margin: const EdgeInsets.only(bottom: 10),
       color: on ? const Color(0xFFF0FDF4) : Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: on ? AppTheme.success : const Color(0xFFE2E8F0), width: on ? 1.6 : 1)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: _editable ? () => setState(() => _ok[i] = !on) : null,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (_editable)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (_editable)
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => setState(() => _ok[i] = !on),
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8, bottom: 8),
                 child: Icon(on ? Icons.check_circle : Icons.radio_button_unchecked, color: on ? AppTheme.success : const Color(0xFFCBD5E1), size: 28),
               ),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(it.productName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                Text(it.productCode, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-                const SizedBox(height: 8),
-                Row(children: [
-                  cell('Qty', '${_q(it.qty)} ${it.unitName}'),
-                  cell('Batch', it.batchNumber.isEmpty ? '-' : it.batchNumber),
-                  cell('ED', _ed(it.expiredDate)),
-                ]),
-                const SizedBox(height: 4),
-                Text('Berat: ${lineWeightText(it.qty, it.unitWeight)}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-              ]),
             ),
-          ]),
-        ),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              InkWell(
+                onTap: _editable ? () => setState(() => _ok[i] = !on) : null,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(it.productName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  Text(it.productCode, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    cell('Qty', '${_q(it.qty)} ${it.unitName}'),
+                    cell('Batch', it.batchNumber.isEmpty ? '-' : it.batchNumber),
+                    cell('ED', _ed(it.expiredDate)),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text('Berat: ${lineWeightText(it.qty, it.unitWeight)}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                ]),
+              ),
+              if (_editable && _hintsReady && it.hintUnits.isNotEmpty)
+                _rackSection(it)
+              else if (it.receiveRack.trim().isNotEmpty || it.receiveStorage.trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Rak: ${it.receiveRack.isEmpty ? '-' : it.receiveRack}  •  Simpan: ${it.receiveStorage.isEmpty ? '-' : it.receiveStorage}'
+                    '${it.receiveOpenQty > 0 ? '  •  Dibuka ${_q(it.receiveOpenQty)} ${it.unitName}${it.receiveOpenRack.isEmpty ? '' : ' → rak ${it.receiveOpenRack}'}' : ''}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
+                  ),
+                ),
+            ]),
+          ),
+        ]),
       ),
     );
   }

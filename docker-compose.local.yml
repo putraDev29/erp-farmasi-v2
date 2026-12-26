@@ -1,0 +1,14 @@
+# Khusus komputer lokal. Pakai bersama compose utama:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+#
+# 1. Port backend 8080 dibuka ke host supaya emulator/HP bisa mengakses API
+#    (emulator Android mengakses host lewat http://10.0.2.2:8080/api/v1).
+# 2. Aplikasi web dibuka di https://localhost:3005 (bukan 443). Syarat: DOMAIN=localhost:3005 di file .env,
+#    karena alamat API ikut tertanam di frontend saat build dan CORS backend memakai DOMAIN yang sama.
+services:
+  backend:
+    ports:
+      - "8080:8080"
+  caddy:
+    ports: !override
+      - "3005:3005"

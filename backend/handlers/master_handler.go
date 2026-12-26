@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -90,8 +93,22 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 		Preload("Conversions", "deleted_at IS NULL").Preload("Conversions.FromUnit"). // untuk tampilan stok dalam Box + satuan terkecil
 		Preload("Supplier").Preload("StockBalances", "warehouse_id IN (?)", viewWarehouseIDs(c))
 
+	if c.Query("include_prices") == "true" {
+		query = query.Preload("Prices", "deleted_at IS NULL")
+	}
+
 	if search != "" {
 		query = query.Where("name ILIKE ? OR code ILIKE ? OR barcode ILIKE ? OR sku ILIKE ?", "%"+search+"%", "%"+search+"%", "%"+search+"%", "%"+search+"%")
+	}
+	if keyword2 := strings.TrimSpace(c.Query("keyword2")); keyword2 != "" {
+		like := "%" + keyword2 + "%"
+		query = query.Where(`(
+			rack ILIKE ? OR
+			EXISTS (SELECT 1 FROM unit_racks ur WHERE ur.product_id = products.id AND ur.deleted_at IS NULL AND ur.rack ILIKE ?) OR
+			EXISTS (SELECT 1 FROM categories cat WHERE cat.id = products.category_id AND cat.deleted_at IS NULL AND cat.name ILIKE ?) OR
+			EXISTS (SELECT 1 FROM units u WHERE u.id = products.base_unit_id AND u.deleted_at IS NULL AND (u.code ILIKE ? OR u.name ILIKE ?)) OR
+			EXISTS (SELECT 1 FROM unit_conversions uc JOIN units u2 ON u2.id = uc.from_unit_id WHERE uc.product_id = products.id AND uc.deleted_at IS NULL AND u2.deleted_at IS NULL AND (u2.code ILIKE ? OR u2.name ILIKE ?))
+		)`, like, like, like, like, like, like, like)
 	}
 	if categoryID != "" && categoryID != "ALL" && categoryID != "Semua" {
 		query = query.Where("category_id = ?", categoryID)
@@ -366,6 +383,14 @@ func (h *MasterHandler) CreateProduct(c *gin.Context) {
 		return
 	}
 	product.CompanyID = companyID
+	product.DosageForm = strings.ToUpper(strings.TrimSpace(product.DosageForm))
+	if !services.ValidDosageForm(product.DosageForm) {
+		utils.SendError(c, http.StatusBadRequest, "Bentuk sediaan tidak dikenal", nil)
+		return
+	}
+	if !docResult(c, checkRackMaster(database.DB, companyID, product.Rack)) {
+		return
+	}
 
 	// Auto generate code if empty or "Auto"
 	if isAutoCode(product.Code) {
@@ -425,6 +450,17 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, msg, nil)
 		return
 	}
+	payload.DosageForm = strings.ToUpper(strings.TrimSpace(payload.DosageForm))
+	if !services.ValidDosageForm(payload.DosageForm) {
+		utils.SendError(c, http.StatusBadRequest, "Bentuk sediaan tidak dikenal", nil)
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(existing.Rack), strings.TrimSpace(payload.Rack)) {
+		if !docResult(c, checkRackMaster(database.DB, companyID, payload.Rack)) {
+			return
+		}
+	}
+
 	if payload.Weight < 0 || payload.Weight > maxItemWeight || (payload.Weight == 0 && existing.Weight > 0 && productNeedsWeight(&payload)) {
 		utils.SendError(c, http.StatusBadRequest, "Berat per satuan terkecil (gram) tidak boleh dikosongkan", nil)
 		return
@@ -492,6 +528,19 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 			tx.Rollback()
 			utils.SendError(c, http.StatusInternalServerError, "Gagal melengkapi berat transaksi", err.Error())
 			return
+		}
+	}
+
+	// Rak / lokasi di formulir item juga dicatat (satuan dasar; tidak terikat gudang tertentu)
+	if existing.Rack != payload.Rack || existing.StorageLocation != payload.StorageLocation {
+		if payload.BaseUnitID != nil {
+			if err := logRackEdits(tx, c, payload, uuid.Nil,
+				[]rackUnit{{UnitID: *payload.BaseUnitID, Rack: existing.Rack, StorageLocation: existing.StorageLocation}},
+				[]rackUnit{{UnitID: *payload.BaseUnitID, Rack: payload.Rack, StorageLocation: payload.StorageLocation}}); err != nil {
+				tx.Rollback()
+				utils.SendError(c, http.StatusInternalServerError, "Gagal mencatat perubahan rak", err.Error())
+				return
+			}
 		}
 	}
 
@@ -748,8 +797,42 @@ func (h *MasterHandler) GetSuppliers(c *gin.Context) {
 	utils.SendSuccess(c, "Daftar pemasok", suppliers)
 }
 
+// sanitizeEmptyJSONFields removes keys whose JSON value is "" so optional *time.Time / *uuid.UUID fields bind as nil.
+func sanitizeEmptyJSONFields(c *gin.Context, fields ...string) error {
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		return err
+	}
+	var obj map[string]interface{}
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+		return nil
+	}
+	changed := false
+	for _, f := range fields {
+		if s, ok := obj[f].(string); ok && strings.TrimSpace(s) == "" {
+			delete(obj, f)
+			changed = true
+		}
+	}
+	if changed {
+		cleaned, err := json.Marshal(obj)
+		if err != nil {
+			return err
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(cleaned))
+	} else {
+		c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+	}
+	return nil
+}
+
 func (h *MasterHandler) CreateSupplier(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
+	if err := sanitizeEmptyJSONFields(c, "id", "pbf_license_expiry_date", "cdob_license_expiry_date", "apj_sipa_expiry_date"); err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Data pemasok tidak valid", err.Error())
+		return
+	}
 	var sup models.Supplier
 	if err := c.ShouldBindJSON(&sup); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data pemasok tidak valid", err.Error())
@@ -776,6 +859,10 @@ func (h *MasterHandler) CreateSupplier(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateSupplier(c *gin.Context) {
+	if err := sanitizeEmptyJSONFields(c, "id", "pbf_license_expiry_date", "cdob_license_expiry_date", "apj_sipa_expiry_date"); err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Data pemasok tidak valid", err.Error())
+		return
+	}
 	updateMasterRecord[models.Supplier](c, "Pemasok", "supplier")
 }
 
@@ -1302,6 +1389,10 @@ func (h *MasterHandler) CreateCustomerGroup(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Nama grup pelanggan wajib diisi", nil)
 		return
 	}
+	if group.DiscountPercent < 0 || group.DiscountPercent > 100 {
+		utils.SendError(c, http.StatusBadRequest, "Potongan (%) harus antara 0 sampai 100", "invalid discount_percent")
+		return
+	}
 	group.CompanyID = companyID
 	if isAutoCode(group.Code) {
 		group.Code = nextAutoCode(&models.CustomerGroup{}, companyID, "GRP-%02d")
@@ -1318,7 +1409,36 @@ func (h *MasterHandler) CreateCustomerGroup(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdateCustomerGroup(c *gin.Context) {
-	updateMasterRecord[models.CustomerGroup](c, "Grup pelanggan", "grup pelanggan")
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	var group models.CustomerGroup
+	if err := database.DB.Where("id = ? AND company_id = ?", c.Param("id"), companyID).First(&group).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Grup pelanggan tidak ditemukan", err.Error())
+		return
+	}
+	origID, origCreated, origCode := group.ID, group.CreatedAt, group.Code
+	if err := c.ShouldBindJSON(&group); err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Data grup pelanggan tidak valid", err.Error())
+		return
+	}
+	if group.DiscountPercent < 0 || group.DiscountPercent > 100 {
+		utils.SendError(c, http.StatusBadRequest, "Potongan (%) harus antara 0 sampai 100", "invalid discount_percent")
+		return
+	}
+	group.ID = origID
+	group.CompanyID = companyID
+	group.CreatedAt = origCreated
+	if strings.TrimSpace(group.Code) == "" {
+		group.Code = origCode
+	}
+	group.Code = strings.TrimSpace(group.Code)
+	if rejectDuplicateCode(c, &models.CustomerGroup{}, companyID, group.Code, origID, "grup pelanggan") {
+		return
+	}
+	if err := database.DB.Save(&group).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui grup pelanggan", err.Error())
+		return
+	}
+	utils.SendSuccess(c, "Grup pelanggan berhasil diperbarui", group)
 }
 
 func (h *MasterHandler) DeleteCustomerGroup(c *gin.Context) {
@@ -1437,6 +1557,15 @@ func (h *MasterHandler) GetPeriodicDiscounts(c *gin.Context) {
 	utils.SendSuccess(c, "Daftar diskon periode", list)
 }
 
+func normalizePeriodType(p string) string {
+	s := strings.ToUpper(strings.TrimSpace(p))
+	s = strings.ReplaceAll(s, " ", "_")
+	if s == "" {
+		return "HARIAN"
+	}
+	return s
+}
+
 func (h *MasterHandler) CreatePeriodicDiscount(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
 	var item models.PeriodicDiscount
@@ -1447,6 +1576,11 @@ func (h *MasterHandler) CreatePeriodicDiscount(c *gin.Context) {
 	if !rejectBadPeriod(c, item.StartDate, item.EndDate) {
 		return
 	}
+	if item.DiscountPercent < 0 || item.DiscountPercent > 100 {
+		utils.SendError(c, http.StatusBadRequest, "Potongan (%) harus antara 0 sampai 100", "invalid discount_percent")
+		return
+	}
+	item.PeriodType = normalizePeriodType(item.PeriodType)
 	item.CompanyID = companyID
 	if isAutoCode(item.Code) {
 		item.Code = nextAutoCode(&models.PeriodicDiscount{}, companyID, "DSK-%03d")
@@ -1463,7 +1597,40 @@ func (h *MasterHandler) CreatePeriodicDiscount(c *gin.Context) {
 }
 
 func (h *MasterHandler) UpdatePeriodicDiscount(c *gin.Context) {
-	updateMasterRecord[models.PeriodicDiscount](c, "Diskon periode", "diskon periode")
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	var item models.PeriodicDiscount
+	if err := database.DB.Where("id = ? AND company_id = ?", c.Param("id"), companyID).First(&item).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Diskon periode tidak ditemukan", err.Error())
+		return
+	}
+	origID, origCreated, origCode := item.ID, item.CreatedAt, item.Code
+	if err := c.ShouldBindJSON(&item); err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Data diskon periode tidak valid", err.Error())
+		return
+	}
+	if !rejectBadPeriod(c, item.StartDate, item.EndDate) {
+		return
+	}
+	if item.DiscountPercent < 0 || item.DiscountPercent > 100 {
+		utils.SendError(c, http.StatusBadRequest, "Potongan (%) harus antara 0 sampai 100", "invalid discount_percent")
+		return
+	}
+	item.PeriodType = normalizePeriodType(item.PeriodType)
+	item.ID = origID
+	item.CompanyID = companyID
+	item.CreatedAt = origCreated
+	if strings.TrimSpace(item.Code) == "" {
+		item.Code = origCode
+	}
+	item.Code = strings.TrimSpace(item.Code)
+	if rejectDuplicateCode(c, &models.PeriodicDiscount{}, companyID, item.Code, origID, "diskon periode") {
+		return
+	}
+	if err := database.DB.Save(&item).Error; err != nil {
+		utils.SendError(c, http.StatusInternalServerError, "Gagal memperbarui diskon periode", err.Error())
+		return
+	}
+	utils.SendSuccess(c, "Diskon periode berhasil diperbarui", item)
 }
 
 func (h *MasterHandler) DeletePeriodicDiscount(c *gin.Context) {

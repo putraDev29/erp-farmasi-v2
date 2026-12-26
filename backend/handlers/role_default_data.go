@@ -10,13 +10,13 @@ import (
 )
 
 type DefaultModuleDef struct {
-	Category              string
-	Module                string
-	HasCreate             bool
-	HasEdit               bool
-	HasDelete             bool
-	HasLockTx             bool
-	HasLockDate           bool
+	Category    string
+	Module      string
+	HasCreate   bool
+	HasEdit     bool
+	HasDelete   bool
+	HasLockTx   bool
+	HasLockDate bool
 }
 
 var DefaultModules = []DefaultModuleDef{

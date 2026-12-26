@@ -27,6 +27,8 @@ import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHe
 import { useFormDraft } from "@/lib/formDraft";
 import { FormWeight } from "@/components/common/Weight";
 import { useUnchanged } from "@/lib/useUnchanged";
+import { useProductUnits } from "@/lib/productUnits";
+import { UnitSelect, priceForUnit } from "@/components/common/UnitSelect";
 
 interface POItemRow {
   id?: string;
@@ -144,6 +146,22 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
 
   // Items table
   const [items, setItems] = useState<POItemRow[]>([]);
+  // Pilihan satuan tiap obat (satuan dasar + konversi) untuk kolom Satuan
+  const unitOptionsOf = useProductUnits(items.map((it) => it.product_id));
+  const handleChangeUnit = (index: number, unitId: string) => {
+    setItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== index) return row;
+        const opts = unitOptionsOf(row.product_id);
+        const next = opts.find((o) => o.unit_id === unitId);
+        if (!next) return row;
+        const price = priceForUnit(opts, row.unit_id, unitId, row.unit_price, "purchase");
+        const base = row.qty * price;
+        const disc = (base * (row.discount_percent || 0)) / 100;
+        return { ...row, unit_id: next.unit_id, unit_name: next.name, unit_price: price, line_total: Math.max(0, base - disc) };
+      })
+    );
+  };
   // Popup harga beli termurah dari semua supplier (muncul saat item dipilih)
   const [cheap, setCheap] = useState<{ idx: number; productId: string; unitId: string; name: string; supplierId: string; rows: CheapestRow[]; defaultPrice: number; unitName: string } | null>(null);
   const showCheapest = async (idx: number, row: { product_id: string; unit_id: string; code: string; name: string; supplier_id?: string }, manual = false) => {
@@ -567,6 +585,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
     const existingIndex = items.findIndex(
       (it) =>
         it.product_id === product.id &&
+        (!it.unit_id || !product.base_unit_id || it.unit_id === product.base_unit_id) &&
         (it.supplier_id === currentSupplierId || (!it.supplier_id && !currentSupplierId))
     );
 
@@ -936,14 +955,10 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       setIsBayarModalOpen(false);
       setIsSaveConfirmModalOpen(false);
       setIsMasterCostModalOpen(false);
-      const targetPoId = res?.data?.data?.id || orderId;
       if (isPrintAfterSave) {
         setIsDokumenSPOpen(true);
-      } else if (targetPoId && confirm((isEdit ? "Pesanan Pembelian berhasil diperbarui!" : "Pesanan Pembelian baru berhasil disimpan!") + "\n\nApakah Anda ingin langsung memproses pesanan ini ke menu Pembelian (Faktur Pembelian)?\n\n• Klik 'OK' untuk buka Faktur Pembelian (semua field otomatis terisi)\n• Klik 'Cancel' untuk tetap di halaman PO / lihat Dokumen SP")) {
-        router.push(`/purchasing/invoices/new?po_id=${targetPoId}`);
-      } else if (confirm("Apakah Anda ingin melihat & mencetak Dokumen Surat Pesanan (SP) sekarang?")) {
-        setIsDokumenSPOpen(true);
       } else {
+        alert(isEdit ? "Pesanan Pembelian berhasil diperbarui." : "Pesanan Pembelian disimpan sebagai draft. Proses ke Pembelian dari daftar pesanan saat barang diterima.");
         router.push("/purchasing/orders");
       }
     },
@@ -1469,7 +1484,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       </div>
 
       {/* 3. Main Center Content: Items Table + Right Side Box */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-1.5 flex-1 min-h-[90px] overflow-hidden">
+      <div className="grid grid-cols-1 md:grid-cols-12 md:grid-rows-[minmax(0,1fr)] gap-1.5 flex-1 min-h-[90px] overflow-hidden">
         {/* Table Container (10 Columns matching Screenshot 1) */}
         <div className="md:col-span-9 lg:col-span-10 bg-white border border-slate-300 rounded overflow-hidden flex flex-col h-full min-h-0">
           <div className="flex-1 overflow-x-auto overflow-y-auto scrollbar-thin min-h-0">
@@ -1602,7 +1617,13 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                           </div>
                         </td>
                         <td className="py-0.5 px-1.5 border-r border-slate-200 text-center font-semibold text-slate-700">
-                          {it.unit_name}
+                          <UnitSelect
+                            options={unitOptionsOf(it.product_id)}
+                            unitId={it.unit_id}
+                            name={it.unit_name}
+                            disabled={isCompleted || Boolean(it.is_fulfilled)}
+                            onPick={(u) => handleChangeUnit(idx, u)}
+                          />
                         </td>
                         <td className="py-0.5 px-1 border-r border-slate-200 text-right font-mono text-slate-800">
                           <CurrencyInput
@@ -2097,15 +2118,6 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
           <span>Hapus</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="h-6 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 cursor-pointer"
-          title="Cetak Pesanan Pembelian"
-        >
-          <Printer className="w-3 h-3" />
-          <span>Cetak</span>
-        </button>
 
         {/* 📄 Dokumen SP (Generate Otomatis) */}
         <button
@@ -2158,6 +2170,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
         supplierCode={selectedSupplier?.code || ""}
         defaultWarehouseId={warehouseId}
         spType={spType}
+        pickUnit
       />
 
       {/* MODAL INCLUDE BIAYA */}

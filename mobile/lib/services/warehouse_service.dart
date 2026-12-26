@@ -39,6 +39,11 @@ class WarehouseService {
     return PurchaseModel.fromJson(res['data']);
   }
 
+  // Petugas gudang menekan "Periksa & Terima": faktur masuk Verifikasi Gudang dan terkunci sampai gudang menekan Verifikasi.
+  static Future<void> startReceivePurchase(String purchaseId) async {
+    await ApiClient.post('${ApiConfig.purchases}/$purchaseId/start-receive', body: const {});
+  }
+
   // Verifikasi Fisik Penerimaan Barang oleh Petugas Gudang
   static Future<void> receivePurchaseGoods({
     required String purchaseId,
@@ -48,6 +53,7 @@ class WarehouseService {
     required List<Map<String, dynamic>> items,
     String? notes,
     double? actualWeightKg, // hasil timbang, boleh kosong
+    List<Map<String, dynamic>> racks = const [], // pilihan per baris (opsional): {item_id, rack, storage, open_qty, open_rack}
   }) async {
     final body = {
       'actual_weight_kg': actualWeightKg,
@@ -56,6 +62,7 @@ class WarehouseService {
       'tax_invoice_no': taxInvoiceNo,
       'notes': notes,
       'items': items,
+      'racks': racks,
     };
 
     await ApiClient.post(
@@ -118,4 +125,12 @@ class WarehouseService {
       body: body,
     );
   }
+}
+
+/// Daftar rak aktif dari Master Rak, untuk pilihan rak opsional saat penerimaan barang.
+Future<List<String>> fetchActiveRackCodes() async {
+  final res = await ApiClient.get('${ApiConfig.baseUrl}/rack-locations?active=1');
+  final data = res['data'];
+  if (data is! List) return [];
+  return data.map((e) => (e['code'] ?? '').toString()).where((c) => c.isNotEmpty).toList();
 }

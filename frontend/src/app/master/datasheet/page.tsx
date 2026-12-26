@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Search,
@@ -8,16 +8,22 @@ import {
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
-  AlertTriangle,
-  RotateCcw,
+  AlertCircle,
+  Download,
+  Upload,
+  Loader2,
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
+import { downloadBlob } from "@/lib/xlsxExport";
 import { BarcodeScannerModal } from "@/components/common/BarcodeScannerModal";
+import { DatasheetImportModal } from "@/components/master/DatasheetImportModal";
 import MasterToolbarButtons from "@/components/common/MasterToolbarButtons";
 
 export default function DatasheetPage() {
   const [keyword1, setKeyword1] = useState("");
   const [keyword2, setKeyword2] = useState("");
+  const [debouncedKeyword1, setDebouncedKeyword1] = useState("");
+  const [debouncedKeyword2, setDebouncedKeyword2] = useState("");
   const [selectedBrand, setSelectedBrand] = useState("Semua");
   const [priceType, setPriceType] = useState("SATU_HARGA");
   const [sortBy, setSortBy] = useState("code");
@@ -25,6 +31,18 @@ export default function DatasheetPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+
+  useEffect(() => {
+    if (debouncedKeyword1 === keyword1 && debouncedKeyword2 === keyword2) return;
+    const t = setTimeout(() => {
+      setDebouncedKeyword1(keyword1);
+      setDebouncedKeyword2(keyword2);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [keyword1, keyword2, debouncedKeyword1, debouncedKeyword2]);
 
   // Brands list query
   const { data: brands = [] } = useQuery({
@@ -37,17 +55,93 @@ export default function DatasheetPage() {
 
   // Datasheet query
   const { data: resultData, isLoading, refetch } = useQuery({
-    queryKey: ["datasheet-items", keyword1, keyword2, selectedBrand, sortBy, sortDir, page, pageSize],
+    queryKey: ["datasheet-items", debouncedKeyword1, debouncedKeyword2, selectedBrand, priceType, sortBy, sortDir, page, pageSize],
     queryFn: async () => {
       let url = `/products?page=${page}&page_size=${pageSize}`;
-      if (keyword1) url += `&search=${encodeURIComponent(keyword1)}`;
-      if (keyword2) url += `&rack=${encodeURIComponent(keyword2)}`;
+      if (debouncedKeyword1) url += `&search=${encodeURIComponent(debouncedKeyword1)}`;
+      if (debouncedKeyword2) url += `&keyword2=${encodeURIComponent(debouncedKeyword2)}`;
       if (selectedBrand !== "Semua") url += `&brand_id=${selectedBrand}`;
+      if (priceType === "JUMLAH" || priceType === "LEVEL_HARGA") url += `&include_prices=true`;
       url += `&sort_by=${sortBy}&sort_dir=${sortDir}`;
       const res = await api.get(url);
       return res.data?.data || { items: [], total: 0 };
     },
   });
+
+  const showPrices = priceType !== "TANPA_HARGA";
+  const colSpan = showPrices ? 13 : 11;
+
+  const renderBuyPrice = (item: any) => {
+    const baseCode = item.base_unit?.code || "PCS";
+    const baseBuy = Number(item.purchase_price || 0);
+    if (priceType === "SATUAN") {
+      const rows = [
+        { label: baseCode, val: baseBuy },
+        ...((item.conversions || []) as any[])
+          .filter((c) => Number(c.multiplier) > 1)
+          .sort((a, b) => Number(a.multiplier) - Number(b.multiplier))
+          .map((c) => ({
+            label: c.from_unit?.code || c.from_unit?.name || "?",
+            val: Number(c.purchase_price) > 0 ? Number(c.purchase_price) : baseBuy * Number(c.multiplier),
+          })),
+      ];
+      return rows.map((r) => (
+        <div key={r.label} className="leading-tight">
+          <span className="text-slate-400 font-sans">{r.label}:</span> {formatCurrency(r.val)}
+        </div>
+      ));
+    }
+    return formatCurrency(baseBuy);
+  };
+
+  const renderSellPrice = (item: any) => {
+    const baseCode = item.base_unit?.code || "PCS";
+    const baseSell = Number(item.selling_price || 0);
+    if (priceType === "SATUAN") {
+      const rows = [
+        { label: baseCode, val: baseSell },
+        ...((item.conversions || []) as any[])
+          .filter((c) => Number(c.multiplier) > 1)
+          .sort((a, b) => Number(a.multiplier) - Number(b.multiplier))
+          .map((c) => ({
+            label: c.from_unit?.code || c.from_unit?.name || "?",
+            val: Number(c.selling_price) > 0 ? Number(c.selling_price) : baseSell * Number(c.multiplier),
+          })),
+      ];
+      return rows.map((r) => (
+        <div key={r.label} className="leading-tight">
+          <span className="text-slate-400 font-sans">{r.label}:</span> {formatCurrency(r.val)}
+        </div>
+      ));
+    }
+    if (priceType === "JUMLAH") {
+      const tiers = ((item.prices || []) as any[]).filter((p) => p.price_type === "JUMLAH");
+      if (tiers.length > 0) {
+        return tiers
+          .sort((a, b) => Number(a.min_qty) - Number(b.min_qty))
+          .map((p, idx) => (
+            <div key={idx} className="leading-tight">
+              <span className="text-slate-400 font-sans">&ge;{Number(p.min_qty)}:</span> {formatCurrency(p.price)}
+            </div>
+          ));
+      }
+      return <span className="text-slate-500">{formatCurrency(baseSell)}</span>;
+    }
+    if (priceType === "LEVEL_HARGA") {
+      const levels = ((item.prices || []) as any[]).filter((p) => p.price_type === "LEVEL");
+      if (levels.length > 0) {
+        return levels
+          .sort((a, b) => Number(a.tier_index) - Number(b.tier_index))
+          .map((p, idx) => (
+            <div key={idx} className="leading-tight">
+              <span className="text-slate-400 font-sans">L{p.tier_index}:</span> {formatCurrency(p.price)}
+            </div>
+          ));
+      }
+      return <span className="text-slate-500">L1: {formatCurrency(baseSell)}</span>;
+    }
+    return formatCurrency(baseSell);
+  };
 
   const items = resultData?.items || [];
   const total = resultData?.total || 0;
@@ -61,6 +155,30 @@ export default function DatasheetPage() {
 
   const handleToggleSort = () => {
     setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+  };
+
+  const handleExportExcel = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      const params = new URLSearchParams();
+      if (debouncedKeyword1) params.set("search", debouncedKeyword1);
+      if (debouncedKeyword2) params.set("keyword2", debouncedKeyword2);
+      if (selectedBrand !== "Semua") params.set("brand_id", selectedBrand);
+      params.set("price_type", priceType === "TANPA_HARGA" ? "SATU_HARGA" : priceType);
+      params.set("sort_by", sortBy);
+      params.set("sort_dir", sortDir);
+      const res = await api.get(`/products/datasheet/export?${params.toString()}`, {
+        responseType: "blob",
+      });
+      const cd = String(res.headers?.["content-disposition"] || "");
+      const m = cd.match(/filename="([^"]+)"/);
+      downloadBlob(res.data, m?.[1] || "datasheet-harga.xlsx");
+    } catch (e: any) {
+      alert("Gagal mengekspor Excel: " + (e?.response?.data?.message || e?.message || "Terjadi kesalahan"));
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -159,7 +277,7 @@ export default function DatasheetPage() {
           </div>
         </div>
 
-        {/* ROW 3: Urut Berdasar + Cari button + Total Found */}
+        {/* ROW 3: Urut Berdasar + Total Found */}
         <div className="flex flex-wrap items-end justify-between gap-3 pt-1 border-t border-slate-200">
           <div className="flex items-center gap-2">
             <div>
@@ -188,25 +306,32 @@ export default function DatasheetPage() {
                 </button>
               </div>
             </div>
-
-            <div className="pt-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setPage(1);
-                  refetch();
-                }}
-                className="px-4 py-1.5 bg-[#3b82f6] hover:bg-[#2563eb] text-white font-medium rounded text-xs shadow-2xs transition flex items-center gap-1.5"
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>Cari</span>
-              </button>
-            </div>
           </div>
 
-          <div className="text-right text-xs font-semibold text-slate-700">
-            Total data yang ditemukan :{" "}
-            <span className="text-sky-700 font-mono text-sm">{total.toLocaleString("id-ID")}</span>
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={isExporting}
+              className="h-7 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded text-[11px] flex items-center gap-1.5 shadow-2xs transition disabled:opacity-50"
+              title="Ekspor daftar harga sesuai filter & Tipe Harga aktif ke Excel (.xlsx)"
+            >
+              {isExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              <span>{isExporting ? "Mengekspor..." : "Export Excel"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsImportOpen(true)}
+              className="h-7 px-3 bg-sky-600 hover:bg-sky-700 text-white font-semibold rounded text-[11px] flex items-center gap-1.5 shadow-2xs transition"
+              title="Unggah file Excel hasil edit untuk update harga (dengan pratinjau)"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import Update Harga</span>
+            </button>
+            <div className="text-right text-xs font-semibold text-slate-700 pl-2">
+              Total data yang ditemukan :{" "}
+              <span className="text-sky-700 font-mono text-sm">{total.toLocaleString("id-ID")}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -226,8 +351,18 @@ export default function DatasheetPage() {
                 <th className="py-2 px-3 border-r border-slate-300">Rak</th>
                 <th className="py-2 px-2.5 border-r border-slate-300 text-center">Tipe Item</th>
                 <th className="py-2 px-2.5 border-r border-slate-300 text-center">Satuan</th>
-                <th className="py-2 px-3 border-r border-slate-300 text-right">Harga Pokok</th>
-                <th className="py-2 px-3 border-r border-slate-300 text-right">Harga Jual</th>
+                {showPrices && <th className="py-2 px-3 border-r border-slate-300 text-right">Harga Pokok</th>}
+                {showPrices && (
+                  <th className="py-2 px-3 border-r border-slate-300 text-right">
+                    {priceType === "SATUAN"
+                      ? "Harga Jual (Satuan)"
+                      : priceType === "JUMLAH"
+                      ? "Harga Jual (Jumlah)"
+                      : priceType === "LEVEL_HARGA"
+                      ? "Harga Jual (Level)"
+                      : "Harga Jual"}
+                  </th>
+                )}
                 <th className="py-2 px-3 border-r border-slate-300">Keterangan</th>
                 <th className="py-2 px-2.5 border-r border-slate-300 text-right">Poin</th>
               </tr>
@@ -235,14 +370,14 @@ export default function DatasheetPage() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={13} className="py-16 text-center text-slate-500">
+                  <td colSpan={colSpan} className="py-16 text-center text-slate-500">
                     <div className="w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
                     <span>Memuat datasheet...</span>
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className="py-16 text-center text-slate-400 font-medium">
+                  <td colSpan={colSpan} className="py-16 text-center text-slate-400 font-medium">
                     No data
                   </td>
                 </tr>
@@ -268,7 +403,12 @@ export default function DatasheetPage() {
                       {item.brand?.name || "-"}
                     </td>
                     <td className="py-1.5 px-3 border-r border-slate-200 text-slate-600">
-                      {item.rack || "-"}
+                      {(item.rack_units || []).length
+                        ? item.rack_units
+                            .filter((u: any) => u.rack)
+                            .map((u: any) => `${u.unit_name}: ${u.rack}`)
+                            .join(", ") || item.rack || "-"
+                        : item.rack || "-"}
                     </td>
                     <td className="py-1.5 px-2.5 border-r border-slate-200 text-center font-semibold text-slate-600">
                       {item.type === "BARANG" ? "INV" : item.type === "JASA" ? "SRV" : item.type || "INV"}
@@ -276,12 +416,16 @@ export default function DatasheetPage() {
                     <td className="py-1.5 px-2.5 border-r border-slate-200 text-center text-slate-600">
                       {item.base_unit?.code || "PCS"}
                     </td>
-                    <td className="py-1.5 px-3 border-r border-slate-200 text-right font-mono text-slate-700">
-                      {formatCurrency(item.purchase_price || 0)}
-                    </td>
-                    <td className="py-1.5 px-3 border-r border-slate-200 text-right font-mono font-semibold text-emerald-700">
-                      {formatCurrency(item.selling_price || 0)}
-                    </td>
+                    {showPrices && (
+                      <td className="py-1.5 px-3 border-r border-slate-200 text-right font-mono text-slate-700">
+                        {renderBuyPrice(item)}
+                      </td>
+                    )}
+                    {showPrices && (
+                      <td className="py-1.5 px-3 border-r border-slate-200 text-right font-mono font-semibold text-emerald-700">
+                        {renderSellPrice(item)}
+                      </td>
+                    )}
                     <td className="py-1.5 px-3 border-r border-slate-200 text-slate-500 truncate max-w-xs">
                       {item.notes || item.description || "-"}
                     </td>
@@ -327,11 +471,11 @@ export default function DatasheetPage() {
             />
           </div>
 
-          {/* Warning Note matching Screenshot 2 */}
-          <div className="p-2 bg-amber-50 border border-amber-200 text-amber-900 rounded text-[10.5px] flex items-center gap-1.5 flex-1 max-w-2xl">
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          {/* Datasheet informational note */}
+          <div className="p-2 bg-sky-50 border border-sky-200 text-sky-900 rounded text-[10.5px] flex items-center gap-1.5 flex-1 max-w-2xl">
+            <AlertCircle className="w-3.5 h-3.5 text-sky-600 shrink-0" />
             <span>
-              <strong>Penting :</strong> Kosongkan jenis Pajak jika tidak Menggunakan Perhitungan Baru. Contoh Perhitungan Baru : PPN 12% DPP 11/12, isi jenis pajak : 1112, pajak include : 12
+              <strong>Tips :</strong> Klik <strong>Export Excel</strong> → edit kolom harga di Excel → unggah lewat <strong>Import Update Harga</strong>. Gunakan <strong>Scan</strong> atau <strong>Kata Kunci 2</strong> untuk pencarian cepat.
             </span>
           </div>
         </div>
@@ -343,6 +487,12 @@ export default function DatasheetPage() {
         onClose={() => setIsScannerOpen(false)}
         onScan={handleBarcodeScanned}
         title="Scan Barcode Datasheet (Kamera HP / Scanner)"
+      />
+
+      {/* Import Update Harga Modal */}
+      <DatasheetImportModal
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
       />
     </div>
   );

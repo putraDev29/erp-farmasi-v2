@@ -195,33 +195,33 @@ func (h *SalesHandler) CreateSalesOrder(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
 
 	var req struct {
-		ID                  string     `json:"id"` // ID draf dari form web: dokumen SP sudah diunggah ke ID ini sebelum disimpan
-		WarehouseID         *uuid.UUID `json:"warehouse_id"`
-		CustomerID          *uuid.UUID `json:"customer_id"`
-		SalesRepID          *uuid.UUID `json:"sales_rep_id"`
-		Date                *time.Time `json:"date"`
-		ExpectedDate        *time.Time `json:"expected_date"`
-		Status              string     `json:"status"`
-		Type                string     `json:"type"`
-		Source              string     `json:"source"`
-		MarketplaceStore    string     `json:"marketplace_store"`
-		MarketplaceOrderNo  string     `json:"marketplace_order_no"`
-		Notes               string     `json:"notes"`
-		TaxPercent          float64    `json:"tax_percent"`
-		TaxInclude          bool       `json:"tax_include"`
-		Discount            float64    `json:"discount"`
-		DiscountPercent     float64    `json:"discount_percent"`
-		NotaDiscountPercent float64    `json:"nota_discount_percent"`
-		ShippingFee         float64    `json:"shipping_fee"`
-		PaidAmount          float64    `json:"paid_amount"` // DP / Uang Muka
-		CashAccountID       *uuid.UUID `json:"cash_account_id"`
-		CustomerSPNumber    string     `json:"customer_sp_number"`
-		CustomerSPDate      *time.Time `json:"customer_sp_date"`
-		DeliveryDate        *time.Time `json:"delivery_date"`
-		DeliveryMethod      string     `json:"delivery_method"`
-		CustomerSPType      string     `json:"customer_sp_type"`
-		PBFOriginInvoiceNo  string     `json:"pbf_origin_invoice_no"`
-		ComputerName        string     `json:"computer_name"`
+		ID                  string       `json:"id"` // ID draf dari form web: dokumen SP sudah diunggah ke ID ini sebelum disimpan
+		WarehouseID         *uuid.UUID   `json:"warehouse_id"`
+		CustomerID          *uuid.UUID   `json:"customer_id"`
+		SalesRepID          *uuid.UUID   `json:"sales_rep_id"`
+		Date                *time.Time   `json:"date"`
+		ExpectedDate        *time.Time   `json:"expected_date"`
+		Status              string       `json:"status"`
+		Type                string       `json:"type"`
+		Source              string       `json:"source"`
+		MarketplaceStore    string       `json:"marketplace_store"`
+		MarketplaceOrderNo  string       `json:"marketplace_order_no"`
+		Notes               string       `json:"notes"`
+		TaxPercent          float64      `json:"tax_percent"`
+		TaxInclude          bool         `json:"tax_include"`
+		Discount            float64      `json:"discount"`
+		DiscountPercent     float64      `json:"discount_percent"`
+		NotaDiscountPercent float64      `json:"nota_discount_percent"`
+		ShippingFee         float64      `json:"shipping_fee"`
+		PaidAmount          float64      `json:"paid_amount"` // DP / Uang Muka
+		CashAccountID       *uuid.UUID   `json:"cash_account_id"`
+		CustomerSPNumber    string       `json:"customer_sp_number"`
+		CustomerSPDate      *time.Time   `json:"customer_sp_date"`
+		DeliveryDate        *time.Time   `json:"delivery_date"`
+		DeliveryMethod      string       `json:"delivery_method"`
+		CustomerSPType      string       `json:"customer_sp_type"`
+		PBFOriginInvoiceNo  string       `json:"pbf_origin_invoice_no"`
+		ComputerName        string       `json:"computer_name"`
 		MergeOrderIDs       *[]uuid.UUID `json:"merge_order_ids"` // gabung pengiriman; kosong (tidak dikirim) = tidak diubah
 		Items               []struct {
 			ProductID   uuid.UUID  `json:"product_id" binding:"required"`
@@ -589,27 +589,27 @@ func (h *SalesHandler) UpdateSalesOrder(c *gin.Context) {
 	}
 
 	var req struct {
-		WarehouseID         *uuid.UUID `json:"warehouse_id"`
-		CustomerID          uuid.UUID  `json:"customer_id"`
-		SalesRepID          *uuid.UUID `json:"sales_rep_id"`
-		ExpectedDate        *time.Time `json:"expected_date"`
-		Notes               string     `json:"notes"`
-		Status              string     `json:"status"`
-		ProcessStatus       string     `json:"process_status"`
-		TaxPercent          float64    `json:"tax_percent"`
-		TaxInclude          bool       `json:"tax_include"`
-		Discount            float64    `json:"discount"`
-		DiscountPercent     float64    `json:"discount_percent"`
-		NotaDiscountPercent float64    `json:"nota_discount_percent"`
-		ShippingFee         float64    `json:"shipping_fee"`
-		PaidAmount          float64    `json:"paid_amount"`
-		CustomerSPNumber    string     `json:"customer_sp_number"`
-		CustomerSPDate      *time.Time `json:"customer_sp_date"`
-		DeliveryDate        *time.Time `json:"delivery_date"`
-		DeliveryMethod      string     `json:"delivery_method"`
-		CustomerSPType      string     `json:"customer_sp_type"`
-		PBFOriginInvoiceNo  string     `json:"pbf_origin_invoice_no"`
-		ComputerName        string     `json:"computer_name"`
+		WarehouseID         *uuid.UUID   `json:"warehouse_id"`
+		CustomerID          uuid.UUID    `json:"customer_id"`
+		SalesRepID          *uuid.UUID   `json:"sales_rep_id"`
+		ExpectedDate        *time.Time   `json:"expected_date"`
+		Notes               string       `json:"notes"`
+		Status              string       `json:"status"`
+		ProcessStatus       string       `json:"process_status"`
+		TaxPercent          float64      `json:"tax_percent"`
+		TaxInclude          bool         `json:"tax_include"`
+		Discount            float64      `json:"discount"`
+		DiscountPercent     float64      `json:"discount_percent"`
+		NotaDiscountPercent float64      `json:"nota_discount_percent"`
+		ShippingFee         float64      `json:"shipping_fee"`
+		PaidAmount          float64      `json:"paid_amount"`
+		CustomerSPNumber    string       `json:"customer_sp_number"`
+		CustomerSPDate      *time.Time   `json:"customer_sp_date"`
+		DeliveryDate        *time.Time   `json:"delivery_date"`
+		DeliveryMethod      string       `json:"delivery_method"`
+		CustomerSPType      string       `json:"customer_sp_type"`
+		PBFOriginInvoiceNo  string       `json:"pbf_origin_invoice_no"`
+		ComputerName        string       `json:"computer_name"`
 		MergeOrderIDs       *[]uuid.UUID `json:"merge_order_ids"` // gabung pengiriman; kosong (tidak dikirim) = tidak diubah
 		Items               []struct {
 			ProductID   uuid.UUID  `json:"product_id" binding:"required"`
@@ -972,7 +972,7 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 			PaymentStatus:       paymentStatus,
 			Subtotal:            so.Subtotal,
 			TaxPercent:          so.TaxPercent,
-		TaxInclude:          so.TaxInclude,
+			TaxInclude:          so.TaxInclude,
 			TaxAmount:           so.TaxAmount,
 			Discount:            so.Discount,
 			DiscountPercent:     so.DiscountPercent,
@@ -1011,9 +1011,9 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 				}
 				return "DIKIRIM"
 			}(),
-			AdminApprovedAt:    &now,
-			AdminApprovedBy:    &userID,
-			CreatedBy:          userID,
+			AdminApprovedAt: &now,
+			AdminApprovedBy: &userID,
+			CreatedBy:       userID,
 		}
 		if fulfillmentEnabled(tx, companyID) {
 			sale.FulfillmentStatus = ffWaitPick
@@ -1328,7 +1328,7 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 					SalesOrderID: it.SalesOrderID,
 					ProductID:    it.ProductID,
 					UnitID:       it.UnitID,
-					UnitWeight: it.UnitWeight,
+					UnitWeight:   it.UnitWeight,
 					Qty:          extraDb.Qty,
 					UnitPrice:    it.UnitPrice,
 					Discount:     discExtra,
@@ -1358,7 +1358,7 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 						SaleID:      *so.SaleInvoiceID,
 						ProductID:   it.ProductID,
 						UnitID:      it.UnitID,
-						UnitWeight: it.UnitWeight,
+						UnitWeight:  it.UnitWeight,
 						Qty:         db.Qty,
 						UnitPrice:   it.UnitPrice,
 						CostPrice:   cCost,
@@ -1982,7 +1982,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 					SaleID:      it.SaleID,
 					ProductID:   it.ProductID,
 					UnitID:      it.UnitID,
-					UnitWeight: it.UnitWeight,
+					UnitWeight:  it.UnitWeight,
 					Qty:         extraDb.Qty,
 					UnitPrice:   it.UnitPrice,
 					CostPrice:   costExtra,
@@ -2008,7 +2008,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 						SalesOrderID: *sale.SalesOrderID,
 						ProductID:    it.ProductID,
 						UnitID:       it.UnitID,
-						UnitWeight: it.UnitWeight,
+						UnitWeight:   it.UnitWeight,
 						Qty:          db.Qty,
 						UnitPrice:    it.UnitPrice,
 						Discount:     disc,
@@ -2440,7 +2440,7 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 					SaleID:      sale.ID,
 					ProductID:   it.ProductID,
 					UnitID:      it.UnitID,
-					UnitWeight: it.UnitWeight,
+					UnitWeight:  it.UnitWeight,
 					Qty:         db.Qty,
 					UnitPrice:   it.UnitPrice,
 					CostPrice:   itemCost,
@@ -3111,6 +3111,36 @@ func (h *SalesHandler) CreateSale(c *gin.Context) {
 			return
 		}
 		subtotal += (it.Qty * it.UnitPrice) - it.Discount
+	}
+
+	// Kasir dan POS hanya menjual satuan terkecil (eceran). Dus / box hanya lewat Faktur Penjualan.
+	if retailSale := strings.EqualFold(strings.TrimSpace(req.Channel), "KASIR") || (saleType == "POS" && !strings.EqualFold(strings.TrimSpace(req.Channel), "FAKTUR")); retailSale {
+		ids := make([]uuid.UUID, 0, len(req.Items))
+		for _, it := range req.Items {
+			ids = append(ids, it.ProductID)
+		}
+		var prods []struct {
+			ID         uuid.UUID
+			Name       string
+			BaseUnitID *uuid.UUID
+		}
+		if err := tx.Table("products").Select("id, name, base_unit_id").Where("id IN ? AND company_id = ?", ids, companyID).Scan(&prods).Error; err != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal memeriksa satuan item", err.Error())
+			return
+		}
+		base := make(map[uuid.UUID]*uuid.UUID, len(prods))
+		name := make(map[uuid.UUID]string, len(prods))
+		for _, p := range prods {
+			base[p.ID], name[p.ID] = p.BaseUnitID, p.Name
+		}
+		for _, it := range req.Items {
+			if b := base[it.ProductID]; b != nil && *b != it.UnitID {
+				tx.Rollback()
+				utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("%s dijual di kasir hanya dalam satuan eceran (satuan terkecil). Satuan box/dus dijual lewat Faktur Penjualan", name[it.ProductID]), nil)
+				return
+			}
+		}
 	}
 
 	taxAmount, taxAddOn := salesTax(subtotal-req.Discount, req.TaxPercent, req.TaxInclude)

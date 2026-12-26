@@ -132,7 +132,9 @@ func PostDoubleEntryJournal(tx *gorm.DB, params JournalPostParams) (*models.Jour
 	return &journal, nil
 }
 
-// GetAccountRealBalance calculates the actual current balance from all posted journal entries
+// GetAccountRealBalance menghitung saldo akun saat ini dengan aturan yang SAMA seperti SyncAllAccountBalances:
+// jurnal POSTED ditambah saldo awal (initial_balance_entries) bila akun itu belum punya jurnal INITIAL_BALANCE.
+// Tanpa saldo awal, kas/bank yang saldonya berasal dari menu Saldo Awal Perkiraan terbaca Rp 0 dan pembayaran ditolak.
 func GetAccountRealBalance(tx *gorm.DB, accountID uuid.UUID) float64 {
 	var acc models.Account
 	if err := tx.First(&acc, "id = ?", accountID).Error; err != nil {
@@ -144,8 +146,27 @@ func GetAccountRealBalance(tx *gorm.DB, accountID uuid.UUID) float64 {
 	}
 	tx.Model(&models.JournalEntry{}).
 		Select("COALESCE(SUM(debit), 0) as debit, COALESCE(SUM(credit), 0) as credit").
-		Where("account_id = ? AND deleted_at IS NULL", accountID).
+		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+		Where("journal_entries.account_id = ? AND journal_entries.deleted_at IS NULL AND journals.status = 'POSTED' AND journals.deleted_at IS NULL", accountID).
 		Scan(&res)
+
+	var saLines int64
+	tx.Model(&models.JournalEntry{}).
+		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
+		Where("journal_entries.account_id = ? AND journals.ref_type = 'INITIAL_BALANCE' AND journals.status = 'POSTED' AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL", accountID).
+		Count(&saLines)
+	if saLines == 0 {
+		var init struct {
+			Debit  float64
+			Credit float64
+		}
+		tx.Table("initial_balance_entries").
+			Select("COALESCE(SUM(debit), 0) as debit, COALESCE(SUM(credit), 0) as credit").
+			Where("company_id = ? AND account_id = ? AND type = 'ACCOUNT' AND deleted_at IS NULL", acc.CompanyID, accountID).
+			Scan(&init)
+		res.Debit += init.Debit
+		res.Credit += init.Credit
+	}
 
 	if acc.NormalBalance == "CREDIT" {
 		return res.Credit - res.Debit
@@ -298,7 +319,6 @@ func ResolveSettingAccountCode(tx *gorm.DB, companyID uuid.UUID, settingKey stri
 
 	return defaultCode
 }
-
 
 // InventoryAccountCode akun persediaan sesuai pengaturan unit (setiap unit bisa punya kode berbeda).
 func InventoryAccountCode(tx *gorm.DB, companyID uuid.UUID) string {

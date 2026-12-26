@@ -122,13 +122,13 @@ func (h *MasterHandler) GetUnitWeights(c *gin.Context) {
 		}
 	}
 	rows := []struct {
-		ProductID uuid.UUID  `json:"product_id"`
-		UnitID    *uuid.UUID `json:"unit_id"` // kosong = berat satuan terkecil
-		Weight    float64    `json:"weight"`
-		Length     float64 `json:"length"` // cm, satuan terkecil
-		Width      float64 `json:"width"`
-		Height     float64 `json:"height"`
-		Multiplier float64 `json:"multiplier"` // isi satuan ini
+		ProductID  uuid.UUID  `json:"product_id"`
+		UnitID     *uuid.UUID `json:"unit_id"` // kosong = berat satuan terkecil
+		Weight     float64    `json:"weight"`
+		Length     float64    `json:"length"` // cm, satuan terkecil
+		Width      float64    `json:"width"`
+		Height     float64    `json:"height"`
+		Multiplier float64    `json:"multiplier"` // isi satuan ini
 	}{}
 	if len(ids) > 0 {
 		companyID := c.MustGet("company_id").(uuid.UUID)

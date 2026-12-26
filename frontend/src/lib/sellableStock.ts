@@ -2,14 +2,17 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
+export interface UnitOption { unit_id: string; name: string; multiplier: number; selling_price: number }
+
 // Stok satu obat di satu gudang, dalam satuan dasar. available = stock - held (ditahan nota di Picker/Checker) - expired (lewat ED atau dikarantina).
-interface SellableStock {
+export interface SellableStock {
   product_id: string;
   stock: number;
   held: number;
   expired?: number;
   available: number;
   units: Record<string, number>; // isi satuan dasar per satuan lain
+  unit_options?: UnitOption[]; // satuan yang boleh dipilih di baris (dasar + konversi), urut dari terkecil
 }
 
 type Line = { product_id: string; unit_id: string; qty: number };
@@ -116,5 +119,8 @@ export function useStockLimit<T extends StockRow>(opts: {
     return false;
   };
 
-  return { itemsRef, isOver, limitQty, checkRow, checkAdd, checkAll };
+  /** Pilihan satuan per obat (dari server), untuk kolom Satuan di baris. */
+  const unitOptions = (productId: string): UnitOption[] => data?.[productId]?.unit_options || [];
+
+  return { itemsRef, isOver, limitQty, checkRow, checkAdd, checkAll, unitOptions };
 }

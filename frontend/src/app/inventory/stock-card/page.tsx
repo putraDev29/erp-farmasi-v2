@@ -18,6 +18,7 @@ import {
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { BarcodeScannerModal } from "@/components/common/BarcodeScannerModal";
 import { BarcodeImage } from "@/components/common/BarcodeImage";
+import { openTablePdf } from "@/lib/tablePdf";
 
 /** Label tipe transaksi kartu stok (Bahasa Indonesia). */
 const DOC_TYPE_LABEL: Record<string, string> = {
@@ -128,7 +129,7 @@ export default function StockCardPage() {
   }, [products, selectedProduct]);
 
   // Stock movements query
-  const { data: rawMovements = [], isLoading, refetch } = useQuery({
+  const { data: rawMovements = [], isLoading } = useQuery({
     queryKey: ["stock-movements", selectedProduct?.id, warehouseID],
     queryFn: async () => {
       if (!selectedProduct?.id) return [];
@@ -309,6 +310,46 @@ export default function StockCardPage() {
       return `/inventory/opname?search=${encodeURIComponent(docNo)}`;
     }
     return null;
+  };
+
+  // Cetak langsung PDF dari baris yang sedang tampil (periode, gudang, dan urutan sama dengan layar).
+  const printPdf = () => {
+    const warehouseLabel = isAllWarehouse
+      ? "Semua gudang"
+      : (warehouses as any[]).find((w) => String(w.id) === String(warehouseID))?.name || "-";
+    const monthLabel = selectedMonth ? months.find((m) => m.value === selectedMonth)?.label || selectedMonth : "Semua bulan";
+    void openTablePdf({
+      title: "Kartu Stok",
+      subtitle: `Obat: ${selectedProduct?.name || "-"} (${selectedProduct?.base_unit?.code || "PCS"})  |  Gudang: ${warehouseLabel}  |  Periode: ${monthLabel} ${selectedYear}\nSaldo awal ${saldoAwal.toFixed(2)}  |  Masuk ${totalMasuk.toFixed(2)}  |  Keluar ${totalKeluar.toFixed(2)}  |  Saldo akhir ${saldoAkhir.toFixed(2)}`,
+      footer: `Kartu Stok ${selectedProduct?.name || ""}`,
+      landscape: true,
+      columns: [
+        { title: "No Transaksi", weight: 2.2 },
+        { title: "Batch", weight: 1.3 },
+        { title: "ED", weight: 1.1 },
+        { title: "Gudang", weight: 1.5 },
+        { title: "Tanggal", weight: 1.5 },
+        { title: "Tipe", weight: 1.4 },
+        { title: "Keterangan", weight: 3 },
+        { title: "Masuk", weight: 1, align: "R" },
+        { title: "Keluar", weight: 1, align: "R" },
+        { title: "Saldo", weight: 1.1, align: "R" },
+        { title: "Supplier/Pelanggan", weight: 2.2 },
+      ],
+      rows: (movements as any[]).map((m) => [
+        m.doc_no || "-",
+        realBatch(m.batch_number) || "-",
+        m.expired_date ? formatDateOnly(m.expired_date) : "-",
+        m.warehouse?.name || m.branch?.name || "UTAMA",
+        formatDate(m.created_at),
+        docTypeLabel(m.doc_type),
+        m.notes || "-",
+        m.movement_type === "IN" ? Number(m.qty || 0).toFixed(2) : "-",
+        m.movement_type === "OUT" ? Number(m.qty || 0).toFixed(2) : "-",
+        Number(m._saldo || 0).toFixed(2),
+        m.party_name || "-",
+      ]),
+    });
   };
 
   // Open transaction in the same tab without opening new tab
@@ -498,15 +539,7 @@ export default function StockCardPage() {
           <div className="md:col-span-6 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => refetch()}
-              className="h-6 px-3 bg-[#009b62] hover:bg-[#008754] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 cursor-pointer"
-            >
-              <span>Proses</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => window.print()}
+              onClick={printPdf}
               className="h-6 px-2.5 bg-[#9faab5] hover:bg-[#8e9aa5] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 cursor-pointer"
             >
               <Printer className="w-3 h-3 stroke-[2.4]" />

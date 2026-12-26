@@ -1,6 +1,6 @@
 "use client";
 
-import { useDimensions } from "@/components/common/Dimension";
+import { fmtVolume, useDimensions } from "@/components/common/Dimension";
 import { useGoBack } from "@/lib/navigation";
 import React, { useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -254,7 +254,6 @@ export default function SalesInvoicePrintPage() {
                 <th className="py-1 px-1 w-44">Batch/ED</th>
                 <th className="py-1 px-1 w-12 text-right">Jml</th>
                 <th className="py-1 px-1 w-12 text-center">Satuan</th>
-                <th className="py-1 px-1 w-28 text-center">Dimensi</th>
                 <th className="py-1 px-1 w-24 text-right">Harga</th>
                 <th className="py-1 px-1 w-14 text-right">Pot</th>
                 <th className="py-1 px-1 w-28 text-right">Total</th>
@@ -281,7 +280,6 @@ export default function SalesInvoicePrintPage() {
                       <td className="py-0.5 px-1 text-center uppercase">
                         {item.unit?.name || item.unit?.code || "-"}
                       </td>
-                      <td className="py-0.5 px-1 text-center whitespace-nowrap">{dims.label(item) || "-"}</td>
                       <td className="py-0.5 px-1 text-right">{formatDotMatrixNum(item.unit_price)}</td>
                       <td className="py-0.5 px-1 text-right">{formatDotMatrixNum(item.discount || 0)}</td>
                       <td className="py-0.5 px-1 text-right font-medium">{formatDotMatrixNum(lineTotal)}</td>
@@ -290,7 +288,7 @@ export default function SalesInvoicePrintPage() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={9} className="text-center py-4 text-slate-400">
+                  <td colSpan={8} className="text-center py-4 text-slate-400">
                     Tidak ada rincian item obat.
                   </td>
                 </tr>
@@ -372,6 +370,20 @@ export default function SalesInvoicePrintPage() {
             <div className="font-bold">
               KET : {sale.notes ? sale.notes.toUpperCase() : "-"}
             </div>
+            {/* Dimensi barang cukup di keterangan bawah, tidak di tiap baris item */}
+            {(() => {
+              const known = (sale.items || [])
+                .map((it: any) => ({ name: it.product?.name || "", label: dims.label(it) }))
+                .filter((d: { name: string; label: string }) => d.name && d.label);
+              if (!known.length && dims.volume <= 0) return null;
+              return (
+                <div className="font-bold">
+                  DIMENSI : {known.map((d: { name: string; label: string }) => `${d.name.toUpperCase()} ${d.label}`).join("; ") || "-"}
+                  {dims.volume > 0 && ` • TOTAL VOLUME ${fmtVolume(dims.volume).toUpperCase()}`}
+                  {dims.missing > 0 && ` (${dims.missing} ITEM DIMENSI BELUM DIISI)`}
+                </div>
+              );
+            })()}
             <div className="italic">*Wajib di TTD dan Nama Picker dan Checker</div>
             <div className="font-mono text-slate-700">
               {formatDateTime(sale.printed_at || sale.date)} {sale.user?.username || ""}

@@ -192,6 +192,12 @@ func MigrateDB(db *gorm.DB) error {
 		&models.CustomerVisit{},
 		&models.UnitRack{},
 		&models.RackStock{},
+		&models.RackTask{},
+		&models.RackMovementLog{},
+		&models.RackStockAlert{},
+		&models.RackLocation{},
+		&models.RackTaskScan{},
+		&models.OpenBoxRemainder{},
 		&models.CustomerSalesLog{},
 		// Persetujuan owner & WhatsApp
 		&models.WaSetting{},

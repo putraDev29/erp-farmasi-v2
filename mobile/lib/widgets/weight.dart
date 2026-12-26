@@ -14,12 +14,12 @@ String fmtWeight(double gram) => gram < 1000
     : '${NumberFormat('#,##0.###', 'id_ID').format(gram / 1000)} kg';
 
 /// Berat satu baris: qty × berat 1 satuan.
-String lineWeightText(double qty, double unitWeight) => unitWeight > 0 ? fmtWeight(qty * unitWeight) : 'berat belum diisi';
+String lineWeightText(double qty, double unitWeight) => unitWeight > 0 ? fmtWeight(qty * unitWeight) : 'belum diisi';
 
 /// Total berat dokumen; [missing] = jumlah item yang beratnya belum diisi di master.
 String totalWeightText(double total, int missing) => total <= 0
-    ? (missing > 0 ? 'berat belum diisi' : '-')
-    : '${fmtWeight(total)}${missing > 0 ? ' ($missing item berat belum diisi)' : ''}';
+    ? (missing > 0 ? 'belum diisi' : '-')
+    : '${fmtWeight(total)}${missing > 0 ? ' ($missing item belum diisi)' : ''}';
 
 /// "2,5" → 2.5; kosong / tidak valid → null
 double? parseKg(String v) {

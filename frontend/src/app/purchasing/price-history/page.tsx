@@ -25,13 +25,16 @@ export default function PurchasePriceHistoryPage() {
   // Filters matching Screenshot 5
   const [itemFrom, setItemFrom] = useState("");
   const [itemTo, setItemTo] = useState("");
+  const fmtLocalDate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
-    d.setDate(1); // 1st of current month
-    return d.toISOString().split("T")[0];
+    d.setDate(1); // 1st of current month (local timezone)
+    return fmtLocalDate(d);
   });
   const [endDate, setEndDate] = useState(() => {
-    return new Date().toISOString().split("T")[0];
+    return fmtLocalDate(new Date());
   });
   const [selectedSupplier, setSelectedSupplier] = useState<any>(null);
 

@@ -471,7 +471,7 @@ export default function JournalsPage() {
       {/* MODAL TAMBAH JURNAL MANUAL */}
       {manualModalOpen && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3 select-none">
-          <div className="bg-white rounded shadow-xl w-full max-w-2xl overflow-hidden border border-slate-300">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-5xl border border-slate-300 text-xs">
             <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-200 bg-slate-50 font-bold text-xs text-slate-800">
               <span>Tambah Jurnal Manual</span>
               <button
@@ -483,7 +483,7 @@ export default function JournalsPage() {
               </button>
             </div>
 
-            <div className="p-3 space-y-2.5 text-[11px]">
+            <div className="p-4 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-slate-600 font-semibold mb-0.5">Tanggal :</label>
@@ -491,7 +491,7 @@ export default function JournalsPage() {
                     type="date"
                     value={manualDate}
                     onChange={(e) => setManualDate(e.target.value)}
-                    className="w-full h-6 px-2 border border-slate-300 rounded text-[11px]"
+                    className="w-full h-8 px-2 border border-slate-300 rounded text-xs"
                   />
                 </div>
                 <div>
@@ -501,7 +501,7 @@ export default function JournalsPage() {
                     value={manualDesc}
                     onChange={(e) => setManualDesc(e.target.value)}
                     placeholder="Contoh: Jurnal penyesuaian akhir bulan..."
-                    className="w-full h-6 px-2 border border-slate-300 rounded text-[11px]"
+                    className="w-full h-8 px-2 border border-slate-300 rounded text-xs"
                   />
                 </div>
               </div>
@@ -511,7 +511,7 @@ export default function JournalsPage() {
                 <table className="w-full text-left text-[11px] border-collapse whitespace-nowrap">
                   <thead className="bg-[#f8fafc] text-slate-700 font-bold border-b border-slate-300 h-6">
                     <tr>
-                      <th className="py-0.5 px-2 border-r border-slate-200 w-56">Kode / Nama Akun</th>
+                      <th className="py-1 px-2 border-r border-slate-200 w-[26rem]">Kode / Nama Akun</th>
                       <th className="py-0.5 px-2 border-r border-slate-200">Keterangan</th>
                       <th className="py-0.5 px-2 border-r border-slate-200 text-right w-28">Debet</th>
                       <th className="py-0.5 px-2 text-right w-28">Kredit</th>
@@ -520,7 +520,7 @@ export default function JournalsPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
                     {manualEntries.map((row, idx) => (
-                      <tr key={idx} className="h-7">
+                      <tr key={idx} className="h-10">
                         <td className="py-0.5 px-1.5 border-r border-slate-200">
                           <SearchableAccountSelect
                             accounts={leafAccounts}
@@ -531,6 +531,7 @@ export default function JournalsPage() {
                               setManualEntries(copy);
                             }}
                             placeholder="Select / Cari Akun..."
+                            buttonClassName="!h-8 !text-xs"
                           />
                         </td>
                         <td className="py-0.5 px-1.5 border-r border-slate-200">
@@ -543,7 +544,7 @@ export default function JournalsPage() {
                               setManualEntries(copy);
                             }}
                             placeholder="Keterangan..."
-                            className="w-full h-6 px-2 border border-slate-300 rounded text-[11px]"
+                            className="w-full h-8 px-2 border border-slate-300 rounded text-xs"
                           />
                         </td>
                         <td className="py-0.5 px-1.5 border-r border-slate-200 text-right">
@@ -557,7 +558,7 @@ export default function JournalsPage() {
                               setManualEntries(copy);
                             }}
                             placeholder="0.00"
-                            className="w-full h-6 px-2 border border-slate-300 rounded text-right font-mono text-[11px]"
+                            className="w-full h-8 px-2 border border-slate-300 rounded text-right font-mono text-xs"
                           />
                         </td>
                         <td className="py-0.5 px-1.5 text-right">
@@ -571,7 +572,7 @@ export default function JournalsPage() {
                               setManualEntries(copy);
                             }}
                             placeholder="0.00"
-                            className="w-full h-6 px-2 border border-slate-300 rounded text-right font-mono text-[11px]"
+                            className="w-full h-8 px-2 border border-slate-300 rounded text-right font-mono text-xs"
                           />
                         </td>
                         <td className="py-0.5 px-1 text-center">

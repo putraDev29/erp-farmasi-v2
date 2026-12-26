@@ -43,6 +43,7 @@ import { DetailItemModal } from "./DetailItemModal";
 import { IncludeBiayaModal } from "./IncludeBiayaModal";
 import { CariPesananModal } from "./CariPesananModal";
 import { BuktiPembayaranModal } from "./BuktiPembayaranModal";
+import { DokumenSPModal } from "./DokumenSPModal";
 import { InvoiceDocumentsModal, InvoiceDeductionsPanel } from "@/components/common/InvoiceDocumentsModal";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
@@ -53,6 +54,7 @@ import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHe
 import { useFormDraft } from "@/lib/formDraft";
 import { FormWeight } from "@/components/common/Weight";
 import { useUnchanged } from "@/lib/useUnchanged";
+import { useProductUnits } from "@/lib/productUnits";
 
 export interface InvoiceItemRow {
   product_id: string;
@@ -190,6 +192,25 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
 
   // Table items state
   const [items, setItems] = useState<InvoiceItemRow[]>([]);
+  // Pilihan satuan tiap obat (satuan dasar + konversi) untuk kolom Satuan
+  const unitOptionsOf = useProductUnits(items.map((it) => it.product_id));
+  // Ganti satuan beli (Tablet / Strip / Box): harga beli mengikuti satuan baru; server membagi harga dengan isi satuan untuk HPP.
+  const handleChangeUnit = (index: number, unitId: string) => {
+    setItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== index) return row;
+        const opts = unitOptionsOf(row.product_id);
+        const next = opts.find((o) => o.unit_id === unitId);
+        if (!next) return row;
+        const curMult = opts.find((o) => o.unit_id === row.unit_id)?.multiplier || 1;
+        const basePrice = row.unit_price / curMult;
+        const price = next.purchase_price && next.purchase_price > 0 ? next.purchase_price : Math.round(basePrice * next.multiplier * 100) / 100;
+        const base = row.qty * price;
+        const disc = (base * (row.discount_percent || 0)) / 100;
+        return { ...row, unit_id: next.unit_id, unit_name: next.name, unit_price: price, line_total: Math.max(0, base - disc) };
+      })
+    );
+  };
   // Urutan tampilan item terpilih (klik kolom Kode / Nama)
   const { order: itemOrder, sort: itemSort, toggle: toggleItemSort } = useItemSortOrder(items);
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
@@ -323,6 +344,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
 
   // Query linked PO detail if invoice is linked to a PO
   const linkedPoId = existingInvoice?.purchase_order_id || urlPoId;
+  const [isSPOpen, setIsSPOpen] = useState(false);
   const { data: linkedPO } = useQuery({
     queryKey: ["linked-po-detail", linkedPoId],
     queryFn: async () => {
@@ -581,7 +603,9 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
 
   // Add Item from CariItemModal
   const handleItemChosen = (product: any) => {
-    const existingIndex = items.findIndex((it) => it.product_id === product.id);
+    const existingIndex = items.findIndex(
+      (it) => it.product_id === product.id && (!it.unit_id || !product.base_unit_id || it.unit_id === product.base_unit_id)
+    );
     if (existingIndex >= 0) {
       const updated = [...items];
       updated[existingIndex].qty += 1;
@@ -1354,7 +1378,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       </div>
 
       {/* 3. Middle Area: Table + Right Detail Item Card */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-1.5 flex-1 min-h-[190px] overflow-hidden">
+      <div className="grid grid-cols-1 md:grid-cols-12 md:grid-rows-[minmax(0,1fr)] gap-1.5 flex-1 min-h-[190px] overflow-hidden">
         {/* Main Item Table (col-9.5) */}
         <div className="md:col-span-9 lg:col-span-10 border border-slate-300 rounded overflow-hidden flex flex-col bg-white">
           <div className="flex-1 overflow-x-auto overflow-y-auto">
@@ -1414,8 +1438,24 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                         <td className="py-0.5 px-2 text-right font-mono font-semibold border-r border-slate-200 text-slate-900">
                           {Number(it.qty || 0).toFixed(2)}
                         </td>
-                        <td className="py-0.5 px-1.5 text-center border-r border-slate-200">
-                          {it.unit_name}
+                        <td className="py-0.5 px-1 text-center border-r border-slate-200">
+                          {!isVerifiedByAdmin && unitOptionsOf(it.product_id).length > 1 ? (
+                            <select
+                              value={it.unit_id}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => handleChangeUnit(idx, e.target.value)}
+                              title="Pilih satuan beli. Stok masuk dan label ED mengikuti satuan ini."
+                              className="h-5 max-w-[110px] px-0.5 border border-slate-300 rounded text-[10.5px] bg-white focus:outline-none focus:border-sky-500"
+                            >
+                              {unitOptionsOf(it.product_id).map((o) => (
+                                <option key={o.unit_id} value={o.unit_id}>
+                                  {o.multiplier > 1 ? `${o.name} (${o.multiplier})` : o.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            it.unit_name
+                          )}
                         </td>
                         <td className="py-0.5 px-2 border-r border-slate-200 text-center whitespace-nowrap text-slate-600">{dims.label(it) || "-"}</td>
                         <td className="py-0.5 px-1 text-right font-mono border-r border-slate-200">
@@ -1459,7 +1499,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         </div>
 
         {/* Right Detail Card matching Screenshot 1 */}
-        <div className="md:col-span-3 lg:col-span-2 border border-slate-300 rounded bg-white p-2 flex flex-col justify-between text-[11px] overflow-y-auto">
+        <div className="md:col-span-3 lg:col-span-2 border border-slate-300 rounded bg-white p-2 flex flex-col justify-between text-[11px] overflow-y-auto min-h-0">
           <div>
             <h3 className="font-bold text-slate-700 border-b border-slate-200 pb-1 mb-1.5 text-[11.5px]">
               Detail Item Terpilih
@@ -2000,12 +2040,20 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             <span>Hapus</span>
           </button>
 
+          {!(urlPoId && !isEdit) && (
+          <>
           {/* [🖨️ Cetak] */}
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => {
+              if (!linkedPoId) {
+                alert("Pembelian ini tidak terhubung ke Pesanan Pembelian, jadi Surat Pesanan (SP) tidak tersedia.");
+                return;
+              }
+              setIsSPOpen(true);
+            }}
             className="h-6 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded text-[11px] flex items-center gap-1 shadow-2xs transition active:scale-95 cursor-pointer"
-            title="Cetak Faktur Pembelian"
+            title="Cetak Surat Pesanan (SP)"
           >
             <Printer className="w-3 h-3" />
             <span>Cetak</span>
@@ -2060,6 +2108,8 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             <span>Bayar</span>
           </button>
 
+          </>
+          )}
           {/* Riwayat Pembayaran & Dokumen (hanya untuk faktur yang sudah tersimpan) */}
           {isEdit && invoiceId && (
             <>
@@ -2128,6 +2178,13 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       {/* MODALS */}
       {/* ========================================================= */}
 
+      <DokumenSPModal
+        isOpen={isSPOpen}
+        onClose={() => setIsSPOpen(false)}
+        orderId={linkedPoId || null}
+        poData={{}}
+      />
+
       <BuktiPembayaranModal
         isOpen={isRiwayatPembayaranOpen}
         onClose={() => setIsRiwayatPembayaranOpen(false)}
@@ -2167,6 +2224,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
         supplierCode={selectedSupplier?.code || ""}
         defaultWarehouseId={warehouseId}
         spType={spType}
+        pickUnit
       />
 
       {/* MODAL 3: DETAIL ITEM EDIT (Screenshot 2) */}

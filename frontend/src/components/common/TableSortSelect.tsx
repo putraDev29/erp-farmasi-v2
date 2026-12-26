@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import { ArrowUpDown } from "lucide-react";
 
 export type StandardSortValue =
   | "created_at_desc"
@@ -46,11 +45,11 @@ export const TableSortSelect: React.FC<TableSortSelectProps> = ({
           {label}
         </label>
       )}
-      <div className="relative flex-1 min-w-[210px]">
+      <div className="relative flex-1 min-w-0">
         <select
           value={value}
           onChange={(e) => onChange(e.target.value as StandardSortValue)}
-          className={`w-full h-6 px-2 pr-6 py-0 border border-slate-300 rounded text-slate-800 text-xs focus:outline-none focus:border-emerald-500 bg-white font-medium shadow-2xs truncate cursor-pointer ${
+          className={`w-full h-6 px-2 py-0 border border-slate-300 rounded text-slate-800 text-xs focus:outline-none focus:border-emerald-500 bg-white font-medium shadow-2xs truncate cursor-pointer ${
             compact ? "h-6 text-[11px]" : "h-6 text-xs"
           }`}
           title="Pengurutan data tabel"
@@ -61,9 +60,6 @@ export const TableSortSelect: React.FC<TableSortSelectProps> = ({
           <option value="name_asc">4. {nameLabel} (A - Z)</option>
           <option value="name_desc">5. {nameLabel} (Z - A)</option>
         </select>
-        <div className="absolute right-2 top-1.5 pointer-events-none text-slate-400">
-          <ArrowUpDown className="w-3 h-3" />
-        </div>
       </div>
     </div>
   );

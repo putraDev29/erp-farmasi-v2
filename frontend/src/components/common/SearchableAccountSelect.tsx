@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { Search, ChevronDown, X, Check } from "lucide-react";
 
 export interface AccountOption {
@@ -72,6 +73,8 @@ export const SearchableAccountSelect: React.FC<SearchableAccountSelectProps> = (
   const [highlightIndex, setHighlightIndex] = useState(0);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; flip: boolean } | null>(null);
   const inputSearchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -140,6 +143,28 @@ export const SearchableAccountSelect: React.FC<SearchableAccountSelectProps> = (
     );
   }, [normalizedAccounts, search]);
 
+  // Daftar ditampilkan lewat portal (fixed) agar tidak terpotong popup/tabel; posisinya mengikuti tombol pemilih.
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      setPos(null);
+      return;
+    }
+    const update = () => {
+      const r = containerRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const below = window.innerHeight - r.bottom;
+      const flip = below < 300 && r.top > below;
+      setPos({ top: flip ? r.top : r.bottom, left: Math.max(4, Math.min(r.left, window.innerWidth - 292)), width: r.width, flip });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [isOpen]);
+
   // Focus search input when dropdown opens
   useEffect(() => {
     if (isOpen) {
@@ -154,7 +179,8 @@ export const SearchableAccountSelect: React.FC<SearchableAccountSelectProps> = (
   // Close on outside click
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const t = e.target as Node;
+      if (containerRef.current && !containerRef.current.contains(t) && !dropdownRef.current?.contains(t)) {
         setIsOpen(false);
       }
     };
@@ -265,10 +291,11 @@ export const SearchableAccountSelect: React.FC<SearchableAccountSelectProps> = (
       </button>
 
       {/* Dropdown Menu */}
-      {isOpen && (
+      {isOpen && pos && createPortal(
         <div
-          className={`absolute left-0 top-full mt-1 w-full min-w-[280px] max-w-md bg-white border border-slate-300 rounded shadow-xl z-50 overflow-hidden flex flex-col text-xs animate-in fade-in-50 zoom-in-95 duration-100 ${dropdownClassName}`}
-          style={{ zIndex: 9999 }}
+          ref={dropdownRef}
+          className={`min-w-[280px] max-w-[min(32rem,95vw)] bg-white border border-slate-300 rounded shadow-xl z-50 overflow-hidden flex flex-col text-xs animate-in fade-in-50 zoom-in-95 duration-100 ${dropdownClassName}`}
+          style={{ position: "fixed", left: pos.left, width: Math.max(pos.width, 280), zIndex: 99999, ...(pos.flip ? { bottom: window.innerHeight - pos.top + 4 } : { top: pos.top + 4 }) }}
         >
           {/* Search Box Header */}
           <div className="p-1.5 bg-slate-50 border-b border-slate-200">
@@ -356,7 +383,7 @@ export const SearchableAccountSelect: React.FC<SearchableAccountSelectProps> = (
             <span className="text-slate-400">Tekan Enter untuk memilih</span>
           </div>
         </div>
-      )}
+        , document.body)}
     </div>
   );
 };

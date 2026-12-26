@@ -13,6 +13,8 @@ class CustomTextField extends StatelessWidget {
   final bool enabled;
   final int maxLines;
   final void Function(String)? onChanged;
+  final TextInputAction? textInputAction;
+  final void Function(String)? onSubmitted;
 
   const CustomTextField({
     super.key,
@@ -27,6 +29,8 @@ class CustomTextField extends StatelessWidget {
     this.enabled = true,
     this.maxLines = 1,
     this.onChanged,
+    this.textInputAction,
+    this.onSubmitted,
   });
 
   @override
@@ -51,6 +55,8 @@ class CustomTextField extends StatelessWidget {
           enabled: enabled,
           maxLines: maxLines,
           onChanged: onChanged,
+          textInputAction: textInputAction,
+          onFieldSubmitted: onSubmitted,
           style: const TextStyle(
             fontSize: 12.5,
             color: AppTheme.textPrimary,

@@ -24,6 +24,7 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
   String _selectedFilter = 'MENUNGGU_PENERIMAAN';
   String _searchQuery = '';
   int _days = 1;
+  bool _openingPurchase = false;
   StreamSubscription<FulfillmentEvent>? _sub;
 
   @override
@@ -72,7 +73,7 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
 
   bool _inPeriod(PurchaseModel p) {
     // Faktur yang masih menunggu verifikasi selalu tampil (tugas belum selesai)
-    if (p.verificationStatus == 'MENUNGGU_PENERIMAAN') return true;
+    if (p.verificationStatus == 'MENUNGGU_PENERIMAAN' || p.isWarehouseInProgress) return true;
     final d = DateTime.tryParse(p.warehouseVerifiedAt ?? p.date)?.toLocal();
     if (d == null) return true;
     final now = DateTime.now();
@@ -123,22 +124,23 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
 
   String _formatDate(String dateStr) {
     try {
-      final d = DateTime.parse(dateStr);
+      final d = DateTime.parse(dateStr).toLocal();
       return DateFormat('dd MMM yyyy, HH:mm').format(d);
     } catch (_) {
       return dateStr;
     }
   }
 
-  // Count helper
+  // Count helper (selaras dengan filter periode & pencarian yang aktif)
   int _countByStatus(String status) {
-    if (status == 'ALL') return _purchases.length;
-    return _purchases.where((p) => p.verificationStatus == status).length;
+    final visible = _filteredPurchases;
+    if (status == 'ALL') return visible.length;
+    return visible.where((p) => p.verificationStatus == status).length;
   }
 
   Widget _buildFilterChip(String label, String value) {
     final isSelected = _selectedFilter == value;
-    final count = _selectedFilter == value ? _purchases.length : _countByStatus(value);
+    final count = isSelected ? _filteredPurchases.length : _countByStatus(value);
 
     return InkWell(
       onTap: () {
@@ -270,6 +272,7 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
               // Filter Chips
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(right: 12),
                 child: Row(
                   children: [
                     _buildFilterChip('Menunggu Datang', 'MENUNGGU_PENERIMAAN'),
@@ -431,12 +434,36 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
                                         Expanded(
                                           child: InkWell(
                                             onTap: () async {
-                                              await Navigator.of(context).push(
-                                                MaterialPageRoute(
-                                                  builder: (_) => PurchaseReceiveDetailScreen(purchase: p),
-                                                ),
-                                              );
-                                              _loadPurchases();
+                                              if (_openingPurchase) return;
+                                              _openingPurchase = true;
+                                              try {
+                                                var target = p;
+                                                if (p.isWaitingReceipt) {
+                                                  // "Periksa & Terima": faktur langsung masuk Verifikasi Gudang dan terkunci
+                                                  try {
+                                                    await WarehouseService.startReceivePurchase(p.id);
+                                                    target = await WarehouseService.getPurchaseDetail(p.id);
+                                                    if (mounted) setState(() => _selectedFilter = 'VERIFIKASI_GUDANG');
+                                                  } catch (e) {
+                                                    if (!mounted) return;
+                                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                                      content: Text(e.toString().replaceAll('Exception: ', '')),
+                                                      backgroundColor: AppTheme.error,
+                                                    ));
+                                                    _loadPurchases();
+                                                    return;
+                                                  }
+                                                }
+                                                if (!mounted) return;
+                                                await Navigator.of(context).push(
+                                                  MaterialPageRoute(
+                                                    builder: (_) => PurchaseReceiveDetailScreen(purchase: target),
+                                                  ),
+                                                );
+                                                _loadPurchases();
+                                              } finally {
+                                                _openingPurchase = false;
+                                              }
                                             },
                                             child: Padding(
                                               padding: const EdgeInsets.all(12),
@@ -503,7 +530,7 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
                                                             borderRadius: BorderRadius.circular(4),
                                                           ),
                                                           child: Text(
-                                                            'PO: ${p.poOrderNo}',
+                                                            p.poOrderNo!.toUpperCase().startsWith('PO') ? p.poOrderNo! : 'PO: ${p.poOrderNo}',
                                                             style: const TextStyle(
                                                               fontSize: 10,
                                                               fontWeight: FontWeight.w600,
@@ -586,7 +613,7 @@ class _PurchaseReceiveListScreenState extends State<PurchaseReceiveListScreen> {
                                                             ),
                                                             const SizedBox(width: 4),
                                                             Text(
-                                                              isWaiting ? 'Periksa & Terima' : 'Lihat Detail',
+                                                              isWaiting ? 'Periksa & Terima' : (p.isWarehouseInProgress ? 'Lanjut Verifikasi' : 'Lihat Detail'),
                                                               style: TextStyle(
                                                                 fontSize: 11,
                                                                 fontWeight: FontWeight.bold,

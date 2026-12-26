@@ -28,6 +28,8 @@ import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHe
 import { useFormDraft } from "@/lib/formDraft";
 import { FormWeight } from "@/components/common/Weight";
 import { useUnchanged } from "@/lib/useUnchanged";
+import { useProductUnits } from "@/lib/productUnits";
+import { UnitSelect, priceForUnit } from "@/components/common/UnitSelect";
 
 export interface SalesOrderItemRow {
   product_id: string;
@@ -440,6 +442,27 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   // Stok yang bisa dijual di gudang pesanan ini (stok - ditahan nota lain)
   const stockLimit = useStockLimit({ warehouseId, items, setItems, enabled: !isCompleted });
 
+  // Ganti satuan jual baris (Tablet / Strip / Box): harga mengikuti satuan baru, jumlah dicek terhadap stok satuan itu.
+  const unitOptionsOf = useProductUnits(items.map((it) => it.product_id));
+  // Stok disimpan dalam satuan dasar; tampilkan dalam satuan baris (Strip / Box).
+  const unitStock = (it: SalesOrderItemRow, v?: number) => {
+    const m = unitOptionsOf(it.product_id).find((o) => o.unit_id === it.unit_id)?.multiplier || 1;
+    return Math.floor(((v || 0) / m) * 100 + 1e-6) / 100;
+  };
+  const handleChangeUnit = (index: number, unitId: string) => {
+    const row = items[index];
+    if (!row) return;
+    const opts = unitOptionsOf(row.product_id);
+    const next = opts.find((o) => o.unit_id === unitId);
+    if (!next) return;
+    const price = priceForUnit(opts, row.unit_id, unitId, row.unit_price, "sales");
+    const updated = { ...row, unit_id: next.unit_id, unit_name: next.name, unit_price: price, selling_price: price };
+    if (!stockLimit.checkRow(index, updated)) return;
+    const disc = updated.unit_price * (updated.discount_percent / 100) * updated.qty;
+    updated.line_total = Math.max(0, updated.unit_price * updated.qty - disc);
+    setItems((prev) => prev.map((it, i) => (i === index ? updated : it)));
+  };
+
   // Open Detail Item modal
   const handleOpenEditRow = (targetIdx?: number) => {
     const idx = targetIdx !== undefined ? targetIdx : selectedRowIndex;
@@ -517,7 +540,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
       | undefined;
     const chosenBatchNo = chosenBatch?.batch_mode === "MANUAL" ? chosenBatch.batch_number : "";
     const existingIndex = items.findIndex(
-      (it) => it.product_id === prod.id && (it.batch_number || "") === chosenBatchNo
+      (it) => it.product_id === prod.id && (it.batch_number || "") === chosenBatchNo && (!prod.base_unit_id || it.unit_id === prod.base_unit_id)
     );
     const price = Number(prod.selling_price || prod.unit_price || 0);
     const purchasePrice = Number(prod.purchase_price || prod.avg_cost || 0);
@@ -1284,8 +1307,14 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                         0.00
                       </td>
                       {/* Satuan */}
-                      <td className="py-0.5 px-2 border-r border-slate-100 text-center font-medium">
-                        {row.unit_name}
+                      <td className="py-0.5 px-1 border-r border-slate-100 text-center font-medium">
+                        <UnitSelect
+                          options={unitOptionsOf(row.product_id)}
+                          unitId={row.unit_id}
+                          name={row.unit_name}
+                          disabled={isCompleted}
+                          onPick={(u) => handleChangeUnit(idx, u)}
+                        />
                       </td>
                       {/* Batch & ED Selector (Auto FEFO / Pilih ED) */}
                       <td className="py-0.5 px-1.5 border-r border-slate-100 text-center">
@@ -1353,7 +1382,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         </div>
 
         {/* Right Side Panel: Detail Item Terpilih matching Screenshot */}
-        <div className="w-full md:w-60 bg-white border-t md:border-t-0 md:border-l border-slate-200 p-2 flex flex-col justify-between shrink-0 text-[11px]">
+        <div className="w-full md:w-60 bg-white border-t md:border-t-0 md:border-l border-slate-200 p-2 flex flex-col justify-between shrink-0 text-[11px] min-h-0 max-h-[40vh] md:max-h-none overflow-y-auto">
           <div>
             <div className="font-bold text-slate-800 border-b border-slate-200 pb-1 mb-2">
               Detail Item Terpilih
@@ -1377,9 +1406,9 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                 <div className="grid grid-cols-2 gap-1 py-1 border-y border-slate-100">
                   <div>
                     <span className="text-[10px] text-slate-400 block">Bisa Dijual:</span>
-                    <span className="font-bold text-emerald-600">{selectedItem.stock || 0}</span> {selectedItem.unit_name}
+                    <span className="font-bold text-emerald-600">{unitStock(selectedItem, selectedItem.stock)}</span> {selectedItem.unit_name}
                     {(selectedItem.held_stock || 0) > 0 && (
-                      <span className="text-[10px] text-amber-700 block">Stok {selectedItem.total_stock} · ditahan {selectedItem.held_stock}</span>
+                      <span className="text-[10px] text-amber-700 block">Stok {unitStock(selectedItem, selectedItem.total_stock)} · ditahan {unitStock(selectedItem, selectedItem.held_stock)}</span>
                     )}
                   </div>
                   <div>
@@ -1865,6 +1894,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
 
       {/* MODAL 2: CARI OBAT / ITEM (CariObatSalesModal) */}
       <CariObatSalesModal
+        pickUnit
         spType={spType}
         isOpen={isItemModalOpen}
         onClose={() => setIsItemModalOpen(false)}
@@ -2017,9 +2047,9 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                 </div>
                 <div className="bg-slate-50 p-2 rounded border border-slate-200">
                   <span className="text-slate-400 block text-[10px]">Bisa Dijual:</span>
-                  <span className="font-bold text-emerald-700">{selectedItem.stock || 0}</span> {selectedItem.unit_name}
+                  <span className="font-bold text-emerald-700">{unitStock(selectedItem, selectedItem.stock)}</span> {selectedItem.unit_name}
                   {(selectedItem.held_stock || 0) > 0 && (
-                    <span className="text-[10px] text-amber-700 block">Stok {selectedItem.total_stock} · ditahan {selectedItem.held_stock}</span>
+                    <span className="text-[10px] text-amber-700 block">Stok {unitStock(selectedItem, selectedItem.total_stock)} · ditahan {unitStock(selectedItem, selectedItem.held_stock)}</span>
                   )}
                 </div>
                 <div className="bg-slate-50 p-2 rounded border border-slate-200">

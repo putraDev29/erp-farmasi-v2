@@ -158,6 +158,16 @@ export default function PurchaseInvoicesPage() {
     return purchases.find((p: any) => p.id === selectedId) || null;
   }, [purchases, selectedId]);
 
+  // Sudah diproses (Verifikasi Gudang sampai selesai): Ubah & Hapus dikunci. Persetujuan/penolakan Admin lewat "Alur Pembelian".
+  const isInvoiceLocked = Boolean(
+    selectedInvoice && (
+      Boolean(selectedInvoice.is_verified) ||
+      selectedInvoice.status === "POSTED" ||
+      ["VERIFIKASI_GUDANG", "APPROVED", "SELESAI"].includes(selectedInvoice.verification_status)
+    )
+  );
+  const lockedHint = "Sudah diproses (Verifikasi Gudang sampai selesai), tidak bisa diubah/dihapus. Gunakan Alur Pembelian untuk persetujuan atau penolakan.";
+
   const isInvoiceVerified = Boolean(
     selectedInvoice && (
       Boolean(selectedInvoice.is_verified) ||
@@ -241,9 +251,9 @@ export default function PurchaseInvoicesPage() {
       <button
         type="button"
         onClick={() => selectedId && router.push(`/purchasing/invoices/${selectedId}/edit`)}
-        disabled={!selectedId}
-        className="h-6 w-7 bg-[#3b82f6] hover:bg-blue-600 text-white font-bold rounded flex items-center justify-center shadow-2xs transition disabled:opacity-40"
-        title="Ubah Pembelian"
+        disabled={!selectedId || isInvoiceLocked}
+        className="h-6 w-7 bg-[#3b82f6] hover:bg-blue-600 text-white font-bold rounded flex items-center justify-center shadow-2xs transition disabled:opacity-40 disabled:cursor-not-allowed"
+        title={isInvoiceLocked ? lockedHint : "Ubah Pembelian"}
       >
         <Pencil className="w-3.5 h-3.5 stroke-[2.5]" />
       </button>
@@ -251,9 +261,9 @@ export default function PurchaseInvoicesPage() {
       <button
         type="button"
         onClick={() => setDeleteConfirmOpen(true)}
-        disabled={!selectedId}
-        className="h-6 w-7 bg-[#ef4444] hover:bg-red-600 text-white font-bold rounded flex items-center justify-center shadow-2xs transition disabled:opacity-40"
-        title="Hapus Pembelian"
+        disabled={!selectedId || isInvoiceLocked}
+        className="h-6 w-7 bg-[#ef4444] hover:bg-red-600 text-white font-bold rounded flex items-center justify-center shadow-2xs transition disabled:opacity-40 disabled:cursor-not-allowed"
+        title={isInvoiceLocked ? lockedHint : "Hapus Pembelian"}
       >
         <Trash2 className="w-3.5 h-3.5 stroke-[2.5]" />
       </button>
@@ -374,7 +384,8 @@ export default function PurchaseInvoicesPage() {
             <label className="block text-slate-600 font-semibold mb-0.5">Tanggal Dari :</label>
             <input
               type="text"
-              value={startDate || "01/11/2026 00:00:00"}
+              placeholder="DD/MM/YYYY 00:00:00"
+              value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
               className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-emerald-500 font-mono"
             />
@@ -383,7 +394,8 @@ export default function PurchaseInvoicesPage() {
             <label className="block text-slate-600 font-semibold mb-0.5">Tanggal Sampai :</label>
             <input
               type="text"
-              value={endDate || "30/11/2026 23:59:59"}
+              placeholder="DD/MM/YYYY 23:59:59"
+              value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
               className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-emerald-500 font-mono"
             />
@@ -476,7 +488,7 @@ export default function PurchaseInvoicesPage() {
                       {p.invoice_no}
                     </td>
                     <td className="py-1 px-2.5 border-r border-slate-200 font-mono text-slate-600">
-                      {p.purchase_order?.order_no || p.invoice_no || "-"}
+                      {p.pbf_invoice_no || p.purchase_order?.order_no || p.invoice_no || "-"}
                     </td>
                     <td className="py-1 px-2.5 border-r border-slate-200 text-slate-600">
                       {formatDate(p.date)}

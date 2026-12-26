@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PackageOpen, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { useRackLocations, RackSuggestion } from "@/lib/rackLocations";
 import { useUnchanged } from "@/lib/useUnchanged";
 
 const num = (v: number) => v.toLocaleString("id-ID", { maximumFractionDigits: 4 });
@@ -13,6 +14,11 @@ const errMsg = (e: any) => e?.response?.data?.message || e?.message || "Gagal";
 export function RackStockModal({ item, onClose }: { item: { id: string; name: string }; onClose: () => void }) {
   const qc = useQueryClient();
   const [warehouse, setWarehouse] = useState("");
+  const rackOptions = useRackLocations();
+  const { data: suggestion } = useQuery({
+    queryKey: ["rack-suggest-product", item.id],
+    queryFn: async () => (await api.get("/rack-locations/suggest", { params: { product_id: item.id } })).data?.data as RackSuggestion,
+  });
   const { data, error, dataUpdatedAt } = useQuery({
     queryKey: ["product-racks", item.id, warehouse],
     queryFn: async () => (await api.get(`/products/${item.id}/racks`, { params: { warehouse_id: warehouse || undefined } })).data?.data,
@@ -58,6 +64,8 @@ export function RackStockModal({ item, onClose }: { item: { id: string; name: st
                   {data.warehouses.map((w: any) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               </label>
+              <datalist id="rack-location-options">{rackOptions.map((r) => <option key={r.id} value={r.code}>{r.name}</option>)}</datalist>
+              {suggestion && <div className="text-[11px] text-slate-500">Saran rak untuk obat ini: <b>{suggestion.code}</b> ({suggestion.reason}){rackOptions.length > 0 && !suggestion.exists && " - belum dibuat di Daftar Rak"}</div>}
               <table className="w-full text-left border-collapse">
                 <thead className="bg-slate-100">
                   <tr><th className="py-1.5 px-2">Satuan</th><th className="py-1.5 px-2">Rak</th><th className="py-1.5 px-2">Penyimpanan</th><th className="py-1.5 px-2 w-32">Jumlah di Rak</th><th className="py-1.5 px-2 w-24" /></tr>
@@ -66,7 +74,7 @@ export function RackStockModal({ item, onClose }: { item: { id: string; name: st
                   {rows.map((r, i) => (
                     <tr key={r.unit_id}>
                       <td className="py-1.5 px-2 whitespace-nowrap font-semibold">{r.unit_name}{i > 0 && <span className="font-normal text-slate-500"> (isi {num(r.multiplier)} {base})</span>}</td>
-                      <td className="py-1.5 px-2"><input aria-label={`Rak ${r.unit_name}`} maxLength={100} value={r.rack} onChange={(e) => set(i, { rack: e.target.value })} className={input} /></td>
+                      <td className="py-1.5 px-2"><input aria-label={`Rak ${r.unit_name}`} list="rack-location-options" maxLength={100} value={r.rack} onChange={(e) => set(i, { rack: e.target.value.toUpperCase() })} placeholder={suggestion ? `saran: ${suggestion.code}` : ""} className={input} /></td>
                       <td className="py-1.5 px-2"><input aria-label={`Penyimpanan ${r.unit_name}`} maxLength={200} value={r.storage_location} onChange={(e) => set(i, { storage_location: e.target.value })} className={input} /></td>
                       <td className="py-1.5 px-2"><input aria-label={`Jumlah ${r.unit_name}`} type="number" min={0} step="any" value={r.qty} onChange={(e) => set(i, { qty: e.target.value })} className={`${input} text-right`} /></td>
                       <td className="py-1.5 px-2">

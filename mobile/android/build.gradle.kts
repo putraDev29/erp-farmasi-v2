@@ -15,6 +15,12 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
+// Plugin lama (mis. file_picker) dikompilasi terhadap Android 34, padahal flutter_plugin_android_lifecycle minta >= 36 (aplikasi memakai 37).
+subprojects {
+    afterEvaluate {
+        extensions.findByName("android")?.withGroovyBuilder { "compileSdkVersion"(37) }
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }

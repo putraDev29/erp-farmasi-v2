@@ -34,6 +34,40 @@ import BarcodeClaimsModal from "@/components/master/BarcodeClaimsModal";
 import ItemWeightModal from "@/components/master/ItemWeightModal";
 import { fmtWeight } from "@/components/common/Weight";
 import { TableSortSelect, parseSortValue, sortTableData } from "@/components/common/TableSortSelect";
+import { openTablePdf } from "@/lib/tablePdf";
+
+// Harga per satuan. Satuan dasar memakai harga item; satuan lain memakai harga konversinya,
+// dan bila kosong dihitung dari harga dasar x isi satuan. Terurut dari satuan terkecil.
+function unitPriceRows(item: any) {
+  const base = item.base_unit?.code || item.base_unit?.name || "PCS";
+  const buy = Number(item.purchase_price || 0);
+  const avg = Number(item.avg_cost ?? item.purchase_price ?? 0);
+  const sell = Number(item.selling_price || 0);
+  const rows = [{ name: base, mult: 1, buy, avg, sell }];
+  for (const c of (item.conversions || []) as any[]) {
+    const mult = Number(c.multiplier);
+    if (!(mult > 1)) continue;
+    rows.push({
+      name: c.from_unit?.code || c.from_unit?.name || "?",
+      mult,
+      buy: Number(c.purchase_price) > 0 ? Number(c.purchase_price) : buy * mult,
+      avg: avg * mult,
+      sell: Number(c.selling_price) > 0 ? Number(c.selling_price) : sell * mult,
+    });
+  }
+  return rows.sort((a, b) => a.mult - b.mult);
+}
+
+// Sel harga: satu satuan tampil seperti biasa, lebih dari satu satuan tampil per satuan.
+function priceCell(item: any, key: "buy" | "avg" | "sell"): React.ReactNode {
+  const rows = unitPriceRows(item);
+  if (rows.length <= 1) return formatCurrency(rows[0]?.[key] || 0);
+  return rows.map((u) => (
+    <div key={u.name} className="leading-tight">
+      <span className="text-slate-400 font-sans">{u.name}:</span> {formatCurrency(u[key])}
+    </div>
+  ));
+}
 
 // Stok dalam satuan terkecil dipecah ke satuan besar: 2.270 Tablet (Box isi 100) → "22 Box 70 Tablet".
 // Satuan besar dipakai dari yang terbesar; sisa selalu dalam satuan terkecil. Stok minus atau tanpa satuan besar tidak dipecah.
@@ -145,6 +179,41 @@ export default function ItemListPage() {
     },
   });
 
+  // Query real backend audit of product unit conversions when modal opens
+  const {
+    data: unitAuditData,
+    isLoading: isUnitAuditLoading,
+    isFetching: isUnitAuditFetching,
+    isError: isUnitAuditError,
+    error: unitAuditError,
+    refetch: refetchUnitAudit,
+  } = useQuery({
+    queryKey: ["products-unit-audit"],
+    queryFn: async () => {
+      const res = await api.get("/products/unit-audit");
+      return res.data?.data || { total_products: 0, total_conversions: 0, issue_count: 0, error_count: 0, warning_count: 0, issues: [] };
+    },
+    enabled: showUnitCheckModal,
+    staleTime: 0,
+  });
+
+  // Query backend preview for bulk margin update when modal opens
+  const parsedMarginInput = parseFloat(marginProfitInput);
+  const {
+    data: marginPreview,
+    isLoading: isMarginPreviewLoading,
+    isError: isMarginPreviewError,
+  } = useQuery({
+    queryKey: ["products-margin-preview", isNaN(parsedMarginInput) ? 0 : parsedMarginInput],
+    queryFn: async () => {
+      const m = !isNaN(parsedMarginInput) && parsedMarginInput > 0 ? parsedMarginInput : 0;
+      const res = await api.get(`/products/margin-preview?margin_percent=${encodeURIComponent(m)}&update_locked=false`);
+      return res.data?.data || null;
+    },
+    enabled: showApplyMarginModal,
+    staleTime: 0,
+  });
+
   useEffect(() => {
     if (generalSettings?.min_profit_percent && !marginProfitInput) {
       setMarginProfitInput(generalSettings.min_profit_percent);
@@ -158,9 +227,14 @@ export default function ItemListPage() {
       return;
     }
 
+    const affectedCountText =
+      marginPreview && typeof marginPreview.affected_count === "number"
+        ? `${marginPreview.affected_count} item`
+        : "SELURUH OBAT yang memenuhi syarat";
+
     if (
       !confirm(
-        `Yakin ingin memperbarui harga jual SELURUH OBAT otomatis dengan Margin Profit ${margin}%?\n\nRumus: Harga Jual = Harga Pokok + (${margin}% × Harga Pokok)\nData harga jual seluruh obat akan langsung disinkronkan.`
+        `Yakin ingin memperbarui harga jual otomatis untuk ${affectedCountText} dengan Margin Profit ${margin}%?\n\nRumus: Harga Jual = Harga Pokok + (${margin}% × Harga Pokok)\nData harga jual akan langsung disinkronkan.`
       )
     ) {
       return;
@@ -249,12 +323,121 @@ export default function ItemListPage() {
   const total = itemsData?.total || 0;
   const totalPages = Math.ceil(total / pageSize) || 1;
 
+  // Cetak langsung PDF: semua item sesuai filter yang sedang dipakai (bukan hanya halaman yang tampil).
+  const printItemsPdf = async () => {
+    const win = window.open("", "_blank");
+    try {
+      const f = appliedFilters;
+      let q = "";
+      if (f.keyword) q += `&search=${encodeURIComponent(f.keyword)}`;
+      if (f.warehouseID) q += `&warehouse_id=${f.warehouseID}`;
+      if (f.itemType && f.itemType !== "Semua") q += `&type=${f.itemType}`;
+      if (f.categoryID && f.categoryID !== "Semua") q += `&category_id=${f.categoryID}`;
+      if (f.brandID && f.brandID !== "Semua") q += `&brand_id=${f.brandID}`;
+      if (f.rack) q += `&rack=${encodeURIComponent(f.rack)}`;
+      if (f.stockOption && f.stockOption !== "Semua Data") q += `&stock_option=${f.stockOption}`;
+      q += `&sort_by=${f.sortBy}&sort_dir=${f.sortDir}`;
+      if (f.discontinued) q += `&discontinued=true`;
+      const all: any[] = [];
+      await withBusy("Mengambil data item...", async () => {
+        for (let p = 1; p <= 100; p++) {
+          const res = await api.get(`/products?page=${p}&page_size=200${q}`);
+          const d = res.data?.data || { items: [], total: 0 };
+          all.push(...(d.items || []));
+          if (!d.items?.length || all.length >= (d.total || 0)) break;
+        }
+      });
+      const money = (rows: ReturnType<typeof unitPriceRows>, k: "buy" | "avg" | "sell") =>
+        rows.length <= 1 ? formatCurrency(rows[0]?.[k] || 0) : rows.map((u) => `${u.name}: ${formatCurrency(u[k])}`).join("\n");
+      await openTablePdf({
+        win,
+        title: "Daftar Item",
+        subtitle: `Total ${all.length} item${f.keyword ? `  |  Cari: ${f.keyword}` : ""}`,
+        landscape: true,
+        columns: [
+          { title: "Kode", weight: 1.3 },
+          { title: "Nama Item", weight: 3.2 },
+          { title: "Stok", weight: 1.6, align: "R" },
+          { title: "Satuan", weight: 1 },
+          { title: "Jenis", weight: 1.4 },
+          { title: "Merek", weight: 1.4 },
+          { title: "Rak", weight: 1.6 },
+          { title: "Harga Pokok", weight: 1.7, align: "R" },
+          { title: "HPP Rata-rata", weight: 1.7, align: "R" },
+          { title: "Harga Jual", weight: 1.7, align: "R" },
+        ],
+        rows: all.map((item) => {
+          const stock = Number(item.total_stock ?? 0);
+          const bd = stockBreakdown(item, stock);
+          const pr = unitPriceRows(item);
+          return [
+            item.code || "",
+            item.name || "",
+            stock.toFixed(2) + (bd ? `\n= ${bd}` : ""),
+            item.base_unit?.code || "PCS",
+            item.category?.name || "-",
+            item.brand?.name || "-",
+            (item.rack_units || []).length
+              ? item.rack_units.map((u: any) => `${u.unit_name}: ${u.rack || "-"}${u.qty > 0 ? ` (${u.qty.toLocaleString("id-ID")})` : ""}`).join("\n")
+              : item.rack || "-",
+            money(pr, "buy"),
+            money(pr, "avg"),
+            money(pr, "sell"),
+          ];
+        }),
+      });
+    } catch (e: any) {
+      win?.close();
+      alert(e?.response?.data?.message || "Gagal menyiapkan PDF, coba lagi.");
+    }
+  };
+
   // Sync jumpPageInput when page changes
   useEffect(() => {
     setJumpPageInput(String(page));
   }, [page]);
 
-  // Trigger Search / Filter
+  // Auto-apply dropdown & toggle filters immediately
+  useEffect(() => {
+    if (
+      appliedFilters.warehouseID === warehouseID &&
+      appliedFilters.itemType === itemType &&
+      appliedFilters.categoryID === categoryID &&
+      appliedFilters.brandID === brandID &&
+      appliedFilters.stockOption === stockOption &&
+      appliedFilters.discontinued === discontinued
+    ) {
+      return;
+    }
+    setPage(1);
+    setAppliedFilters((prev) => ({
+      ...prev,
+      warehouseID,
+      itemType,
+      categoryID,
+      brandID,
+      stockOption,
+      discontinued,
+    }));
+  }, [warehouseID, itemType, categoryID, brandID, stockOption, discontinued]);
+
+  // Auto-apply text search inputs (Kata Kunci & Rak) with 300ms debounce
+  useEffect(() => {
+    if (appliedFilters.keyword === keyword && appliedFilters.rack === rack) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setPage(1);
+      setAppliedFilters((prev) => ({
+        ...prev,
+        keyword,
+        rack,
+      }));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [keyword, rack]);
+
+  // Trigger Search / Filter immediately (e.g., on Enter)
   const handleApplyFilter = () => {
     setPage(1);
     setAppliedFilters({
@@ -458,6 +641,7 @@ export default function ItemListPage() {
               type="text"
               value={rack}
               onChange={(e) => setRack(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleApplyFilter()}
               placeholder="Lokasi rak..."
               className="w-full h-6 px-2.5 py-0 border border-slate-300 rounded text-slate-800 text-xs focus:outline-none focus:border-sky-500 bg-white"
             />
@@ -524,23 +708,16 @@ export default function ItemListPage() {
             </div>
           </div>
 
-          {/* Tombol Cari & Reset (md:col-span-2) */}
-          <div className="md:col-span-2 flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleApplyFilter}
-              className="flex-1 h-6 bg-[#3b82f6] hover:bg-[#2563eb] text-white font-semibold px-3.5 rounded flex items-center justify-center gap-1.5 text-xs shadow-xs transition active:scale-95"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Cari</span>
-            </button>
+          {/* Tombol Reset Filter (md:col-span-2) */}
+          <div className="md:col-span-2 flex items-center justify-end gap-1.5">
             <button
               type="button"
               onClick={handleResetFilters}
               title="Reset Filter"
-              className="h-6 w-6 border border-slate-300 hover:bg-slate-100 text-slate-500 rounded transition shrink-0 flex items-center justify-center active:scale-95"
+              className="h-6 px-3 border border-slate-300 hover:bg-slate-100 text-slate-600 rounded transition shrink-0 flex items-center gap-1.5 text-xs font-medium active:scale-95"
             >
               <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Filter</span>
             </button>
           </div>
         </div>
@@ -598,7 +775,7 @@ export default function ItemListPage() {
             editDisabled={!selectedItemID}
             onDelete={() => selectedItemID && setShowDeleteConfirm(true)}
             deleteDisabled={!selectedItemID}
-            onPrint={() => window.print()}
+            onPrint={() => void printItemsPdf()}
             extraButtons={
               <>
                 <button
@@ -775,7 +952,6 @@ export default function ItemListPage() {
                 items.map((item: any) => {
                   const isSelected = selectedItemID === item.id;
                   const currentStock = item.total_stock ?? 0;
-                  const avgCost = item.avg_cost ?? item.purchase_price ?? 0;
 
                   return (
                     <tr
@@ -877,17 +1053,17 @@ export default function ItemListPage() {
 
                       {/* Column 11: Harga Pokok */}
                       <td className="py-1.5 px-3 border-r border-slate-200 text-right font-mono text-slate-700">
-                        {formatCurrency(item.purchase_price || 0)}
+                        {priceCell(item, "buy")}
                       </td>
 
                       {/* Column 12: HPP Rata-rata (AVG) */}
                       <td className="py-1.5 px-3 border-r border-slate-200 text-right font-mono text-slate-700">
-                        {formatCurrency(avgCost)}
+                        {priceCell(item, "avg")}
                       </td>
 
                       {/* Column 13: Harga Jual */}
                       <td className="py-1.5 px-3 border-r border-slate-200 text-right font-mono font-semibold text-emerald-700">
-                        {formatCurrency(item.selling_price || 0)}
+                        {priceCell(item, "sell")}
                       </td>
 
                       {/* Column 14: PPN */}
@@ -1007,11 +1183,19 @@ export default function ItemListPage() {
 
       {showUnitCheckModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-lg w-full p-4 space-y-3">
+          <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-2xl w-full p-4 space-y-3">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
               <div className="flex items-center gap-2 text-slate-800 font-semibold text-sm">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Pemeriksaan Konversi & Satuan Salah</span>
+                {isUnitAuditLoading || isUnitAuditFetching ? (
+                  <RotateCcw className="w-4 h-4 text-sky-600 animate-spin" />
+                ) : isUnitAuditError ? (
+                  <XCircle className="w-4 h-4 text-rose-600" />
+                ) : (unitAuditData?.issue_count || 0) > 0 ? (
+                  <AlertCircle className="w-4 h-4 text-amber-600" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                )}
+                <span>Pemeriksaan Konversi &amp; Satuan Salah</span>
               </div>
               <button
                 type="button"
@@ -1021,13 +1205,99 @@ export default function ItemListPage() {
                 ×
               </button>
             </div>
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-800">
-              Seluruh satuan dasar dan konversi bertingkat (Box -&gt; Strip -&gt; Tablet) telah terverifikasi valid dan tidak ada item dengan rasio konversi nol.
-            </div>
+
+            {isUnitAuditLoading || isUnitAuditFetching ? (
+              <div className="p-6 text-center text-xs text-slate-600 space-y-2">
+                <div className="w-5 h-5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                <p>Memindai seluruh item dan rasio konversi satuan...</p>
+              </div>
+            ) : isUnitAuditError ? (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded text-xs text-rose-800 space-y-2">
+                <p className="font-semibold">Gagal menjalankan pemeriksaan konversi satuan.</p>
+                <p className="text-[11px]">{(unitAuditError as any)?.response?.data?.message || (unitAuditError as any)?.message || "Terjadi kesalahan jaringan atau server."}</p>
+                <button
+                  type="button"
+                  onClick={() => refetchUnitAudit()}
+                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-medium transition"
+                >
+                  Coba Lagi
+                </button>
+              </div>
+            ) : (unitAuditData?.issue_count || 0) === 0 ? (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-800 space-y-1">
+                <p className="font-semibold">Tidak ditemukan kesalahan satuan atau rasio konversi.</p>
+                <p className="text-[11px]">
+                  Telah memeriksa <strong>{unitAuditData?.total_products || 0}</strong> item aktif dan{" "}
+                  <strong>{unitAuditData?.total_conversions || 0}</strong> aturan konversi satuan.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900">
+                  Ditemukan <strong>{unitAuditData?.issue_count || 0}</strong> temuan ({unitAuditData?.error_count || 0} error,{" "}
+                  {unitAuditData?.warning_count || 0} peringatan) dari{" "}
+                  <strong>{unitAuditData?.total_products || 0}</strong> item dan{" "}
+                  <strong>{unitAuditData?.total_conversions || 0}</strong> konversi satuan.
+                </div>
+                <div className="max-h-64 overflow-auto border border-slate-200 rounded">
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead className="bg-slate-100 sticky top-0 border-b border-slate-200 text-slate-700">
+                      <tr>
+                        <th className="py-1.5 px-2">Kode</th>
+                        <th className="py-1.5 px-2">Nama Item</th>
+                        <th className="py-1.5 px-2">Level</th>
+                        <th className="py-1.5 px-2">Detail Masalah</th>
+                        <th className="py-1.5 px-2 text-center">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(unitAuditData?.issues || []).map((iss: any, idx: number) => (
+                        <tr key={`${iss.product_id}-${iss.issue_type}-${idx}`} className="border-b border-slate-100 hover:bg-slate-50">
+                          <td className="py-1.5 px-2 font-mono font-semibold text-slate-800 whitespace-nowrap">{iss.code}</td>
+                          <td className="py-1.5 px-2 text-slate-800">{iss.name}</td>
+                          <td className="py-1.5 px-2 whitespace-nowrap">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                iss.severity === "ERROR"
+                                  ? "bg-rose-100 text-rose-700"
+                                  : "bg-amber-100 text-amber-700"
+                              }`}
+                            >
+                              {iss.severity}
+                            </span>
+                          </td>
+                          <td className="py-1.5 px-2 text-slate-700">{iss.detail}</td>
+                          <td className="py-1.5 px-2 text-center whitespace-nowrap">
+                            <Link
+                              href={`/master/items/${iss.product_id}/edit`}
+                              onClick={() => setShowUnitCheckModal(false)}
+                              className="inline-flex items-center gap-1 text-sky-600 hover:text-sky-800 font-semibold"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>Edit</span>
+                            </Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
             <p className="text-[11px] text-slate-500">
-              Modul ini memastikan tidak terjadi kesalahan kalkulasi persediaan obat atau stok minus akibat rasio konversi unit yang tidak konsisten.
+              Pemeriksaan mencakup: satuan dasar kosong/hilang, rasio konversi &le; 0, satuan berbeda dengan rasio 1, konversi satuan dasar ke dirinya sendiri dengan rasio &ne; 1, serta duplikasi satuan konversi.
             </p>
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => refetchUnitAudit()}
+                disabled={isUnitAuditLoading || isUnitAuditFetching}
+                className="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-slate-700 rounded text-xs font-medium transition flex items-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Periksa Ulang</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setShowUnitCheckModal(false)}
@@ -1045,7 +1315,7 @@ export default function ItemListPage() {
          ========================================================================= */}
       {showApplyMarginModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-md w-full p-4 space-y-3.5">
+          <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-lg w-full p-4 space-y-3.5">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
               <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
                 <TrendingUp className="w-4 h-4 text-emerald-600" />
@@ -1066,12 +1336,9 @@ export default function ItemListPage() {
                   Kalkulasi Harga Jual Massal Otomatis
                 </span>
                 <p className="text-[11px] text-emerald-900 leading-relaxed">
-                  Sistem akan menghitung ulang seluruh Harga Jual obat berdasarkan:
+                  Sistem akan menghitung ulang Harga Jual obat berdasarkan:
                   <br />
                   <strong className="font-mono text-emerald-950">Harga Jual = Harga Pokok + (Margin % × Harga Pokok)</strong>
-                </p>
-                <p className="text-[10.5px] text-emerald-800 font-medium pt-0.5">
-                  ✓ Anda tidak perlu lagi mengubah dan menentukan harga obat satu-per-satu.
                 </p>
               </div>
 
@@ -1083,7 +1350,7 @@ export default function ItemListPage() {
                   <input
                     type="number"
                     step="0.1"
-                    min="0.1"
+                    min="0"
                     value={marginProfitInput}
                     onChange={(e) => setMarginProfitInput(e.target.value)}
                     placeholder="Contoh: 20"
@@ -1094,6 +1361,60 @@ export default function ItemListPage() {
                 <span className="text-[10px] text-slate-500 mt-1 block">
                   Nilai bawaan diambil dari Pengaturan Umum &gt; Min. Profit ({generalSettings?.min_profit_percent || "0"}%).
                 </span>
+              </div>
+
+              {/* Pratinjau Dampak Aktual */}
+              <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+                <div className="flex items-center gap-1.5 font-bold text-amber-900 text-[11px]">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>Pratinjau Dampak Perubahan Harga</span>
+                </div>
+                {isMarginPreviewLoading ? (
+                  <p className="text-[11px] text-amber-800">Menghitung jumlah item yang terdampak...</p>
+                ) : isMarginPreviewError || !marginPreview ? (
+                  <p className="text-[11px] text-rose-700">Gagal memuat pratinjau item terdampak.</p>
+                ) : (
+                  <div className="space-y-1.5 text-[11px] text-amber-900">
+                    <p>
+                      <strong>{marginPreview.affected_count}</strong> dari <strong>{marginPreview.total_products}</strong> item aktif akan diubah harga jualnya.
+                      {(marginPreview.locked_skipped_count > 0 || marginPreview.zero_cost_skipped_count > 0) && (
+                        <span className="block text-[10.5px] text-amber-800 mt-0.5">
+                          Dilewati:{" "}
+                          {marginPreview.zero_cost_skipped_count > 0 && `${marginPreview.zero_cost_skipped_count} item HPP Rp 0`}
+                          {marginPreview.zero_cost_skipped_count > 0 && marginPreview.locked_skipped_count > 0 && ", "}
+                          {marginPreview.locked_skipped_count > 0 && `${marginPreview.locked_skipped_count} item harga terkunci`}
+                          .
+                        </span>
+                      )}
+                    </p>
+                    {Array.isArray(marginPreview.samples) && marginPreview.samples.length > 0 && parsedMarginInput > 0 && (
+                      <div className="bg-white border border-amber-200 rounded overflow-hidden">
+                        <table className="w-full text-[10.5px] border-collapse">
+                          <thead className="bg-amber-100/70 text-amber-950">
+                            <tr>
+                              <th className="py-1 px-2 text-left">Item (Sampel)</th>
+                              <th className="py-1 px-2 text-right">HPP</th>
+                              <th className="py-1 px-2 text-right">Lama</th>
+                              <th className="py-1 px-2 text-right">Baru</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {marginPreview.samples.slice(0, 3).map((s: any) => (
+                              <tr key={s.id} className="border-t border-amber-100">
+                                <td className="py-1 px-2 truncate max-w-[180px]" title={`${s.code} - ${s.name}`}>
+                                  <span className="font-mono font-semibold">{s.code}</span> {s.name}
+                                </td>
+                                <td className="py-1 px-2 text-right font-mono">{formatCurrency(s.purchase_price)}</td>
+                                <td className="py-1 px-2 text-right font-mono text-slate-500">{formatCurrency(s.current_selling_price)}</td>
+                                <td className="py-1 px-2 text-right font-mono font-bold text-emerald-700">{formatCurrency(s.new_selling_price)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1108,12 +1429,24 @@ export default function ItemListPage() {
               </button>
               <button
                 type="button"
-                disabled={isApplyingMargin || !marginProfitInput || parseFloat(marginProfitInput) <= 0}
+                disabled={
+                  isApplyingMargin ||
+                  !marginProfitInput ||
+                  isNaN(parsedMarginInput) ||
+                  parsedMarginInput <= 0 ||
+                  marginPreview?.affected_count === 0
+                }
                 onClick={handleApplyMarginProfit}
                 className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded text-xs font-bold flex items-center gap-1.5 shadow transition active:scale-95 cursor-pointer"
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span>{isApplyingMargin ? "Memproses..." : "Terapkan Sekarang"}</span>
+                <span>
+                  {isApplyingMargin
+                    ? "Memproses..."
+                    : marginPreview?.affected_count > 0
+                    ? `Terapkan ke ${marginPreview.affected_count} Item`
+                    : "Terapkan Sekarang"}
+                </span>
               </button>
             </div>
           </div>

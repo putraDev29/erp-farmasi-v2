@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Pencil, Search, X, FileSignature } from "lucide-react";
 import { api } from "@/lib/api";
@@ -50,6 +50,11 @@ export default function SPTypesPage() {
 
   const [keyword, setKeyword] = useState("");
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    if (search === keyword) return;
+    const t = setTimeout(() => setSearch(keyword), 300);
+    return () => clearTimeout(t);
+  }, [keyword, search]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [formData, setFormData] = useState({ ...emptyForm });
@@ -164,13 +169,6 @@ export default function SPTypesPage() {
             placeholder="Cari kode, nama atau keterangan..."
             className="flex-1 max-w-md h-6 px-2.5 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
           />
-          <button
-            onClick={() => setSearch(keyword)}
-            className="h-6 px-4 bg-sky-500 hover:bg-sky-600 text-white font-medium rounded flex items-center gap-1.5 shadow-xs transition text-xs"
-          >
-            <Search className="w-3.5 h-3.5" />
-            <span>Cari</span>
-          </button>
         </div>
       </div>
 

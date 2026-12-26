@@ -85,10 +85,13 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
     pageCategory = "Diskon & Promosi";
   } else if (pathname.includes("/master/customer-points")) {
     pageTitle = "Setting Point Pelanggan";
-    pageCategory = "Diskon & Promosi";
+    pageCategory = "Master Data Depo";
   } else if (pathname.startsWith("/assembly/boms")) {
     pageTitle = "Resep Perakitan (BOM)";
     pageCategory = "PERAKITAN";
+  } else if (pathname.includes("/master/racks")) {
+    pageTitle = "Daftar Rak";
+    pageCategory = "Master Data Depo";
   } else if (pathname.includes("/master/units")) {
     pageTitle = "Daftar Satuan (Units)";
     pageCategory = "Master Data Depo";
@@ -128,6 +131,9 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
   } else if (pathname.includes("/purchasing/suggestions")) {
     pageTitle = "Usulan Pembelian";
     pageCategory = "Pembelian";
+  } else if (pathname.startsWith("/inventory/rack-tasks")) {
+    pageTitle = "Tugas & Riwayat Rak";
+    pageCategory = "Persediaan";
   } else if (pathname.startsWith("/inventory/quarantine")) {
     pageTitle = "Karantina Stok";
     pageCategory = "Persediaan";
@@ -301,9 +307,6 @@ export const Header: React.FC<{ onToggleSidebar: () => void }> = ({ onToggleSide
     pageCategory = "Akuntansi";
   } else if (pathname.includes("/accounting/journals")) {
     pageTitle = "Jurnal Pembukuan";
-    pageCategory = "Akuntansi";
-  } else if (pathname.includes("/accounting/manual-journal")) {
-    pageTitle = "Input Jurnal Manual (Biaya Kas)";
     pageCategory = "Akuntansi";
   } else if (pathname.includes("/accounting/ledger")) {
     pageTitle = "Buku Besar (General Ledger)";

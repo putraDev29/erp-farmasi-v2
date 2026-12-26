@@ -8,6 +8,7 @@ import { ArrowLeft, Ban, Check, Download, Plus, Printer, RotateCcw, Send, Upload
 import { api } from "@/lib/api";
 import { useAccess } from "@/lib/access";
 import { CancelDocModal } from "@/components/inventory/StockDocParts";
+import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { btn, Card, dt, errMsg, esc, Field, inputCls, Modal, Notice, num, Page, printHTML, ProductLite, ProductPicker, rp, Stat, Table, today, useWarehouses } from "@/components/pharma-ui";
 
 const STATUS: Record<string, [string, string]> = {
@@ -22,7 +23,7 @@ type Msg = { kind: "ok" | "err"; text: string } | null;
 
 interface Row {
   id: string; product_code: string; product_name: string; rack: string; unit_name: string; batch_number: string; expired_date: string | null;
-  system_qty: number; physical_qty: number; difference_qty: number; total_variance: number; uncounted: boolean; needs_recount: boolean; notes: string;
+  system_qty: number; physical_qty: number; difference_qty: number; cost_per_unit: number; total_variance: number; uncounted: boolean; needs_recount: boolean; notes: string;
   counted_by_name: string; current_qty: number; picked_qty: number;
 }
 
@@ -173,6 +174,8 @@ function Sheet({ id, onBack }: { id: string; onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<"" | "cancel" | "add" | "submit" | "approve" | "reject">("");
   const { data, error } = useQuery<{ opname: any; rows: Row[] }>({ queryKey: ["opname", id], queryFn: async () => (await api.get(`/inventory/opname/${id}`)).data.data });
+  const { data: acct } = useQuery<{ chosen: { id: string; code: string; name: string } | null; default: { id: string; code: string; name: string } | null; editable: boolean }>({ queryKey: ["opname-account", id], queryFn: async () => (await api.get(`/inventory/opname/${id}/account`)).data.data });
+  const { data: accounts = [] } = useQuery<any[]>({ queryKey: ["accounts-all"], staleTime: 300000, queryFn: async () => (await api.get("/accounting/accounts")).data?.data || [] });
 
   const rows = data?.rows || [];
   const op = data?.opname;
@@ -215,6 +218,15 @@ function Sheet({ id, onBack }: { id: string; onBack: () => void }) {
     } finally {
       setBusy(false);
     }
+  };
+  const setAccount = async (accountId: string) => {
+    await run(() => api.put(`/inventory/opname/${id}/account`, { account_id: accountId || null }), true);
+    await qc.invalidateQueries({ queryKey: ["opname-account", id] });
+  };
+  const markPas = async (ids: string[]) => {
+    if (!ids.length) return;
+    if (ids.length > 1 && !confirm(`${ids.length} baris yang belum dihitung akan ditandai stok pas (fisik = stok sistem, tanpa selisih). Lanjutkan?`)) return;
+    await run(() => api.post(`/inventory/opname/${id}/pas`, { ids }), true);
   };
   const save = () => {
     const items = Object.entries(edit).map(([rid, v]) => ({ id: rid, physical_qty: v.qty.trim() === "" ? null : Number(v.qty), notes: v.notes }));
@@ -283,11 +295,23 @@ function Sheet({ id, onBack }: { id: string; onBack: () => void }) {
         <Stat label="Nilai lebih" value={rp(sum.gain)} tone="good" />
         <Stat label="Nilai kurang" value={rp(sum.loss)} tone="bad" />
       </div>
+      <Card className="p-3 flex flex-wrap gap-3 items-center text-sm">
+        <span className="font-semibold text-slate-700">Akun selisih (Pengaturan Stok):</span>
+        <div className="w-72 max-w-full">
+          {acct?.editable && (can("Stok Opname", "edit") || can("Persetujuan Stok Opname", "edit")) ? (
+            <SearchableAccountSelect accounts={accounts} value={acct?.chosen?.id || ""} onChange={(v) => setAccount(v)} placeholder={acct?.default ? `Bawaan: ${acct.default.code} ${acct.default.name}` : "Bawaan: Pendapatan Lain-lain / Beban Item Keluar"} allowClear={true} />
+          ) : (
+            <span className="font-medium">{acct?.chosen ? `${acct.chosen.code} ${acct.chosen.name}` : acct?.default ? `${acct.default.code} ${acct.default.name}` : "Bawaan sistem"}</span>
+          )}
+        </div>
+        <span className="text-xs text-slate-500">Selisih lebih masuk kredit, selisih kurang masuk debit di akun ini. Nilai memakai harga beli terakhir per satuan terkecil.</span>
+      </Card>
       <Card className="p-3 flex flex-wrap gap-3 items-center">
         <input className={inputCls + " max-w-xs"} placeholder="Cari obat, kode, batch, rak…" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
         {([["all", "Semua"], ["uncounted", "Belum dihitung"], ["diff", "Selisih"], ["recount", `Hitung ulang (${sum.recount})`]] as const).map(([k, l]) => (
           <button key={k} className={"px-3 py-1.5 rounded-lg text-sm font-medium " + (filter === k ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200")} onClick={() => { setFilter(k); setPage(0); }}>{l}</button>
         ))}
+        {draft && list.some((r) => r.uncounted) && <button className={btn.ghost} disabled={busy || dirty > 0} title={dirty ? "Simpan hitungan dulu" : "Isi fisik = stok sistem untuk semua baris yang belum dihitung"} onClick={() => markPas(list.filter((r) => r.uncounted).map((r) => r.id))}><Check className="w-4 h-4" /> Stok pas semua ({list.filter((r) => r.uncounted).length})</button>}
         {draft && <button className={btn.primary + " ml-auto"} disabled={busy || !dirty} onClick={save}>{busy ? "Menyimpan…" : `Simpan Hitungan${dirty ? ` (${dirty})` : ""}`}</button>}
       </Card>
       <Card>
@@ -309,9 +333,9 @@ function Sheet({ id, onBack }: { id: string; onBack: () => void }) {
                   if (!edit[r.id] && v.qty !== "") upd(r, {}); // Enter = hitungan sama, catat ulang
                   const all = Array.from(document.querySelectorAll<HTMLInputElement>("input[data-fisik]"));
                   all[all.indexOf(e.currentTarget) + 1]?.focus();
-                }} data-fisik />{!r.uncounted && !edit[r.id] && <button type="button" className="block ml-auto text-[11px] text-sky-700 hover:underline" disabled={busy} onClick={() => run(() => api.post(`/inventory/opname/${id}/items/${r.id}/recount`))}>Hitung ulang</button>}</> : r.uncounted ? <span className="text-slate-400">tidak dihitung</span> : num(r.physical_qty, 4)}</td>
+                }} data-fisik />{r.uncounted && !edit[r.id] && <button type="button" className="block ml-auto text-[11px] text-emerald-700 hover:underline" disabled={busy} onClick={() => markPas([r.id])}>Stok pas</button>}{!r.uncounted && !edit[r.id] && <button type="button" className="block ml-auto text-[11px] text-sky-700 hover:underline" disabled={busy} onClick={() => run(() => api.post(`/inventory/opname/${id}/items/${r.id}/recount`))}>Hitung ulang</button>}</> : r.uncounted ? <span className="text-slate-400">tidak dihitung</span> : num(r.physical_qty, 4)}</td>
                 <td className={"px-3 py-1.5 text-right font-semibold " + (r.difference_qty < 0 ? "text-rose-700" : r.difference_qty > 0 ? "text-emerald-700" : "text-slate-400")}>{r.uncounted || edit[r.id] ? "-" : (r.difference_qty > 0 ? "+" : "") + num(r.difference_qty, 4)}</td>
-                <td className="px-3 py-1.5 text-right whitespace-nowrap">{r.uncounted || edit[r.id] ? "-" : rp(r.total_variance)}</td>
+                <td className="px-3 py-1.5 text-right whitespace-nowrap">{r.uncounted || edit[r.id] ? "-" : rp(r.total_variance)}{!r.uncounted && !edit[r.id] && r.cost_per_unit > 0 && <div className="text-[11px] text-slate-400">@ {rp(r.cost_per_unit)} / {r.unit_name}</div>}</td>
                 <td className="px-3 py-1.5">{draft ? <input className={inputCls + " !py-1"} maxLength={200} value={v.notes} onChange={(e) => upd(r, { notes: e.target.value })} /> : r.notes || "-"}</td>
               </tr>
             );

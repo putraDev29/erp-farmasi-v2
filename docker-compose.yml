@@ -1,4 +1,4 @@
-# Untuk server online (VPS). Cara pakai: deploy/PANDUAN-VPS.md
+﻿# Untuk server online (VPS). Cara pakai: deploy/PANDUAN-VPS.md
 # Hanya Caddy (80/443) yang terbuka ke internet. Database, backend, dan web tidak punya port luar.
 name: erp-farmasi
 
@@ -43,6 +43,7 @@ services:
       CORS_ALLOWED_ORIGINS: https://${DOMAIN:?isi DOMAIN di .env}
       TRUSTED_PROXIES: 172.28.0.0/24
       WA_GATEWAY: ${WA_GATEWAY:-on}
+      SEED_DEMO: ${SEED_DEMO:-on}
     volumes:
       - uploads:/app/uploads
       - ./backend/secrets:/app/secrets:ro

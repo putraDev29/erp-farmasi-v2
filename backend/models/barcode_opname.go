@@ -39,7 +39,7 @@ type StockOpnameCount struct {
 	Qty         float64    `gorm:"type:numeric(15,4);not null" json:"qty"` // satuan dasar; ADJUST web boleh negatif
 	InputQty    float64    `gorm:"type:numeric(15,4)" json:"input_qty"`
 	UnitID      *uuid.UUID `gorm:"type:uuid" json:"unit_id,omitempty"`
-	Source      string     `gorm:"size:10;not null" json:"source"` // SCAN, MANUAL, WEB
+	Source      string     `gorm:"size:10;not null" json:"source"` // SCAN, MANUAL, WEB, PAS (stok pas dari HP: Qty = stok sistem, tidak ditampilkan ke penghitung)
 	Barcode     string     `gorm:"size:100" json:"barcode"`
 	VoidedAt    *time.Time `json:"voided_at,omitempty"`
 	VoidedBy    string     `gorm:"size:100" json:"voided_by"`

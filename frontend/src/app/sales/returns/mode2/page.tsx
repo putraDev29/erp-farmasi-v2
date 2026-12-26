@@ -477,7 +477,7 @@ export default function SalesReturnMode2Page() {
       </div>
 
       {/* 3. Middle Content: Table (col-10) + Sidebar (col-2) */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-1.5 overflow-hidden">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 md:grid-rows-[minmax(0,1fr)] gap-1.5 overflow-hidden">
         <div className="md:col-span-10 border border-slate-300 rounded bg-white flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-auto">
             <table className="w-full text-[11px] text-left border-collapse whitespace-nowrap">

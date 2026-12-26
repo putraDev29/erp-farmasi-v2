@@ -1,7 +1,7 @@
 "use client";
 
 import { usePrintAll } from "@/lib/usePrintAll";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -148,6 +148,15 @@ export default function WarehousesPage() {
     }
   };
 
+  useEffect(() => {
+    if (searchParam === keyword) return;
+    const t = setTimeout(() => {
+      setSearchParam(keyword);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [keyword, searchParam]);
+
   // Filter in memory by keyword
   const filteredData = warehouses.filter((w: any) => {
     if (!searchParam) return true;
@@ -228,7 +237,7 @@ export default function WarehousesPage() {
             placeholder="Cari kode, nama gudang, keterangan..."
             className="flex-1 max-w-xs h-6 px-2.5 rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
           />
-          <div className="w-56">
+          <div className="w-64">
             <TableSortSelect
               value={sortOption}
               onChange={(val) => {
@@ -238,13 +247,6 @@ export default function WarehousesPage() {
               compact
             />
           </div>
-          <button
-            onClick={() => setSearchParam(keyword)}
-            className="h-6 px-4 bg-sky-500 hover:bg-sky-600 text-white font-medium rounded flex items-center gap-1.5 shadow-xs transition text-xs"
-          >
-            <Search className="w-3.5 h-3.5" />
-            <span>Cari</span>
-          </button>
         </div>
       </div>
 

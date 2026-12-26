@@ -614,7 +614,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       | undefined;
     const chosenBatchNo = chosenBatch?.batch_mode === "MANUAL" ? chosenBatch.batch_number : "";
     const existingIndex = items.findIndex(
-      (it) => !it.tebus_murah_id && it.product_id === prod.id && (it.batch_number || "") === chosenBatchNo
+      (it) => !it.tebus_murah_id && it.product_id === prod.id && (it.batch_number || "") === chosenBatchNo && (!prod.base_unit_id || it.unit_id === prod.base_unit_id)
     );
     const price = Number(prod.selling_price || prod.unit_price || 0);
     const purchasePrice = Number(prod.purchase_price || prod.avg_cost || 0);
@@ -808,6 +808,41 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         return updated;
       })
     );
+  };
+
+  // Ganti satuan jual baris (Tablet / Strip / Box): harga, HPP, dan batas stok mengikuti satuan baru.
+  const handleChangeUnit = (index: number, unitId: string) => {
+    const row = items[index];
+    if (!row || row.tebus_murah_id) return;
+    const opts = stockLimit.unitOptions(row.product_id);
+    const next = opts.find((o) => o.unit_id === unitId);
+    if (!next) return;
+    const curMult = opts.find((o) => o.unit_id === row.unit_id)?.multiplier || 1;
+    const baseSelling = opts.find((o) => o.multiplier === 1)?.selling_price || (row.selling_price ? row.selling_price / curMult : 0);
+    const price = next.selling_price > 0 ? next.selling_price : Math.round(baseSelling * next.multiplier);
+    const purchase = row.purchase_price ? Math.round((row.purchase_price / curMult) * next.multiplier * 100) / 100 : row.purchase_price;
+    const updated: SalesInvoiceItemRow = {
+      ...row,
+      unit_id: next.unit_id,
+      unit_name: next.name,
+      unit_price: price,
+      selling_price: price,
+      purchase_price: purchase,
+    };
+    // Jumlah tidak boleh melebihi stok dalam satuan baru (pemberitahuan ditampilkan bila melebihi)
+    if (!stockLimit.checkRow(index, updated)) return;
+    const disc = updated.unit_price * (updated.discount_percent / 100) * updated.qty;
+    updated.line_total = Math.max(0, updated.unit_price * updated.qty - disc);
+    if (purchase && purchase > 0) {
+      updated.margin_profit = ((price - purchase) / purchase) * 100;
+    }
+    setItems((prev) => prev.map((it, i) => (i === index ? updated : it)));
+  };
+
+  // Stok disimpan dalam satuan dasar; tampilkan dalam satuan baris (Strip / Box).
+  const unitStock = (it: SalesInvoiceItemRow, v?: number) => {
+    const m = stockLimit.unitOptions(it.product_id).find((o) => o.unit_id === it.unit_id)?.multiplier || 1;
+    return Math.floor(((v || 0) / m) * 100 + 1e-6) / 100;
   };
 
   // Remove item row
@@ -1415,7 +1450,6 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                 <th className="py-0.5 px-2 border-r border-slate-200 text-right w-16">Jumlah</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-right w-16">Jml Teri...</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-center w-16">Satuan</th>
-                <th className="py-0.5 px-2 border-r border-slate-200 text-center w-28" title="Panjang × lebar × tinggi satuan terkecil">Dimensi</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-center w-36">Batch &amp; ED</th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200 text-right w-32 min-w-[120px]">Harga</th>
                 <th className="py-0.5 px-2 border-r border-slate-200 text-center w-12">Pot %</th>
@@ -1426,7 +1460,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
             <tbody className="divide-y divide-slate-100">
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className="py-16 text-center text-slate-400 font-medium">
+                  <td colSpan={12} className="py-16 text-center text-slate-400 font-medium">
                     No data
                   </td>
                 </tr>
@@ -1491,10 +1525,24 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                         {row.delivered_qty || row.qty}
                       </td>
                       {/* Satuan */}
-                      <td className="py-0.5 px-2 border-r border-slate-100 text-center font-medium">
-                        {row.unit_name}
+                      <td className="py-0.5 px-1 border-r border-slate-100 text-center font-medium">
+                        {mode !== "CASHIER" && !row.tebus_murah_id && stockLimit.unitOptions(row.product_id).length > 1 ? (
+                          <select
+                            value={row.unit_id}
+                            onChange={(e) => handleChangeUnit(idx, e.target.value)}
+                            title="Pilih satuan jual. Stok, harga, dan rak yang dikurangi mengikuti satuan ini."
+                            className="h-5 max-w-[110px] px-0.5 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-sky-500"
+                          >
+                            {stockLimit.unitOptions(row.product_id).map((o) => (
+                              <option key={o.unit_id} value={o.unit_id}>
+                                {o.multiplier > 1 ? `${o.name} (${o.multiplier})` : o.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          row.unit_name
+                        )}
                       </td>
-                      <td className="py-0.5 px-2 border-r border-slate-100 text-center whitespace-nowrap text-slate-600">{dims.label(row) || "-"}</td>
                       {/* Batch & ED Selector (Auto FEFO / Pilih ED) */}
                       <td className="py-0.5 px-1.5 border-r border-slate-100 text-center">
                         <button
@@ -1580,7 +1628,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         </div>
 
         {/* Right Side Panel: Detail Item Terpilih matching Screenshot */}
-        <div className="w-full md:w-60 bg-white border-t md:border-t-0 md:border-l border-slate-200 p-2 flex flex-col justify-between shrink-0 text-[11px]">
+        <div className="w-full md:w-60 bg-white border-t md:border-t-0 md:border-l border-slate-200 p-2 flex flex-col justify-between shrink-0 text-[11px] min-h-0 max-h-[40vh] md:max-h-none overflow-y-auto">
           <div>
             <div className="font-bold text-slate-800 border-b border-slate-200 pb-1 mb-2">
               Detail Item Terpilih
@@ -1604,9 +1652,9 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                 <div className="grid grid-cols-2 gap-1 py-1 border-y border-slate-100">
                   <div>
                     <span className="text-[10px] text-slate-400 block">Bisa Dijual:</span>
-                    <span className="font-bold text-emerald-600">{selectedItem.stock || 0}</span> {selectedItem.unit_name}
+                    <span className="font-bold text-emerald-600">{unitStock(selectedItem, selectedItem.stock)}</span> {selectedItem.unit_name}
                     {(selectedItem.held_stock || 0) > 0 && (
-                      <span className="text-[10px] text-amber-700 block">Stok {selectedItem.total_stock} · ditahan {selectedItem.held_stock}</span>
+                      <span className="text-[10px] text-amber-700 block">Stok {unitStock(selectedItem, selectedItem.total_stock)} · ditahan {unitStock(selectedItem, selectedItem.held_stock)}</span>
                     )}
                   </div>
                   <div>
@@ -2322,6 +2370,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
 
       {/* MODAL 2: CARI OBAT / ITEM (CariObatSalesModal matching Image 2) */}
       <CariObatSalesModal
+        pickUnit={mode !== "CASHIER"} // kasir hanya satuan eceran (terkecil)
         spType={spType}
         isOpen={isItemModalOpen}
         onClose={() => setIsItemModalOpen(false)}
@@ -2949,9 +2998,9 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                 </div>
                 <div className="bg-slate-50 p-2 rounded border border-slate-200">
                   <span className="text-slate-400 block text-[10px]">Bisa Dijual:</span>
-                  <span className="font-bold text-emerald-700">{selectedItem.stock || 0}</span> {selectedItem.unit_name}
+                  <span className="font-bold text-emerald-700">{unitStock(selectedItem, selectedItem.stock)}</span> {selectedItem.unit_name}
                   {(selectedItem.held_stock || 0) > 0 && (
-                    <span className="text-[10px] text-amber-700 block">Stok {selectedItem.total_stock} · ditahan {selectedItem.held_stock}</span>
+                    <span className="text-[10px] text-amber-700 block">Stok {unitStock(selectedItem, selectedItem.total_stock)} · ditahan {unitStock(selectedItem, selectedItem.held_stock)}</span>
                   )}
                 </div>
                 <div className="bg-slate-50 p-2 rounded border border-slate-200">

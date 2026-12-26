@@ -156,10 +156,10 @@ export default function PosPage() {
     }
 
     setCart((prev) => {
-      const existing = prev.find((item) => item.product_id === prod.id);
+      const existing = prev.find((item) => item.product_id === prod.id && (!prod.base_unit_id || !item.unit_id || item.unit_id === prod.base_unit_id));
       if (existing) {
         return prev.map((item) =>
-          item.product_id === prod.id
+          item === existing
             ? {
               ...item,
               qty: item.qty + 1,
@@ -189,27 +189,24 @@ export default function PosPage() {
     });
   };
 
-  const updateQty = (productID: string, delta: number) => {
+  // Satu obat bisa punya beberapa baris: tombol +/-/hapus bekerja per baris, bukan per obat
+  const rowKey = (i: { product_id: string; unit_id?: string }) => `${i.product_id}|${i.unit_id || ""}`;
+
+  const updateQty = (key: string, delta: number) => {
     setCart((prev) =>
       prev
         .map((item) => {
-          if (item.product_id === productID) {
-            const newQty = item.qty + delta;
-            if (newQty <= 0) return null;
-            return {
-              ...item,
-              qty: newQty,
-              total_amount: newQty * item.unit_price - item.discount,
-            };
-          }
-          return item;
+          if (rowKey(item) !== key) return item;
+          const newQty = item.qty + delta;
+          if (newQty <= 0) return null;
+          return { ...item, qty: newQty, total_amount: newQty * item.unit_price - item.discount };
         })
         .filter(Boolean) as CartItem[]
     );
   };
 
-  const removeItem = (productID: string) => {
-    setCart((prev) => prev.filter((item) => item.product_id !== productID));
+  const removeItem = (key: string) => {
+    setCart((prev) => prev.filter((item) => rowKey(item) !== key));
   };
 
   const clearCart = () => {
@@ -404,31 +401,41 @@ export default function PosPage() {
         {/* Product Cards Grid */}
         <div className="flex-1 overflow-y-auto pr-1">
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
-            {productsData?.map((prod: any) => (
-              <button
-                key={prod.id}
-                onClick={() => addToCart(prod)}
-                className="p-3 bg-slate-50 hover:bg-emerald-50/70 border border-slate-200 hover:border-emerald-300 rounded-xl text-left transition flex flex-col justify-between group h-32 shadow-sm"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">{prod.code}</span>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
-                      {prod.base_unit?.name || "Box"}
-                    </span>
+            {productsData?.map((prod: any) => {
+              return (
+                <div
+                  key={prod.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => addToCart(prod)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      addToCart(prod);
+                    }
+                  }}
+                  className="p-3 bg-slate-50 hover:bg-emerald-50/70 border border-slate-200 hover:border-emerald-300 rounded-xl text-left transition flex flex-col justify-between group h-32 shadow-sm cursor-pointer"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <span className="text-[10px] font-mono text-slate-500 truncate">{prod.code}</span>
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                        {prod.base_unit?.name || "Box"}
+                      </span>
+                    </div>
+                    <h4 className="text-xs font-semibold text-slate-800 line-clamp-2 group-hover:text-emerald-700">
+                      {prod.name}
+                    </h4>
                   </div>
-                  <h4 className="text-xs font-semibold text-slate-800 line-clamp-2 group-hover:text-emerald-700">
-                    {prod.name}
-                  </h4>
+                  <div className="mt-2 pt-2 border-t border-slate-200/60 flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900 group-hover:text-emerald-600">
+                      {formatCurrency(prod.selling_price)}
+                    </span>
+                    <Plus className="w-4 h-4 text-emerald-600 opacity-0 group-hover:opacity-100 transition" />
+                  </div>
                 </div>
-                <div className="mt-2 pt-2 border-t border-slate-200/60 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900 group-hover:text-emerald-600">
-                    {formatCurrency(prod.selling_price)}
-                  </span>
-                  <Plus className="w-4 h-4 text-emerald-600 opacity-0 group-hover:opacity-100 transition" />
-                </div>
-              </button>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>
@@ -479,26 +486,27 @@ export default function PosPage() {
           ) : (
             cart.map((item) => (
               <div
-                key={item.product_id}
+                key={rowKey(item)}
                 className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/70 text-xs flex items-center justify-between gap-2"
               >
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-slate-800 truncate">{item.name}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {formatCurrency(item.unit_price)} / {item.unit_name}
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                    {formatCurrency(item.unit_price)} /{" "}
+                    {item.unit_name}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-1.5">
                   <button
-                    onClick={() => updateQty(item.product_id, -1)}
+                    onClick={() => updateQty(rowKey(item), -1)}
                     className="w-6 h-6 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
                   >
                     <Minus className="w-3 h-3" />
                   </button>
                   <span className="w-6 text-center font-bold text-slate-800">{item.qty}</span>
                   <button
-                    onClick={() => updateQty(item.product_id, 1)}
+                    onClick={() => updateQty(rowKey(item), 1)}
                     className="w-6 h-6 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
                   >
                     <Plus className="w-3 h-3" />
@@ -508,7 +516,7 @@ export default function PosPage() {
                 <div className="text-right">
                   <p className="font-bold text-slate-900">{formatCurrency(item.total_amount)}</p>
                   <button
-                    onClick={() => removeItem(item.product_id)}
+                    onClick={() => removeItem(rowKey(item))}
                     className="text-[10px] text-red-500 hover:underline inline-flex items-center gap-0.5 mt-0.5"
                   >
                     <Trash2 className="w-2.5 h-2.5" /> Hapus

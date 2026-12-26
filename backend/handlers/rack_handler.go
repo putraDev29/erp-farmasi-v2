@@ -175,6 +175,11 @@ func (h *MasterHandler) SaveProductRacks(c *gin.Context) {
 		if err != nil {
 			return err
 		}
+		before, err := rackUnits(tx, []models.Product{p}, []uuid.UUID{wh.ID})
+		if err != nil {
+			return err
+		}
+		var after []rackUnit
 		placed := 0.0
 		for _, u := range req.Units {
 			m, ok := mult[u.UnitID]
@@ -191,6 +196,17 @@ func (h *MasterHandler) SaveProductRacks(c *gin.Context) {
 		}
 		for _, u := range req.Units {
 			rack, storage := clip(strings.TrimSpace(u.Rack), 100), clip(strings.TrimSpace(u.StorageLocation), 200)
+			oldRack := ""
+			for _, b := range before[p.ID] {
+				if b.UnitID == u.UnitID {
+					oldRack = b.Rack
+				}
+			}
+			if !strings.EqualFold(strings.TrimSpace(oldRack), rack) {
+				if err := checkRackMaster(tx, p.CompanyID, rack); err != nil {
+					return err
+				}
+			}
 			if u.UnitID == *p.BaseUnitID {
 				if err := tx.Model(&models.Product{}).Where("id = ?", p.ID).Updates(map[string]interface{}{"rack": rack, "storage_location": storage}).Error; err != nil {
 					return err
@@ -209,8 +225,15 @@ func (h *MasterHandler) SaveProductRacks(c *gin.Context) {
 					return err
 				}
 			}
+			var uname string
+			for _, k := range known[p.ID] {
+				if k.UnitID == u.UnitID {
+					uname = k.UnitName
+				}
+			}
+			after = append(after, rackUnit{UnitID: u.UnitID, UnitName: uname, Rack: rack, StorageLocation: storage, Qty: u.Qty})
 		}
-		return nil
+		return logRackEdits(tx, c, p, wh.ID, before[p.ID], after)
 	})
 	if !docResult(c, err) {
 		return
@@ -276,7 +299,13 @@ func (h *MasterHandler) OpenProductPack(c *gin.Context) {
 		if err := tx.Unscoped().Where("warehouse_id = ? AND product_id = ?", wh.ID, p.ID).Delete(&models.RackStock{}).Error; err != nil {
 			return err
 		}
-		return tx.Create(&next).Error
+		if err := tx.Create(&next).Error; err != nil {
+			return err
+		}
+		return writeRackLog(tx, c, models.RackMovementLog{
+			WarehouseID: wh.ID, ProductID: p.ID, Type: "BUKA_DUS", FromUnitID: from.UnitID, ToUnitID: to.UnitID,
+			FromQty: 1, ToQty: from.Multiplier / to.Multiplier, Note: "Buka kemasan dari web (tanpa scan label)",
+		})
 	})
 	if !docResult(c, err) {
 		return

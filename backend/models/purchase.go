@@ -121,6 +121,8 @@ type Purchase struct {
 	VerificationStatus  string         `gorm:"size:50;default:'MENUNGGU_PENERIMAAN'" json:"verification_status"` // MENUNGGU_PENERIMAAN, VERIFIKASI_GUDANG, APPROVED, REJECTED
 	WarehouseVerifiedAt *time.Time     `json:"warehouse_verified_at"`
 	WarehouseVerifiedBy *uuid.UUID     `gorm:"type:uuid" json:"warehouse_verified_by"`
+	WarehouseStartedAt  *time.Time     `json:"warehouse_started_at"` // gudang menekan Periksa & Terima; VerifiedAt masih kosong = sedang diperiksa
+	WarehouseStartedBy  *uuid.UUID     `gorm:"type:uuid" json:"warehouse_started_by"`
 	WarehouseNotes      string         `gorm:"type:text" json:"warehouse_notes"`
 	AdminApprovedAt     *time.Time     `json:"admin_approved_at"`
 	AdminApprovedBy     *uuid.UUID     `gorm:"type:uuid" json:"admin_approved_by"`
@@ -142,17 +144,22 @@ type Purchase struct {
 
 type PurchaseItem struct {
 	BaseModel
-	PurchaseID    uuid.UUID  `gorm:"type:uuid;not null;index" json:"purchase_id"`
-	ProductID     uuid.UUID  `gorm:"type:uuid;not null;index" json:"product_id"`
-	UnitID        uuid.UUID  `gorm:"type:uuid;not null" json:"unit_id"`
-	Qty           float64    `gorm:"type:numeric(15,4);not null" json:"qty"`
-	UnitPrice     float64    `gorm:"type:numeric(15,2);not null" json:"unit_price"`
-	Discount      float64    `gorm:"type:numeric(15,2);default:0" json:"discount"`
-	TotalAmount   float64    `gorm:"type:numeric(15,2);not null" json:"total_amount"`
-	BatchNumber   string     `gorm:"size:100" json:"batch_number"`
-	ExpiredDate   *time.Time `json:"expired_date"`
-	ExpiryBarcode string     `gorm:"size:150" json:"expiry_barcode"`                           // barcode expired, dibuat saat verifikasi Admin
-	UnitWeight    float64    `gorm:"type:numeric(15,4);not null;default:0" json:"unit_weight"` // gram per 1 satuan transaksi, 0 = belum diisi
+	PurchaseID      uuid.UUID        `gorm:"type:uuid;not null;index" json:"purchase_id"`
+	ProductID       uuid.UUID        `gorm:"type:uuid;not null;index" json:"product_id"`
+	UnitID          uuid.UUID        `gorm:"type:uuid;not null" json:"unit_id"`
+	Qty             float64          `gorm:"type:numeric(15,4);not null" json:"qty"`
+	UnitPrice       float64          `gorm:"type:numeric(15,2);not null" json:"unit_price"`
+	Discount        float64          `gorm:"type:numeric(15,2);default:0" json:"discount"`
+	TotalAmount     float64          `gorm:"type:numeric(15,2);not null" json:"total_amount"`
+	BatchNumber     string           `gorm:"size:100" json:"batch_number"`
+	ExpiredDate     *time.Time       `json:"expired_date"`
+	ExpiryBarcode   string           `gorm:"size:150" json:"expiry_barcode"`                           // barcode expired, dibuat saat verifikasi Admin
+	ReceiveRack     string           `gorm:"size:100" json:"receive_rack"`                             // rak pilihan petugas gudang saat verifikasi (opsional); dipasang ke rak saat Admin menyetujui
+	ReceiveStorage  string           `gorm:"size:200" json:"receive_storage"`                          // lokasi penyimpanan pilihan gudang (opsional)
+	ReceiveOpenQty  float64          `gorm:"type:numeric(15,4);default:0" json:"receive_open_qty"`     // jumlah kemasan yang langsung dibuka ke rak eceran saat disetujui
+	ReceiveOpenRack string           `gorm:"size:100" json:"receive_open_rack"`                        // rak satuan eceran tujuan buka kemasan
+	RackHint        *ReceiveRackHint `gorm:"-" json:"rack_hint,omitempty"`                             // rak & penyimpanan sebelumnya per satuan (hanya untuk tampilan)
+	UnitWeight      float64          `gorm:"type:numeric(15,4);not null;default:0" json:"unit_weight"` // gram per 1 satuan transaksi, 0 = belum diisi
 
 	Product *Product `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	Unit    *Unit    `gorm:"foreignKey:UnitID" json:"unit,omitempty"`
@@ -359,4 +366,18 @@ type ReturnSourceInvoice struct {
 	Date      time.Time `json:"date"`
 	// Inferred: faktur asal tidak tercatat di item (mis. retur Mode 2), ditebak dari riwayat transaksi.
 	Inferred bool `json:"inferred,omitempty"`
+}
+
+// ReceiveRackUnit: satu satuan obat beserta rak & lokasi penyimpanan yang sudah tercatat (dari penerimaan/master item sebelumnya).
+type ReceiveRackUnit struct {
+	UnitID          uuid.UUID `json:"unit_id"`
+	UnitName        string    `json:"unit_name"`
+	Multiplier      float64   `json:"multiplier"`
+	Rack            string    `json:"rack"`
+	StorageLocation string    `json:"storage_location"`
+}
+
+// ReceiveRackHint: daftar satuan (terkecil lebih dulu) supaya HP gudang bisa menampilkan rak sebelumnya dan satuan eceran tujuan.
+type ReceiveRackHint struct {
+	Units []ReceiveRackUnit `json:"units"`
 }

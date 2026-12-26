@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { usePersistedState } from "@/lib/navigation";
 import React, { useState, useMemo } from "react";
@@ -349,7 +349,20 @@ export default function PurchaseReturnsPage() {
 
           <button
             type="button"
-            disabled={!selectedId}
+            disabled={
+              !selectedId ||
+              ["VERIFIKASI_GUDANG", "DISETUJUI_ADMIN", "DALAM_PENGIRIMAN", "KONFIRMASI_PBF", "SELESAI"].includes(
+                selectedReturn?.status || ""
+              )
+            }
+            title={
+              selectedReturn &&
+              ["VERIFIKASI_GUDANG", "DISETUJUI_ADMIN", "DALAM_PENGIRIMAN", "KONFIRMASI_PBF", "SELESAI"].includes(
+                selectedReturn.status || ""
+              )
+                ? "Sudah diverifikasi gudang / diproses, tidak dapat dihapus"
+                : "Hapus dokumen retur"
+            }
             onClick={() => setDeleteConfirmOpen(true)}
             className="h-6 px-3 bg-[#f095a5] hover:bg-[#e28395] text-white font-semibold rounded text-xs inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
           >

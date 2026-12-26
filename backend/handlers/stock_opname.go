@@ -83,6 +83,9 @@ func opnameStock(tx *gorm.DB, warehouseID, productID uuid.UUID, batch string) (q
 			(SELECT COALESCE(SUM(current_qty), 0) FROM product_batches WHERE warehouse_id = @wh AND product_id = @p AND deleted_at IS NULL AND batch_number = @b) AS chosen
 		FROM products p LEFT JOIN stock_balances sb ON sb.product_id = p.id AND sb.warehouse_id = @wh AND sb.deleted_at IS NULL WHERE p.id = @p`,
 		map[string]interface{}{"wh": warehouseID, "p": productID, "b": batch}).Scan(&r).Error
+	if lp, ok := lastPurchaseCostBase(tx, productID); ok {
+		r.Cost = lp // nilai selisih opname = harga beli terakhir per satuan terkecil
+	}
 	if batch == "" {
 		return r.Bal - r.Total, r.Cost, err
 	}
@@ -216,7 +219,8 @@ func (h *InventoryHandler) CreateStockOpname(c *gin.Context) {
 			cond, args, scope = cond+" AND p.category_id = ?", append(args, *req.CategoryID), append(scope, "Kategori "+name)
 		}
 		if r := strings.TrimSpace(req.Rack); r != "" {
-			cond, args, scope = cond+" AND p.rack ILIKE ?", append(args, r), append(scope, "Rak "+r)
+			rc, ra := opnameRackCond(r)
+			cond, args, scope = cond+rc, append(args, ra...), append(scope, "Rak "+r)
 		}
 		if len(req.ProductIDs) > 0 {
 			cond, args, scope = cond+" AND p.id IN ?", append(args, req.ProductIDs), append(scope, fmt.Sprintf("%d obat dipilih", len(req.ProductIDs)))
@@ -701,6 +705,7 @@ func (h *InventoryHandler) ApproveStockOpname(c *gin.Context) {
 				gain += value
 			} else {
 				p.MovementType, p.StrictBatch = "OUT", true
+				p.ReverseAtCost = cost > 0 // keluar senilai harga beli terakhir, supaya nilai persediaan = nilai jurnal
 				if _, err := moveStock(tx, p); err != nil {
 					return docErr(fmt.Sprintf("%s. Stok ini terpakai setelah dihitung; kembalikan lembar lalu hitung ulang baris itu.", err.Error()))
 				}
@@ -712,15 +717,21 @@ func (h *InventoryHandler) ApproveStockOpname(c *gin.Context) {
 			}
 		}
 		gain, loss = round2(gain), round2(loss)
+		upd := map[string]interface{}{"status": opnameDone, "approved_at": time.Now(), "approved_by_name": c.GetString("username"), "gain_value": gain, "loss_value": loss}
 		if op.Kind == "SALDO_AWAL" {
 			if err := postOpeningStockJournal(tx, companyID, op.BranchID, userID, time.Now(), op.OpnameNo, gain); err != nil {
 				return err
 			}
-		} else if err := postStockDiffJournal(tx, companyID, op.BranchID, userID, time.Now(), "OPNAME", op.OpnameNo, "Penyesuaian Stock Opname "+op.OpnameNo, gain, loss); err != nil {
-			return err
+		} else {
+			accID, err := postOpnameDiffJournal(tx, &op, userID, gain, loss)
+			if err != nil {
+				return err
+			}
+			if accID != nil {
+				upd["diff_account_id"] = *accID // akun yang dipakai tercatat di lembar
+			}
 		}
-		return tx.Model(&op).Updates(map[string]interface{}{"status": opnameDone, "approved_at": time.Now(), "approved_by_name": c.GetString("username"),
-			"gain_value": gain, "loss_value": loss}).Error
+		return tx.Model(&op).Updates(upd).Error
 	})
 	if ok {
 		utils.SendSuccess(c, "Stock opname "+op.OpnameNo+" disetujui, stok & jurnal sudah disesuaikan", nil)
@@ -811,3 +822,12 @@ func postOpeningStockJournal(tx *gorm.DB, companyID, branchID, userID uuid.UUID,
 		}})
 	return err
 }
+
+// opnameRackCond: obat "berada di rak R" bila R adalah rak satuan dasarnya (products.rack) ATAU rak salah satu
+// satuannya (unit_racks, mis. rak dus). Dipakai cakupan lembar opname dan saringan rak di HP; alias tabel obat = p.
+func opnameRackCond(r string) (string, []interface{}) {
+	return ` AND (p.rack ILIKE ? OR EXISTS (SELECT 1 FROM unit_racks ur WHERE ur.product_id = p.id AND ur.deleted_at IS NULL AND ur.rack ILIKE ?))`, []interface{}{r, r}
+}
+
+// opnameNoRackCond: obat yang tidak punya rak sama sekali (satuan dasar maupun satuan lain).
+const opnameNoRackCond = ` AND COALESCE(TRIM(p.rack), '') = '' AND NOT EXISTS (SELECT 1 FROM unit_racks ur WHERE ur.product_id = p.id AND ur.deleted_at IS NULL AND TRIM(ur.rack) <> '')`

@@ -28,6 +28,7 @@ const PAGE_MODULES: [string, string][] = [
   ["/master/promotions", "Periode Promosi"],
   ["/master/customer-points", "Point Pelanggan"],
   ["/master/units", "Satuan"],
+  ["/master/racks", "Daftar Item"],
   ["/master/brands", "Merek"],
   ["/master/categories", "Jenis"],
   ["/master/sub-categories", "Jenis"],
@@ -90,6 +91,7 @@ const PAGE_MODULES: [string, string][] = [
   ["/inventory/minimum-stock", "Stok Minimum"],
   ["/inventory/expired", "Obat Kadaluarsa (ED)"],
   ["/inventory/quarantine", "Karantina Stok"],
+  ["/inventory/rack-tasks", "Daftar Item"],
   ["/inventory/destructions", "Pemusnahan & Berita Acara"],
   ["/inventory/batch-trace", "Penelusuran Batch / Recall"],
   ["/inventory/temperature", "Log Suhu Gudang (CDOB)"],
@@ -102,7 +104,6 @@ const PAGE_MODULES: [string, string][] = [
   ["/accounting/cash-out", "Kas Keluar"],
   ["/accounting/cash-transfer", "Kas Transfer"],
   ["/accounting/journals", "Jurnal"],
-  ["/accounting/manual-journal", "Jurnal"],
   ["/accounting/trial-balance", "Laporan Neraca Saldo"],
   ["/accounting/ledger", "Buku Besar"],
   ["/accounting/profit-and-loss", "Laporan Laba/Rugi"],
@@ -146,7 +147,7 @@ const PAGE_MODULES: [string, string][] = [
 ].sort((a, b) => b[0].length - a[0].length) as [string, string][];
 
 // Halaman isian: butuh hak "Tambah", bukan hanya "Buka".
-const CREATE_PAGES = ["/accounting/manual-journal", "/sales/returns/new", "/sales/returns/mode1", "/sales/returns/mode2"];
+const CREATE_PAGES = ["/sales/returns/new", "/sales/returns/mode1", "/sales/returns/mode2"];
 
 // Halaman yang belum berfungsi: tidak ada di menu, dan alamatnya hanya menampilkan pemberitahuan.
 const UNAVAILABLE = ["/pos", "/settings/ppob", "/settings/marketplace", "/settings/payment-gateway", "/settings/printer", "/settings/theme", "/settings/open-modules"];

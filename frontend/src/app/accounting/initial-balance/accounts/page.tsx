@@ -317,12 +317,24 @@ export default function InitialBalanceAccountsPage() {
         Alert : Saldo Awal per Tanggal : 2027-01-01, Persediaan dan Hutang Piutang langsung terhubung dari masing-masing saldo awal.
       </div>
 
+      {/* Keseimbangan saldo awal: dibukukan sebagai satu jurnal, jadi Aktiva harus sama dengan Kewajiban & Modal */}
+      {Math.abs(totalAktiva - totalKewajibanModal) > 0.005 ? (
+        <div className="shrink-0 border border-rose-300 bg-rose-50 px-3 py-1 rounded text-[11px] text-rose-800 font-semibold">
+          Belum seimbang: Aktiva {formatCurrency(totalAktiva)} − Kewajiban &amp; Modal {formatCurrency(totalKewajibanModal)} = selisih{" "}
+          {formatCurrency(Math.abs(totalAktiva - totalKewajibanModal))}. Samakan dulu sebelum menyimpan.
+        </div>
+      ) : (
+        <div className="shrink-0 border border-emerald-300 bg-emerald-50 px-3 py-1 rounded text-[11px] text-emerald-800 font-semibold">
+          Seimbang. Saat disimpan, saldo awal dibukukan sebagai satu jurnal Saldo Awal.
+        </div>
+      )}
+
       {/* 5. Action Buttons */}
       <div className="shrink-0 flex items-center gap-2 pt-0.5">
         <button
           type="button"
           onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending || unchanged}
+          disabled={saveMutation.isPending || unchanged || Math.abs(totalAktiva - totalKewajibanModal) > 0.005}
           className="h-6 px-3 bg-[#00c875] hover:bg-[#00b066] text-white font-semibold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Save className="w-3.5 h-3.5 stroke-[2.5]" />

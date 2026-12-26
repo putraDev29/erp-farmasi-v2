@@ -113,10 +113,11 @@ func (h *InventoryHandler) AppOpnameItems(c *gin.Context) {
 		args = append(args, "%"+q+"%", "%"+q+"%", "%"+q+"%")
 	}
 	if r := strings.TrimSpace(c.Query("rack")); r == "__NONE__" { // obat yang belum punya rak
-		cond += " AND COALESCE(TRIM(p.rack), '') = ''"
+		cond += opnameNoRackCond
 	} else if r != "" {
-		cond += " AND p.rack ILIKE ?"
-		args = append(args, r)
+		rc, ra := opnameRackCond(r)
+		cond += rc
+		args = append(args, ra...)
 	}
 	if c.Query("only_uncounted") == "1" {
 		cond += " AND i.uncounted"
@@ -136,13 +137,15 @@ func (h *InventoryHandler) AppOpnameItems(c *gin.Context) {
 		ExpiredDate  *time.Time `json:"expired_date"`
 		Uncounted    bool       `json:"uncounted"`
 		CountedTotal float64    `json:"counted_total"`
+		Pas          bool       `json:"pas"` // sudah ditandai stok pas (angka stok sistem tidak ditampilkan)
 		Mine         float64    `json:"mine"`
 	}
 	rows := []row{}
 	// Hanya jumlah hitungan: kolom system_qty / difference_qty sengaja tidak dipilih (hitung buta)
 	sql := `SELECT i.id AS item_id, i.product_id, p.code, p.name, p.rack, p.base_unit_id AS unit_id, COALESCE(u.name, 'PCS') AS unit_name, i.batch_number, i.expired_date, i.uncounted,
-			COALESCE((SELECT SUM(qty) FROM stock_opname_counts k WHERE k.item_id = i.id AND k.voided_at IS NULL AND k.deleted_at IS NULL), 0) AS counted_total,
-			COALESCE((SELECT SUM(qty) FROM stock_opname_counts k WHERE k.item_id = i.id AND k.counter_id = ? AND k.voided_at IS NULL AND k.deleted_at IS NULL), 0) AS mine
+			COALESCE((SELECT SUM(qty) FROM stock_opname_counts k WHERE k.item_id = i.id AND k.source <> 'PAS' AND k.voided_at IS NULL AND k.deleted_at IS NULL), 0) AS counted_total,
+			EXISTS (SELECT 1 FROM stock_opname_counts k WHERE k.item_id = i.id AND k.source = 'PAS' AND k.voided_at IS NULL AND k.deleted_at IS NULL) AS pas,
+			COALESCE((SELECT SUM(qty) FROM stock_opname_counts k WHERE k.item_id = i.id AND k.counter_id = ? AND k.source <> 'PAS' AND k.voided_at IS NULL AND k.deleted_at IS NULL), 0) AS mine
 		FROM stock_opname_items i JOIN products p ON p.id = i.product_id LEFT JOIN units u ON u.id = p.base_unit_id
 		WHERE i.opname_id = ? AND i.deleted_at IS NULL` + cond + ` ORDER BY p.rack, p.name, i.expired_date NULLS FIRST, i.batch_number LIMIT ? OFFSET ?`
 	all := append([]interface{}{userID, op.ID}, args...)
@@ -217,9 +220,11 @@ func (h *InventoryHandler) AppOpnameResolve(c *gin.Context) {
 		BatchNumber  string     `json:"batch_number"`
 		ExpiredDate  *time.Time `json:"expired_date"`
 		CountedTotal float64    `json:"counted_total"`
+		Pas          bool       `json:"pas"` // sudah ditandai stok pas (angka stok sistem tidak ditampilkan)
 	}
 	database.DB.Raw(`SELECT i.id AS item_id, i.batch_number, i.expired_date,
-		COALESCE((SELECT SUM(qty) FROM stock_opname_counts k WHERE k.item_id = i.id AND k.voided_at IS NULL AND k.deleted_at IS NULL), 0) AS counted_total
+		COALESCE((SELECT SUM(qty) FROM stock_opname_counts k WHERE k.item_id = i.id AND k.source <> 'PAS' AND k.voided_at IS NULL AND k.deleted_at IS NULL), 0) AS counted_total,
+		EXISTS (SELECT 1 FROM stock_opname_counts k WHERE k.item_id = i.id AND k.source = 'PAS' AND k.voided_at IS NULL AND k.deleted_at IS NULL) AS pas
 		FROM stock_opname_items i WHERE i.opname_id = ? AND i.product_id = ? AND i.deleted_at IS NULL ORDER BY i.expired_date NULLS FIRST, i.batch_number`, op.ID, p.ID).Scan(&rows)
 	utils.SendSuccess(c, "Obat dikenal", gin.H{"kind": kind, "product": gin.H{"id": p.ID, "code": p.Code, "name": p.Name, "rack": p.Rack},
 		"scanned_unit_id": unitID, "units": units, "rows": rows})
@@ -452,7 +457,7 @@ func (h *InventoryHandler) AppOpnameMyCounts(c *gin.Context) {
 		Source      string    `json:"source"`
 		CreatedAt   time.Time `json:"created_at"`
 	}{}
-	database.DB.Raw(`SELECT k.id, k.item_id, p.name AS product_name, i.batch_number, k.qty, k.input_qty, k.source, k.created_at
+	database.DB.Raw(`SELECT k.id, k.item_id, p.name AS product_name, i.batch_number, CASE WHEN k.source = 'PAS' THEN 0 ELSE k.qty END AS qty, CASE WHEN k.source = 'PAS' THEN 0 ELSE k.input_qty END AS input_qty, k.source, k.created_at
 		FROM stock_opname_counts k JOIN stock_opname_items i ON i.id = k.item_id JOIN products p ON p.id = i.product_id
 		WHERE k.opname_id = ? AND k.counter_id = ? AND k.voided_at IS NULL AND k.deleted_at IS NULL ORDER BY k.created_at DESC LIMIT 30`, c.Param("id"), userID).Scan(&rows)
 	utils.SendSuccess(c, "Hitungan saya", rows)
@@ -536,9 +541,12 @@ func (h *InventoryHandler) AppOpnameRacks(c *gin.Context) {
 		Total   int    `json:"total"`
 		Counted int    `json:"counted"`
 	}{}
-	if err := database.DB.Raw(`SELECT COALESCE(TRIM(p.rack), '') AS rack, COUNT(*) AS total, COUNT(*) FILTER (WHERE NOT i.uncounted) AS counted
+	// satu obat muncul di tiap rak yang memuatnya (rak satuan dasar dan rak satuan lain)
+	if err := database.DB.Raw(`SELECT COALESCE(r.rack, '') AS rack, COUNT(*) AS total, COUNT(*) FILTER (WHERE NOT i.uncounted) AS counted
 		FROM stock_opname_items i JOIN products p ON p.id = i.product_id
-		WHERE i.opname_id = ? AND i.deleted_at IS NULL GROUP BY 1 ORDER BY (COALESCE(TRIM(p.rack), '') = ''), 1`, op.ID).Scan(&rows).Error; err != nil {
+		LEFT JOIN LATERAL (SELECT DISTINCT x AS rack FROM (SELECT NULLIF(TRIM(p.rack), '') AS x UNION ALL
+			SELECT NULLIF(TRIM(ur.rack), '') FROM unit_racks ur WHERE ur.product_id = p.id AND ur.deleted_at IS NULL) s WHERE x IS NOT NULL) r ON true
+		WHERE i.opname_id = ? AND i.deleted_at IS NULL GROUP BY 1 ORDER BY (COALESCE(r.rack, '') = ''), 1`, op.ID).Scan(&rows).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat rak", err.Error())
 		return
 	}

@@ -22,6 +22,7 @@ import { PilihBatchEDModal, SelectedBatchOption } from "./PilihBatchEDModal";
 import { useSPTypes, spDrugClass } from "@/lib/spTypes";
 import { useAuthStore } from "@/lib/auth-store";
 import { isGolonganKetat } from "./ResepUpload";
+import { useProductUnits } from "@/lib/productUnits";
 
 interface CariObatSalesModalProps {
   isOpen: boolean;
@@ -31,6 +32,7 @@ interface CariObatSalesModalProps {
   warehouseId?: string;
   retailOnly?: boolean; // When true, strictly hide prescription-only drugs (Obat Keras, Narkotika, Psikotropika, Prekursor, OOT, Khusus RS)
   spType?: string;
+  pickUnit?: boolean; // tampilkan pilihan satuan (Tablet / Strip / Box) di kolom Satuan; harga mengikuti satuan
 }
 
 export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
@@ -41,6 +43,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
   warehouseId,
   retailOnly = false,
   spType,
+  pickUnit = false,
 }) => {
   const { data: spTypeList } = useSPTypes();
   const isApotek = useAuthStore((s) => s.user)?.company?.business_type === "APOTEK"; // kasir apotek boleh obat keras dengan resep
@@ -162,6 +165,30 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
       : rawItems;
 
   const total = resultData?.total || 0;
+
+  // Pilihan satuan per baris (hanya bila pickUnit): satuan terpilih menggantikan satuan dasar pada item yang dikirim ke form.
+  const unitOptionsOf = useProductUnits(pickUnit ? items.map((it: any) => it.id) : []);
+  const [pickedUnit, setPickedUnit] = useState<Record<string, string>>({});
+  const withPickedUnit = (item: any) => {
+    const opts = unitOptionsOf(item.id);
+    const opt = opts.find((o) => o.unit_id === pickedUnit[item.id]);
+    if (!pickUnit || !opt || opt.multiplier === 1) return item;
+    const base = opts.find((o) => o.multiplier === 1);
+    const baseSell = Number(item.selling_price || base?.selling_price || 0);
+    const m = opt.multiplier;
+    return {
+      ...item,
+      base_unit_id: opt.unit_id,
+      unit_id: opt.unit_id,
+      base_unit: { ...(item.base_unit || {}), id: opt.unit_id, name: opt.name },
+      unit_name: opt.name,
+      selling_price: opt.selling_price > 0 ? opt.selling_price : Math.round(baseSell * m),
+      unit_price: opt.selling_price > 0 ? opt.selling_price : Math.round(baseSell * m),
+      purchase_price: Number(item.purchase_price || 0) * m,
+      avg_cost: Number(item.avg_cost || 0) * m,
+      wholesale_price: Number(item.wholesale_price || 0) * m,
+    };
+  };
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const handleChoose = (item: any, chosenBatch?: SelectedBatchOption) => {
@@ -191,7 +218,8 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
       );
       return;
     }
-    onSelect(chosenBatch ? { ...item, _selectedBatch: chosenBatch } : item);
+    const chosen = withPickedUnit(item);
+    onSelect(chosenBatch ? { ...chosen, _selectedBatch: chosenBatch } : chosen);
     setSelectedProduct(null);
     onClose();
   };
@@ -591,6 +619,18 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                   const brandName = prod.brand?.name || "-";
                   const rackName = prod.rack || prod.storage_location || "-";
                   const isPbfOnly = prod.distribution_channel === "PBF_ONLY" || prod.is_sold_in_pharmacy === false;
+                  // Angka di baris mengikuti satuan terpilih: stok dibagi isi satuan, harga dan rak per satuan
+                  const uOpts = pickUnit ? unitOptionsOf(prod.id) : [];
+                  const uSel = uOpts.find((o) => o.unit_id === pickedUnit[prod.id]);
+                  const uMult = uSel && uSel.multiplier > 1 ? uSel.multiplier : 1;
+                  const uBaseSell = Number(prod.selling_price || uOpts.find((o) => o.multiplier === 1)?.selling_price || 0);
+                  const uSell = uMult > 1 ? (uSel!.selling_price > 0 ? uSel!.selling_price : Math.round(uBaseSell * uMult)) : Number(prod.selling_price || 0);
+                  const uWhole = uMult > 1 ? (Number(prod.wholesale_price || 0) > 0 ? Number(prod.wholesale_price) * uMult : uSell * 0.95) : Number(prod.wholesale_price || (prod.selling_price ? prod.selling_price * 0.95 : 0));
+                  const uRackRow = uMult > 1 ? (prod.rack_units || []).find((r: any) => r.unit_id === uSel!.unit_id) : null;
+                  const uRack = uMult > 1 ? uRackRow?.rack || uRackRow?.storage_location || "-" : rackName;
+                  const uStock = Number(prod.total_stock || 0) / uMult;
+                  const uAvail = Number(prod.available_stock ?? prod.total_stock ?? 0) / uMult;
+                  const uHeld = Number(prod.held_stock || 0) / uMult;
 
                   return (
                     <tr
@@ -654,20 +694,37 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
 
                       {/* Stok Fisik */}
                       <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-mono font-semibold text-slate-800">
-                        {(prod.total_stock || 0).toFixed(2)}
+                        {uStock.toFixed(2)}
                       </td>
 
                       {/* Bisa Dijual = stok - ditahan nota di Picker/Checker */}
                       <td
-                        className={`py-0.5 px-2.5 border-r border-slate-100 text-right font-mono font-bold ${(prod.held_stock || 0) > 0 ? "text-amber-700" : "text-emerald-700"}`}
-                        title={(prod.held_stock || 0) > 0 ? `Ditahan nota yang sedang disiapkan: ${prod.held_stock}` : undefined}
+                        className={`py-0.5 px-2.5 border-r border-slate-100 text-right font-mono font-bold ${uHeld > 0 ? "text-amber-700" : "text-emerald-700"}`}
+                        title={uHeld > 0 ? `Ditahan nota yang sedang disiapkan: ${Math.round(uHeld * 100) / 100}` : undefined}
                       >
-                        {(prod.available_stock ?? prod.total_stock ?? 0).toFixed(2)}
+                        {uAvail.toFixed(2)}
                       </td>
 
                       {/* Satuan */}
                       <td className="py-0.5 px-2.5 border-r border-slate-100 text-slate-700">
-                        {unitName}
+                        {pickUnit && unitOptionsOf(prod.id).length > 1 ? (
+                          <select
+                            value={pickedUnit[prod.id] || unitOptionsOf(prod.id).find((o) => o.multiplier === 1)?.unit_id || ""}
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setPickedUnit((p) => ({ ...p, [prod.id]: e.target.value }))}
+                            title="Pilih satuan jual sebelum memilih item"
+                            className="h-5 max-w-[110px] px-0.5 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-sky-500"
+                          >
+                            {unitOptionsOf(prod.id).map((o) => (
+                              <option key={o.unit_id} value={o.unit_id}>
+                                {o.multiplier > 1 ? `${o.name} (${o.multiplier})` : o.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          unitName
+                        )}
                       </td>
 
                       {/* Jenis / Golongan Obat */}
@@ -682,17 +739,17 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
 
                       {/* Rak */}
                       <td className="py-0.5 px-2.5 border-r border-slate-100 text-slate-600">
-                        {rackName}
+                        {uRack}
                       </td>
 
                       {/* Harga Jual (Apotek) */}
                       <td className="py-0.5 px-2.5 border-r border-slate-100 text-right font-semibold text-emerald-700">
-                        {formatCurrency(prod.selling_price || 0)}
+                        {formatCurrency(uSell)}
                       </td>
 
                       {/* Harga Grosir / PBF */}
                       <td className="py-0.5 px-2.5 text-right font-semibold text-blue-700">
-                        {formatCurrency(prod.wholesale_price || (prod.selling_price ? prod.selling_price * 0.95 : 0))}
+                        {formatCurrency(uWhole)}
                       </td>
                     </tr>
                   );

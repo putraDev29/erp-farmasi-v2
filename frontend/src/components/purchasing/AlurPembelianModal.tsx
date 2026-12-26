@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -133,10 +133,15 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
       setPbfDeliveryOrderNo(inv.pbf_delivery_order_no || "");
       setTaxInvoiceNo(inv.tax_invoice_no || "");
       setWarehouseId(inv.warehouse_id || (warehouses[0]?.id || ""));
+      const fmtLocal = (v: string | Date) => {
+        const d = v instanceof Date ? v : new Date(v);
+        if (isNaN(d.getTime())) return "";
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      };
       setDueDate(
         inv.due_date
-          ? new Date(inv.due_date).toISOString().split("T")[0]
-          : new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0]
+          ? fmtLocal(inv.due_date)
+          : fmtLocal(new Date(Date.now() + 30 * 86400000))
       );
       setAdminNotes(inv.admin_notes || "");
       setShowRejectForm(false);
@@ -147,7 +152,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
       (inv.items || []).forEach((it: any) => {
         bMap[it.id] = it.batch_number || it.batch?.batch_number || "";
         eMap[it.id] = it.expired_date || it.batch?.expired_date
-          ? new Date(it.expired_date || it.batch?.expired_date).toISOString().split("T")[0]
+          ? fmtLocal(it.expired_date || it.batch?.expired_date)
           : "";
       });
       setItemBatchMap(bMap);
@@ -1132,7 +1137,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
                               className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700 font-bold rounded-lg flex items-center gap-1.5 shadow-2xs transition disabled:opacity-40 cursor-pointer"
                             >
                               <XCircle className="w-4 h-4 text-rose-600" />
-                              <span>Tolak Pembelian (Revisi Gudang)</span>
+                              <span>Tolak Pembelian</span>
                             </button>
 
                             <button
@@ -1519,7 +1524,7 @@ export const AlurPembelianModal: React.FC<AlurPembelianModalProps> = ({
           <div className="flex items-center gap-2 text-[11px] text-slate-500">
             <span className="font-semibold text-slate-700">Standar CDOB / BPOM RI</span>
             <span>•</span>
-            <span>Apotek &amp; PBF Medika Nusantara</span>
+            <span>PT Berkat Jaya Pharma</span>
           </div>
 
           <button

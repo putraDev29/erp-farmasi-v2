@@ -14,6 +14,8 @@ import {
   FileText,
   Package,
 } from "lucide-react";
+import { useProductUnits } from "@/lib/productUnits";
+import { UnitSelect, priceForUnit } from "@/components/common/UnitSelect";
 import { api, formatCurrency, formatDateOnly } from "@/lib/api";
 import { FormWeight } from "@/components/common/Weight";
 import { CariPelangganModal } from "@/components/sales/CariPelangganModal";
@@ -35,7 +37,8 @@ interface UnifiedSalesReturnItemRow {
   remaining_qty?: number;
   current_stock?: number;
   // Direct source fields
-  max_qty?: number;
+  max_qty?: number; // stok batch, dalam satuan dasar
+  mult?: number; // isi satuan baris terhadap satuan dasar (baris DIRECT)
   available_batches?: any[];
   // Common fields
   product_id: string;
@@ -78,6 +81,7 @@ export default function SalesReturnNewPage() {
   const [deliveryMethod, setDeliveryMethod] = useState<"DIAMBIL" | "DIKIRIM">("DIAMBIL");
 
   const [items, setItems] = useState<UnifiedSalesReturnItemRow[]>([]);
+  const unitOptionsOf = useProductUnits(items.filter((i) => i.source === "DIRECT").map((i) => i.product_id));
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
 
   const { data: customers = [] } = useQuery({
@@ -123,7 +127,7 @@ export default function SalesReturnNewPage() {
 
       if (field === "qty") {
         let numVal = Number(val) || 0;
-        const maxAllowed = row.source === "INVOICE" ? (row.remaining_qty ?? 999999) : (row.max_qty ?? 999999);
+        const maxAllowed = row.source === "INVOICE" ? (row.remaining_qty ?? 999999) : ((row.max_qty ?? 999999) / (row.mult || 1));
         if (maxAllowed > 0 && numVal > maxAllowed) {
           alert(`Jumlah retur (${numVal}) tidak boleh melebihi sisa yang bisa diretur (${maxAllowed}).`);
           numVal = maxAllowed;
@@ -139,7 +143,7 @@ export default function SalesReturnNewPage() {
           row.batch_number = batch.batch_number;
           row.expired_date = batch.expired_date;
           row.max_qty = Number(batch.current_qty) || 0;
-          if (row.qty > (row.max_qty ?? 0)) row.qty = row.max_qty ?? 0;
+          { const eff = (row.max_qty ?? 0) / (row.mult || 1); if (row.qty > eff) row.qty = eff; }
         } else {
           row.batch_number = val;
         }
@@ -147,6 +151,27 @@ export default function SalesReturnNewPage() {
         (row as any)[field] = val;
       }
 
+      const discount = (row.qty * row.unit_price * (row.discount_percent || 0)) / 100;
+      row.total = row.qty * row.unit_price - discount;
+      copy[index] = row;
+      return copy;
+    });
+  };
+
+  const handleChangeRowUnit = (index: number, unitId: string) => {
+    setItems((prev) => {
+      const copy = [...prev];
+      const row = { ...copy[index] };
+      if (row.source !== "DIRECT") return prev;
+      const opts = unitOptionsOf(row.product_id);
+      const next = opts.find((o) => o.unit_id === unitId);
+      if (!next) return prev;
+      row.unit_price = priceForUnit(opts, row.unit_id, unitId, row.unit_price, "sales");
+      row.unit_id = unitId;
+      row.unit = next.name;
+      row.mult = next.multiplier;
+      const eff = (row.max_qty ?? 0) / (row.mult || 1);
+      if (row.max_qty != null && row.qty > eff) row.qty = Math.floor(eff * 100) / 100;
       const discount = (row.qty * row.unit_price * (row.discount_percent || 0)) / 100;
       row.total = row.qty * row.unit_price - discount;
       copy[index] = row;
@@ -436,7 +461,7 @@ export default function SalesReturnNewPage() {
       </div>
 
       {/* Table + Sidebar */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-1.5 overflow-hidden">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 md:grid-rows-[minmax(0,1fr)] gap-1.5 overflow-hidden">
         <div className="md:col-span-10 border border-slate-300 rounded bg-white flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-auto">
             <table className="w-full text-[11px] text-left border-collapse whitespace-nowrap">
@@ -529,17 +554,17 @@ export default function SalesReturnNewPage() {
                           {it.source === "INVOICE" ? (
                             <span className="text-emerald-700">{it.remaining_qty ?? "-"}</span>
                           ) : (
-                            <span className="text-blue-700">{it.max_qty ?? "-"}</span>
+                            <span className="text-blue-700">{it.max_qty == null ? "-" : it.max_qty / (it.mult || 1)}</span>
                           )}
                         </td>
                         <td className="py-0.5 px-1 text-right border-r border-slate-100">
                           <input type="number" min="0.01" step="any" value={it.qty || ""}
-                            max={it.source === "INVOICE" ? it.remaining_qty : it.max_qty}
+                            max={it.source === "INVOICE" ? it.remaining_qty : (it.max_qty ?? 0) / (it.mult || 1)}
                             onChange={(e) => handleItemFieldChange(idx, "qty", parseFloat(e.target.value) || 0)}
                             onClick={(e) => e.stopPropagation()}
                             className="w-16 h-5 px-1 py-0 border border-slate-300 rounded text-right text-[11px] font-bold text-rose-700 bg-white focus:outline-none focus:border-rose-500" />
                         </td>
-                        <td className="py-1 px-1.5 border-r border-slate-100">{it.unit}</td>
+                        <td className="py-1 px-1.5 border-r border-slate-100"><UnitSelect options={it.source === "DIRECT" ? unitOptionsOf(it.product_id) : []} unitId={it.unit_id} name={it.unit} onPick={(u) => handleChangeRowUnit(idx, u)} /></td>
                         <td className="py-0.5 px-1 text-right border-r border-slate-100">
                           {it.source === "INVOICE" ? (
                             <span className="font-mono text-slate-700">{formatCurrency(it.unit_price)}</span>
@@ -602,7 +627,7 @@ export default function SalesReturnNewPage() {
                 <div className="flex justify-between border-t border-slate-100 pt-0.5">
                   <span className="text-slate-500">{selectedItemRow.source === "INVOICE" ? "Sisa Retur:" : "Stok Bets:"}</span>
                   <span className={`font-mono font-bold ${selectedItemRow.source === "INVOICE" ? "text-emerald-700" : "text-blue-700"}`}>
-                    {selectedItemRow.source === "INVOICE" ? selectedItemRow.remaining_qty : selectedItemRow.max_qty} {selectedItemRow.unit}
+                    {selectedItemRow.source === "INVOICE" ? selectedItemRow.remaining_qty : (selectedItemRow.max_qty ?? 0) / (selectedItemRow.mult || 1)} {selectedItemRow.unit}
                   </span>
                 </div>
                 <div className="flex justify-between">

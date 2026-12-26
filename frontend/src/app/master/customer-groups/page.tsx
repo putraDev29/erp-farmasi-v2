@@ -294,6 +294,10 @@ export default function CustomerGroupsPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (formData.discount_percent < 0 || formData.discount_percent > 100) {
+                  alert("Potongan (%) harus antara 0 sampai 100.");
+                  return;
+                }
                 saveMutation.mutate(formData);
               }}
               className="p-5 space-y-3.5 text-xs"
@@ -331,6 +335,8 @@ export default function CustomerGroupsPage() {
                   <label className="block text-slate-700 font-semibold mb-1">Potongan (%)</label>
                   <input
                     type="number"
+                    min="0"
+                    max="100"
                     step="0.01"
                     value={formData.discount_percent}
                     onChange={(e) => setFormData({ ...formData, discount_percent: Number(e.target.value) })}

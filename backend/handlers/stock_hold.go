@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"farmasi/backend/database"
@@ -139,16 +140,17 @@ func (h *SalesHandler) GetSellableStock(c *gin.Context) {
 		}
 	}
 	type row struct {
-		ProductID uuid.UUID          `json:"product_id"`
-		Stock     float64            `json:"stock"`
-		Held      float64            `json:"held"`
-		Expired   float64            `json:"expired"`
-		Available float64            `json:"available"`
-		Units     map[string]float64 `json:"units"`
+		ProductID   uuid.UUID          `json:"product_id"`
+		Stock       float64            `json:"stock"`
+		Held        float64            `json:"held"`
+		Expired     float64            `json:"expired"`
+		Available   float64            `json:"available"`
+		Units       map[string]float64 `json:"units"`
+		UnitOptions []unitOption       `json:"unit_options"`
 	}
 	out := []row{}
 	var products []models.Product
-	if err := database.DB.Select("id, base_unit_id").Where("company_id = ? AND id IN ?", c.MustGet("company_id").(uuid.UUID), ids).Find(&products).Error; err != nil {
+	if err := database.DB.Select("id, base_unit_id, selling_price").Where("company_id = ? AND id IN ?", c.MustGet("company_id").(uuid.UUID), ids).Find(&products).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal memuat stok", err.Error())
 		return
 	}
@@ -176,7 +178,31 @@ func (h *SalesHandler) GetSellableStock(c *gin.Context) {
 		for _, u := range conv {
 			r.Units[u.FromUnitID.String()] = ffUnitMultiplier(database.DB, p.ID, u.FromUnitID)
 		}
+		// Pilihan satuan untuk baris penjualan: satuan dasar (isi 1) + semua satuan konversi, lengkap dengan harga jualnya.
+		if p.BaseUnitID != nil {
+			var bu models.Unit
+			if database.DB.Select("id, name").First(&bu, "id = ?", *p.BaseUnitID).Error == nil {
+				r.UnitOptions = append(r.UnitOptions, unitOption{UnitID: bu.ID.String(), Name: bu.Name, Multiplier: 1, SellingPrice: p.SellingPrice})
+			}
+		}
+		for _, u := range conv {
+			var un models.Unit
+			if database.DB.Select("id, name").First(&un, "id = ?", u.FromUnitID).Error != nil {
+				continue
+			}
+			r.UnitOptions = append(r.UnitOptions, unitOption{UnitID: un.ID.String(), Name: un.Name, Multiplier: ffUnitMultiplier(database.DB, p.ID, u.FromUnitID), SellingPrice: u.SellingPrice})
+		}
+		sort.SliceStable(r.UnitOptions, func(i, j int) bool { return r.UnitOptions[i].Multiplier < r.UnitOptions[j].Multiplier })
 		out = append(out, r)
 	}
 	utils.SendSuccess(c, "Stok bisa dijual", out)
+}
+
+// unitOption: satu satuan yang boleh dipilih pada baris penjualan (isi dalam satuan dasar dan harga jual satuan itu).
+type unitOption struct {
+	UnitID        string  `json:"unit_id"`
+	Name          string  `json:"name"`
+	Multiplier    float64 `json:"multiplier"`
+	SellingPrice  float64 `json:"selling_price"`
+	PurchasePrice float64 `json:"purchase_price,omitempty"`
 }

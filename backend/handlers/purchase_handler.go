@@ -105,6 +105,18 @@ func (h *PurchaseHandler) GetPurchaseOrders(c *gin.Context) {
 		query = query.Where("purchase_orders.status != 'COMPLETED' AND purchase_orders.process_status != 'Selesai'")
 	}
 
+	// Pesanan yang semua itemnya sudah diproses ke Pembelian (ada faktur pembelian aktif yang menutup jumlah pesanan)
+	// pindah ke menu Pembelian dan tidak tampil lagi di daftar pesanan. Faktur dibatalkan/ditolak/dihapus: pesanan muncul kembali.
+	if !isExplicitCompleted && c.Query("show_processed") != "true" {
+		query = query.Where(`NOT (
+			EXISTS (SELECT 1 FROM purchases pu WHERE pu.purchase_order_id = purchase_orders.id AND pu.deleted_at IS NULL AND pu.status <> 'CANCELLED' AND pu.verification_status <> 'REJECTED')
+			AND NOT EXISTS (SELECT 1 FROM purchase_order_items poi WHERE poi.purchase_order_id = purchase_orders.id AND poi.deleted_at IS NULL
+				AND COALESCE(poi.is_fulfilled, false) = false
+				AND poi.qty - COALESCE(poi.cancelled_qty, 0) > COALESCE((SELECT SUM(pi.qty) FROM purchase_items pi JOIN purchases pu2 ON pu2.id = pi.purchase_id
+					WHERE pu2.purchase_order_id = purchase_orders.id AND pu2.deleted_at IS NULL AND pu2.status <> 'CANCELLED' AND pu2.verification_status <> 'REJECTED'
+					AND pi.product_id = poi.product_id AND pi.deleted_at IS NULL), 0)))`)
+	}
+
 	// Sorting
 	sortBy := c.DefaultQuery("sort_by", "date")
 	sortDir := utils.SortDir(c.DefaultQuery("sort_dir", "desc"))
@@ -305,6 +317,15 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 		}
 	}
 
+	if len(req.Items) == 0 {
+		utils.SendError(c, http.StatusBadRequest, "Minimal harus ada 1 item pada Pesanan Pembelian", nil)
+		return
+	}
+	if req.Discount < 0 || req.ShippingFee < 0 || req.TaxPercent < 0 || req.TaxPercent > 100 || req.DPAmount < 0 || req.PaidAmount < 0 {
+		utils.SendError(c, http.StatusBadRequest, "Diskon, ongkir, DP, pembayaran tidak boleh negatif dan pajak harus antara 0-100%", nil)
+		return
+	}
+
 	tx := database.DB.Begin()
 
 	poNo, err := services.GenerateDocNumber(tx, companyID, "PO")
@@ -317,11 +338,26 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 	var subtotal float64
 	var totalOrderedQty float64
 	for _, it := range req.Items {
+		if it.Qty <= 0 || it.UnitPrice < 0 || it.Discount < 0 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Qty harus lebih dari 0, serta harga dan diskon item tidak boleh negatif", nil)
+			return
+		}
 		lineTotal := (it.Qty * it.UnitPrice) - it.Discount
+		if lineTotal < 0 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Diskon item tidak boleh melebihi subtotal baris", nil)
+			return
+		}
 		subtotal += lineTotal
 		totalOrderedQty += it.Qty
 	}
 
+	if req.Discount > subtotal {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Diskon faktur tidak boleh melebihi subtotal", nil)
+		return
+	}
 	taxAmount := (subtotal - req.Discount) * (req.TaxPercent / 100)
 	totalAmount := subtotal - req.Discount + taxAmount + req.ShippingFee
 
@@ -329,6 +365,11 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 	paidAmount := req.PaidAmount
 	if paidAmount == 0 && dpAmount > 0 {
 		paidAmount = dpAmount
+	}
+	if dpAmount > totalAmount || paidAmount > totalAmount {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "DP atau pembayaran tidak boleh melebihi total pesanan", nil)
+		return
 	}
 	remaining := totalAmount - paidAmount
 	if remaining < 0 {
@@ -440,10 +481,12 @@ func (h *PurchaseHandler) CreatePurchaseOrder(c *gin.Context) {
 			Discount:        it.Discount,
 			TotalAmount:     lineTotal,
 		}
-		tx.Create(&item)
-		if req.UpdateMasterCost {
-			updateProductMasterCost(tx, it.ProductID, unitID, it.UnitPrice)
+		if err := tx.Create(&item).Error; err != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan rincian item pembelian", err.Error())
+			return
 		}
+		// Harga pokok master tidak diubah saat faktur masih DRAFT; hanya berubah setelah persetujuan Admin.
 	}
 
 	if err := syncPurchaseOrderAccountingAndCash(tx, &po, companyID, branchID, userID, req.CashAccountID); err != nil {
@@ -1048,9 +1091,14 @@ func (h *PurchaseHandler) CreatePurchase(c *gin.Context) {
 		return
 	}
 
-	if req.Discount < 0 || req.ShippingFee < 0 || req.TaxPercent < 0 {
+	if len(req.Items) == 0 {
 		tx.Rollback()
-		utils.SendError(c, http.StatusBadRequest, "Diskon, ongkir, dan pajak tidak boleh negatif", nil)
+		utils.SendError(c, http.StatusBadRequest, "Minimal harus ada 1 item pada faktur pembelian", nil)
+		return
+	}
+	if req.Discount < 0 || req.ShippingFee < 0 || req.TaxPercent < 0 || req.TaxPercent > 100 || req.PaidAmount < 0 || req.DPAmount < 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Diskon, ongkir, DP, pembayaran tidak boleh negatif dan pajak harus antara 0-100%", nil)
 		return
 	}
 	var subtotal float64
@@ -1060,13 +1108,29 @@ func (h *PurchaseHandler) CreatePurchase(c *gin.Context) {
 			utils.SendError(c, http.StatusBadRequest, "Qty harus lebih dari 0, serta harga beli dan diskon item tidak boleh negatif", nil)
 			return
 		}
-		subtotal += (it.Qty * it.UnitPrice) - it.Discount
+		lineTotal := (it.Qty * it.UnitPrice) - it.Discount
+		if lineTotal < 0 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Diskon item tidak boleh melebihi subtotal baris", nil)
+			return
+		}
+		subtotal += lineTotal
 	}
 
+	if req.Discount > subtotal {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Diskon faktur tidak boleh melebihi subtotal", nil)
+		return
+	}
 	taxAmount := (subtotal - req.Discount) * (req.TaxPercent / 100)
 	totalAmount := subtotal - req.Discount + taxAmount + req.ShippingFee
 	if totalAmount < 0 {
 		totalAmount = 0
+	}
+	if req.PaidAmount > totalAmount+0.01 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Pembayaran (Rp %.2f) tidak boleh melebihi total faktur (Rp %.2f)", req.PaidAmount, totalAmount), nil)
+		return
 	}
 	remaining := totalAmount - req.PaidAmount
 	if remaining < 0 {
@@ -1195,10 +1259,12 @@ func (h *PurchaseHandler) CreatePurchase(c *gin.Context) {
 			BatchNumber: it.BatchNumber,
 			ExpiredDate: parseFlexibleDate(it.ExpiredDate),
 		}
-		tx.Create(&item)
-		if req.UpdateMasterCost {
-			updateProductMasterCost(tx, it.ProductID, unitID, it.UnitPrice)
+		if err := tx.Create(&item).Error; err != nil {
+			tx.Rollback()
+			utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan rincian item pembelian", err.Error())
+			return
 		}
+		// Harga pokok master tidak diubah saat faktur masih DRAFT; hanya berubah setelah persetujuan Admin.
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -1238,6 +1304,9 @@ func (h *PurchaseHandler) GetPurchase(c *gin.Context) {
 		return
 	}
 
+	if !purchase.IsVerified && purchase.VerificationStatus != "APPROVED" {
+		fillReceiveRackHints(database.DB, &purchase)
+	}
 	utils.SendSuccess(c, "Detail faktur pembelian", purchase)
 }
 
@@ -1291,6 +1360,13 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 		return
 	}
 
+	// Sudah masuk Verifikasi Gudang (gudang menekan Periksa & Terima): data terkunci mutlak pada endpoint edit;
+	// persetujuan Admin wajib lewat endpoint /admin-approve, atau Tolak/Kembalikan dulu bila perlu revisi.
+	if purchase.VerificationStatus == "VERIFIKASI_GUDANG" {
+		utils.SendError(c, http.StatusBadRequest, "Faktur pembelian sudah masuk Verifikasi Gudang dan dikunci, tidak bisa diedit. Gunakan Tolak/Kembalikan bila data perlu diperbaiki.", nil)
+		return
+	}
+
 	if dupInv, taken := purchaseTaxInvoiceTaken(companyID, purchase.ID, req.TaxInvoiceNo); taken {
 		utils.SendError(c, http.StatusBadRequest, taxInvoiceDupMsg(req.TaxInvoiceNo, dupInv), nil)
 		return
@@ -1334,7 +1410,7 @@ func (h *PurchaseHandler) UpdatePurchase(c *gin.Context) {
 		purchase.IsVerified = true
 		purchase.Status = "POSTED"
 	} else if req.IsVerified != nil {
-		if *req.IsVerified && !wasVerified && purchase.VerificationStatus != "VERIFIKASI_GUDANG" {
+		if *req.IsVerified && !wasVerified && (purchase.VerificationStatus != "VERIFIKASI_GUDANG" || purchase.WarehouseVerifiedAt == nil) {
 			tx.Rollback()
 			utils.SendError(c, http.StatusBadRequest, "Faktur pembelian belum dapat diverifikasi: barang belum diterima & diperiksa oleh Petugas Gudang. Stok baru bertambah setelah gudang menerima barang.", nil)
 			return
@@ -1630,18 +1706,25 @@ func (h *PurchaseHandler) DeletePurchase(c *gin.Context) {
 	id := c.Param("id")
 	companyID := c.MustGet("company_id").(uuid.UUID)
 
+	tx := database.DB.Begin()
 	var purchase models.Purchase
-	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&purchase).Error; err != nil {
-		utils.SendError(c, http.StatusNotFound, "Faktur pembelian tidak ditemukan", err.Error())
+	if err := tx.Raw("SELECT * FROM purchases WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE", id, companyID).Scan(&purchase).Error; err != nil || purchase.ID == uuid.Nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusNotFound, "Faktur pembelian tidak ditemukan", nil)
 		return
 	}
 
 	if purchase.IsVerified || purchase.VerificationStatus == "APPROVED" || purchase.VerificationStatus == "SELESAI" || purchase.Status == "POSTED" {
+		tx.Rollback()
 		utils.SendError(c, http.StatusBadRequest, "Faktur pembelian sudah diverifikasi & disetujui Admin. Transaksi yang sudah selesai tidak dapat dihapus.", nil)
 		return
 	}
 
-	tx := database.DB.Begin()
+	if purchase.VerificationStatus == "VERIFIKASI_GUDANG" {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Faktur pembelian sudah masuk Verifikasi Gudang dan dikunci, tidak dapat dihapus. Gunakan Tolak/Kembalikan terlebih dahulu.", nil)
+		return
+	}
 
 	// Rollback stock only if purchase was verified
 	if purchase.IsVerified {
@@ -1696,6 +1779,15 @@ func (h *PurchaseHandler) DeletePurchase(c *gin.Context) {
 		return
 	}
 
+	// Kembalikan item PO yang terhubung agar PO kembali muncul di daftar Pesanan Pembelian (PO-34)
+	tx.Model(&models.PurchaseOrderItem{}).
+		Where("purchase_id = ?", purchase.ID).
+		Updates(map[string]interface{}{
+			"is_fulfilled": false,
+			"purchase_id":  nil,
+			"fulfilled_at": nil,
+		})
+
 	if poID != nil {
 		_ = updatePOReceivedStatus(tx, *poID)
 	}
@@ -1727,7 +1819,7 @@ func (h *PurchaseHandler) VerifyPurchase(c *gin.Context) {
 	}
 
 	// Stok baru boleh bertambah setelah fisik barang diterima Petugas Gudang
-	if purchase.VerificationStatus != "VERIFIKASI_GUDANG" {
+	if purchase.VerificationStatus != "VERIFIKASI_GUDANG" || purchase.WarehouseVerifiedAt == nil {
 		utils.SendError(c, http.StatusBadRequest, "Faktur pembelian belum dapat diverifikasi: barang belum diterima & diperiksa oleh Petugas Gudang. Stok baru bertambah setelah gudang menerima barang.", nil)
 		return
 	}
@@ -1801,12 +1893,13 @@ func (h *PurchaseHandler) VerifyPurchase(c *gin.Context) {
 		if batchNo == "" {
 			batchNo = "DEFAULT"
 		}
+		applyReceiveRack(tx, companyID, it)
 		_, err := services.MutateStock(tx, services.StockMutationParams{
 			CompanyID:    companyID,
 			BranchID:     branchID,
 			WarehouseID:  purchase.WarehouseID,
 			ProductID:    it.ProductID,
-			UnitID:     &it.UnitID,
+			UnitID:       &it.UnitID,
 			DocType:      "PURCHASE",
 			DocNo:        purchase.InvoiceNo,
 			MovementType: "IN",
@@ -1822,6 +1915,7 @@ func (h *PurchaseHandler) VerifyPurchase(c *gin.Context) {
 			utils.SendError(c, http.StatusBadRequest, "Gagal memasukkan stok: "+err.Error(), nil)
 			return
 		}
+		applyReceiveOpen(tx, companyID, purchase.WarehouseID, userID, it, purchase.InvoiceNo)
 		// Barcode expired per item/batch: dibuat saat verifikasi Admin (batch & ED sudah diisi)
 		if code := services.AssignExpiryBarcode(tx, purchase.WarehouseID, it.ProductID, batchNo, it.ExpiredDate); code != "" {
 			tx.Model(&models.PurchaseItem{}).Where("id = ?", it.ID).Update("expiry_barcode", code)
@@ -2307,7 +2401,14 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 		Notes              string      `json:"notes"`
 		PbfDocumentURL     string      `json:"pbf_document_url"`
 		ActualWeightKg     *float64    `json:"actual_weight_kg"` // hasil timbang, boleh kosong
-		Items              []struct {
+		Racks              []struct {
+			ItemID   uuid.UUID `json:"item_id"`
+			Rack     string    `json:"rack"`
+			Storage  string    `json:"storage"`
+			OpenQty  float64   `json:"open_qty"`
+			OpenRack string    `json:"open_rack"`
+		} `json:"racks"` // rak pilihan gudang per baris (opsional)
+		Items []struct {
 			ProductID   uuid.UUID   `json:"product_id" binding:"required"`
 			UnitID      uuid.UUID   `json:"unit_id"`
 			Qty         float64     `json:"qty" binding:"required"`
@@ -2373,6 +2474,57 @@ func (h *PurchaseHandler) ReceivePurchaseInvoice(c *gin.Context) {
 	}
 
 	verifyOnly := len(req.Items) == 0
+	for _, r := range req.Racks {
+		var item models.PurchaseItem
+		if err := tx.Where("id = ? AND purchase_id = ?", r.ItemID, purchase.ID).First(&item).Error; err != nil {
+			continue // baris bukan milik faktur ini
+		}
+		rack, openRack := strings.TrimSpace(r.Rack), strings.TrimSpace(r.OpenRack)
+		for _, name := range []string{rack, openRack} {
+			if name == "" {
+				continue
+			}
+			if err := checkRackMaster(tx, companyID, name); err != nil {
+				tx.Rollback()
+				utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
+				return
+			}
+		}
+		if rack != "" {
+			rack = normRackCode(rack)
+		}
+		if openRack != "" {
+			openRack = normRackCode(openRack)
+		}
+		if r.OpenQty > 0 {
+			if !receiveOpenLimit(item.Qty, r.OpenQty) {
+				tx.Rollback()
+				utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Jumlah kemasan yang dibuka harus bilangan bulat dan tidak lebih dari %g", item.Qty), nil)
+				return
+			}
+			var prod models.Product
+			if err := tx.First(&prod, "id = ?", item.ProductID).Error; err == nil {
+				units, _ := rackUnits(tx, []models.Product{prod}, []uuid.UUID{purchase.WarehouseID})
+				hasSmaller := false
+				for i, u := range units[prod.ID] {
+					if u.UnitID == item.UnitID && i > 0 {
+						hasSmaller = true
+					}
+				}
+				if !hasSmaller {
+					tx.Rollback()
+					utils.SendError(c, http.StatusBadRequest, "Satuan ini tidak punya satuan eceran yang lebih kecil, tidak bisa dibuka", nil)
+					return
+				}
+			}
+		}
+		tx.Model(&models.PurchaseItem{}).Where("id = ?", item.ID).Updates(map[string]interface{}{
+			"receive_rack":      rack,
+			"receive_storage":   strings.TrimSpace(r.Storage),
+			"receive_open_qty":  math.Max(r.OpenQty, 0),
+			"receive_open_rack": openRack,
+		})
+	}
 	if !verifyOnly {
 		tx.Exec("DELETE FROM purchase_items WHERE purchase_id = ?", purchase.ID)
 		purchase.Items = nil
@@ -2490,7 +2642,7 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 		return
 	}
 
-	if purchase.VerificationStatus != "VERIFIKASI_GUDANG" {
+	if purchase.VerificationStatus != "VERIFIKASI_GUDANG" || purchase.WarehouseVerifiedAt == nil {
 		utils.SendError(c, http.StatusBadRequest, "Faktur pembelian belum dapat diverifikasi Admin: Fisik barang, nomor batch, dan ED harus diterima dan diverifikasi oleh Petugas Gudang terlebih dahulu.", nil)
 		return
 	}
@@ -2525,27 +2677,36 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 		return
 	}
 
-	// Validasi duplikasi dokumen PBF, Surat Jalan, & Faktur Pajak terhadap transaksi lain di database
+	// Validasi duplikasi dokumen PBF & Surat Jalan per supplier, serta Faktur Pajak global per perusahaan
 	pbfInv := strings.TrimSpace(req.PBFInvoiceNo)
+	if pbfInv == "" {
+		pbfInv = strings.TrimSpace(purchase.PBFInvoiceNo)
+	}
 	if pbfInv != "" {
 		var dup models.Purchase
-		if err := database.DB.Select("id, invoice_no").Where("company_id = ? AND id != ? AND LOWER(pbf_invoice_no) = LOWER(?)", companyID, purchase.ID, pbfInv).First(&dup).Error; err == nil {
-			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("No. Faktur PBF / Supplier \"%s\" sudah ada di database (Faktur %s). Gunakan nomor yang berbeda.", pbfInv, dup.InvoiceNo), nil)
+		if err := database.DB.Select("id, invoice_no").Where("company_id = ? AND supplier_id = ? AND id != ? AND deleted_at IS NULL AND LOWER(pbf_invoice_no) = LOWER(?)", companyID, purchase.SupplierID, purchase.ID, pbfInv).First(&dup).Error; err == nil {
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("No. Faktur PBF / Supplier \"%s\" sudah ada untuk supplier ini (Faktur %s). Gunakan nomor yang berbeda.", pbfInv, dup.InvoiceNo), nil)
 			return
 		}
 	}
 	pbfSJ := strings.TrimSpace(req.PBFDeliveryOrderNo)
+	if pbfSJ == "" {
+		pbfSJ = strings.TrimSpace(purchase.PBFDeliveryOrderNo)
+	}
 	if pbfSJ != "" {
 		var dup models.Purchase
-		if err := database.DB.Select("id, invoice_no").Where("company_id = ? AND id != ? AND LOWER(pbf_delivery_order_no) = LOWER(?)", companyID, purchase.ID, pbfSJ).First(&dup).Error; err == nil {
-			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("No. Surat Jalan / DO Kurir \"%s\" sudah ada di database (Faktur %s). Gunakan nomor yang berbeda.", pbfSJ, dup.InvoiceNo), nil)
+		if err := database.DB.Select("id, invoice_no").Where("company_id = ? AND supplier_id = ? AND id != ? AND deleted_at IS NULL AND LOWER(pbf_delivery_order_no) = LOWER(?)", companyID, purchase.SupplierID, purchase.ID, pbfSJ).First(&dup).Error; err == nil {
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("No. Surat Jalan / DO Kurir \"%s\" sudah ada untuk supplier ini (Faktur %s). Gunakan nomor yang berbeda.", pbfSJ, dup.InvoiceNo), nil)
 			return
 		}
 	}
 	taxInv := strings.TrimSpace(req.TaxInvoiceNo)
+	if taxInv == "" {
+		taxInv = strings.TrimSpace(purchase.TaxInvoiceNo)
+	}
 	if taxInv != "" {
 		var dup models.Purchase
-		if err := database.DB.Select("id, invoice_no").Where("company_id = ? AND id != ? AND LOWER(tax_invoice_no) = LOWER(?)", companyID, purchase.ID, taxInv).First(&dup).Error; err == nil {
+		if err := database.DB.Select("id, invoice_no").Where("company_id = ? AND id != ? AND deleted_at IS NULL AND LOWER(tax_invoice_no) = LOWER(?)", companyID, purchase.ID, taxInv).First(&dup).Error; err == nil {
 			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("No. Faktur Pajak \"%s\" sudah ada di database (Faktur %s). Gunakan nomor yang berbeda.", taxInv, dup.InvoiceNo), nil)
 			return
 		}
@@ -2679,12 +2840,13 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 		if batchNo == "" {
 			batchNo = "DEFAULT"
 		}
+		applyReceiveRack(tx, companyID, it)
 		_, err := services.MutateStock(tx, services.StockMutationParams{
 			CompanyID:    companyID,
 			BranchID:     branchID,
 			WarehouseID:  purchase.WarehouseID,
 			ProductID:    it.ProductID,
-			UnitID:     &it.UnitID,
+			UnitID:       &it.UnitID,
 			DocType:      "PURCHASE",
 			DocNo:        purchase.InvoiceNo,
 			MovementType: "IN",
@@ -2701,6 +2863,7 @@ func (h *PurchaseHandler) AdminApprovePurchase(c *gin.Context) {
 			return
 		}
 		// Barcode expired per item/batch: dibuat saat verifikasi Admin (batch & ED sudah diisi)
+		applyReceiveOpen(tx, companyID, purchase.WarehouseID, userID, it, purchase.InvoiceNo)
 		if code := services.AssignExpiryBarcode(tx, purchase.WarehouseID, it.ProductID, batchNo, it.ExpiredDate); code != "" {
 			tx.Model(&models.PurchaseItem{}).Where("id = ?", it.ID).Update("expiry_barcode", code)
 		}
@@ -3768,7 +3931,24 @@ func (h *PurchaseHandler) CreatePurchaseReturn(c *gin.Context) {
 
 	tx := database.DB.Begin()
 
-	// 1. Validasi Mode 1: Berdasarkan Transaksi Pembelian
+	if req.TaxPercent < 0 || req.TaxPercent > 100 || req.OtherCost < 0 {
+		tx.Rollback()
+		utils.SendError(c, http.StatusBadRequest, "Pajak harus antara 0-100% dan biaya lain tidak boleh negatif", nil)
+		return
+	}
+	// Validasi dasar seluruh item & agregasi qty dalam satuan dasar untuk mencegah duplikasi baris / salah satuan
+	reqBaseByProd := map[uuid.UUID]float64{}
+	for _, it := range req.Items {
+		if it.Qty <= 0 || it.UnitPrice < 0 || it.DiscountPercent < 0 || it.DiscountPercent > 100 {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Qty retur harus > 0, harga tidak boleh negatif, dan diskon harus antara 0-100%", nil)
+			return
+		}
+		mult := services.UnitMultiplier(tx, it.ProductID, it.UnitID)
+		reqBaseByProd[it.ProductID] += it.Qty * mult
+	}
+
+	// 1. Validasi Mode 1: Berdasarkan Transaksi Pembelian (berbasis satuan dasar)
 	if req.PurchaseID != nil && *req.PurchaseID != uuid.Nil {
 		var purchase models.Purchase
 		if err := tx.Where("id = ? AND company_id = ?", req.PurchaseID, companyID).
@@ -3784,65 +3964,65 @@ func (h *PurchaseHandler) CreatePurchaseReturn(c *gin.Context) {
 			return
 		}
 
-		// Validasi jumlah retur tidak melebihi jumlah pembelian dikurangi yang sudah diretur
-		for _, it := range req.Items {
-			if it.Qty <= 0 {
+		origBaseByProd := map[uuid.UUID]float64{}
+		for _, pi := range purchase.Items {
+			origBaseByProd[pi.ProductID] += pi.Qty * services.UnitMultiplier(tx, pi.ProductID, pi.UnitID)
+		}
+
+		for prodID, reqBase := range reqBaseByProd {
+			origBase, ok := origBaseByProd[prodID]
+			if !ok {
 				tx.Rollback()
-				utils.SendError(c, http.StatusBadRequest, "Jumlah retur harus lebih besar dari 0", nil)
+				utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Item %s tidak ditemukan pada faktur pembelian asal", prodID), nil)
 				return
 			}
 
-			// Cari item pada faktur pembelian asal
-			var origItem *models.PurchaseItem
-			for _, pi := range purchase.Items {
-				if pi.ProductID == it.ProductID {
-					origItem = &pi
-					break
-				}
+			var priorRows []struct {
+				Qty    float64
+				UnitID uuid.UUID
 			}
-			if origItem == nil {
-				tx.Rollback()
-				utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Item %s tidak ditemukan pada faktur pembelian asal", it.ProductID), nil)
-				return
-			}
-
-			// Hitung total retur sebelumnya yang belum dibatalkan/ditolak
-			var priorReturned float64
-			tx.Model(&models.PurchaseReturnItem{}).
+			tx.Table("purchase_return_items").
+				Select("purchase_return_items.qty, purchase_return_items.unit_id").
 				Joins("JOIN purchase_returns ON purchase_returns.id = purchase_return_items.purchase_return_id").
-				Where("purchase_returns.company_id = ? AND purchase_returns.purchase_id = ? AND purchase_return_items.product_id = ? AND purchase_returns.status NOT IN ('CANCELLED', 'DITOLAK')",
-					companyID, purchase.ID, it.ProductID).
-				Select("COALESCE(SUM(purchase_return_items.qty), 0)").
-				Scan(&priorReturned)
+				Where("purchase_returns.company_id = ? AND purchase_returns.purchase_id = ? AND purchase_return_items.product_id = ? AND purchase_returns.deleted_at IS NULL AND purchase_return_items.deleted_at IS NULL AND purchase_returns.status NOT IN ('CANCELLED', 'DITOLAK')",
+					companyID, purchase.ID, prodID).
+				Scan(&priorRows)
+			var priorBase float64
+			for _, pr := range priorRows {
+				priorBase += pr.Qty * services.UnitMultiplier(tx, prodID, pr.UnitID)
+			}
 
-			sisaBisaRetur := origItem.Qty - priorReturned
-			if it.Qty > sisaBisaRetur {
+			sisaBase := origBase - priorBase
+			if reqBase > sisaBase+1e-6 {
 				tx.Rollback()
-				utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Jumlah retur item melebihi batas retur. Beli: %.2f, Sudah diretur: %.2f, Sisa maksimal: %.2f, Diajukan: %.2f", origItem.Qty, priorReturned, sisaBisaRetur, it.Qty), nil)
+				utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Jumlah retur item melebihi batas retur (satuan dasar). Beli: %.2f, Sudah diretur: %.2f, Sisa maksimal: %.2f, Diajukan: %.2f", origBase, priorBase, sisaBase, reqBase), nil)
 				return
 			}
 		}
 	}
 
-	// 2. Validasi Stok Tersedia di Gudang (Tidak boleh meretur barang tanpa stok cukup)
-	for _, it := range req.Items {
+	// 2. Validasi Stok Tersedia di Gudang (dalam satuan dasar)
+	for prodID, reqBase := range reqBaseByProd {
 		var stockBal models.StockBalance
-		if err := tx.Where("warehouse_id = ? AND product_id = ?", req.WarehouseID, it.ProductID).First(&stockBal).Error; err != nil || stockBal.Qty < it.Qty {
+		if err := tx.Where("warehouse_id = ? AND product_id = ?", req.WarehouseID, prodID).First(&stockBal).Error; err != nil || stockBal.Qty+1e-6 < reqBase {
 			tx.Rollback()
-			availableQty := stockBal.Qty
-			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Stok fisik item di gudang tidak mencukupi untuk diretur (Tersedia: %.2f, Diajukan: %.2f)", availableQty, it.Qty), nil)
+			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Stok fisik item di gudang tidak mencukupi untuk diretur (Tersedia satuan dasar: %.2f, Diajukan: %.2f)", stockBal.Qty, reqBase), nil)
 			return
 		}
-
-		// Jika batch dipilih, cek ketersediaan batch
-		if it.BatchNumber != "" {
+	}
+	for _, it := range req.Items {
+		if strings.TrimSpace(it.BatchNumber) != "" {
+			reqBase := it.Qty * services.UnitMultiplier(tx, it.ProductID, it.UnitID)
 			var batch models.ProductBatch
-			if err := tx.Where("warehouse_id = ? AND product_id = ? AND batch_number = ?", req.WarehouseID, it.ProductID, it.BatchNumber).First(&batch).Error; err == nil {
-				if batch.CurrentQty < it.Qty {
-					tx.Rollback()
-					utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Stok bets %s tidak mencukupi (Tersedia: %.2f, Diajukan: %.2f)", it.BatchNumber, batch.CurrentQty, it.Qty), nil)
-					return
-				}
+			if err := tx.Where("warehouse_id = ? AND product_id = ? AND batch_number = ?", req.WarehouseID, it.ProductID, it.BatchNumber).First(&batch).Error; err != nil {
+				tx.Rollback()
+				utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Bets %s tidak ditemukan di gudang", it.BatchNumber), nil)
+				return
+			}
+			if batch.CurrentQty+1e-6 < reqBase {
+				tx.Rollback()
+				utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Stok bets %s tidak mencukupi (Tersedia satuan dasar: %.2f, Diajukan: %.2f)", it.BatchNumber, batch.CurrentQty, reqBase), nil)
+				return
 			}
 		}
 	}
@@ -3870,8 +4050,20 @@ func (h *PurchaseHandler) CreatePurchaseReturn(c *gin.Context) {
 		subtotal += lineTotal
 	}
 
-	taxAmount := subtotal * (req.TaxPercent / 100)
-	totalAmount := subtotal + taxAmount + req.OtherCost
+	var taxAmount, totalAmount float64
+	switch strings.ToUpper(strings.TrimSpace(req.TaxType)) {
+	case "NON", "":
+		taxAmount = 0
+		totalAmount = subtotal + req.OtherCost
+	case "INCLUDE":
+		if req.TaxPercent > 0 {
+			taxAmount = subtotal - (subtotal / (1 + req.TaxPercent/100))
+		}
+		totalAmount = subtotal + req.OtherCost
+	default: // EXCLUDE
+		taxAmount = subtotal * (req.TaxPercent / 100)
+		totalAmount = subtotal + taxAmount + req.OtherCost
+	}
 
 	computer := getComputerName(c, req.ComputerName)
 
@@ -4122,22 +4314,22 @@ func (h *PurchaseHandler) AdminApprovePurchaseReturn(c *gin.Context) {
 	if !ret.IsStockDeducted {
 		for _, it := range ret.Items {
 			_, err := services.MutateStock(tx, services.StockMutationParams{
-				CompanyID:     companyID,
-				BranchID:      branchID,
-				WarehouseID:   ret.WarehouseID,
-				ProductID:     it.ProductID,
-				UnitID:      &it.UnitID,
-				DocType:       "PURCHASE_RETURN",
+				CompanyID:      companyID,
+				BranchID:       branchID,
+				WarehouseID:    ret.WarehouseID,
+				ProductID:      it.ProductID,
+				UnitID:         &it.UnitID,
+				DocType:        "PURCHASE_RETURN",
 				FromQuarantine: true,
-				ReverseAtCost: true,
-				DocNo:         ret.ReturnNo,
-				MovementType:  "OUT",
-				Qty:           it.Qty,
-				UnitCost:      it.UnitPrice,
-				BatchNumber:   it.BatchNumber,
-				ExpiredDate:   it.ExpiredDate,
-				Notes:         fmt.Sprintf("Retur Pembelian (%s): %s", ret.DeliveryMethod, ret.ReturnNo),
-				CreatedBy:     userID,
+				ReverseAtCost:  true,
+				DocNo:          ret.ReturnNo,
+				MovementType:   "OUT",
+				Qty:            it.Qty,
+				UnitCost:       it.UnitPrice,
+				BatchNumber:    it.BatchNumber,
+				ExpiredDate:    it.ExpiredDate,
+				Notes:          fmt.Sprintf("Retur Pembelian (%s): %s", ret.DeliveryMethod, ret.ReturnNo),
+				CreatedBy:      userID,
 			})
 			if err != nil {
 				tx.Rollback()
@@ -4329,22 +4521,22 @@ func (h *PurchaseHandler) ShipPurchaseReturn(c *gin.Context) {
 	// INTEGRASI STOK: Keluarkan barang dari stok fisik & catat mutasi keluar
 	for _, it := range ret.Items {
 		_, err := services.MutateStock(tx, services.StockMutationParams{
-			CompanyID:     companyID,
-			BranchID:      branchID,
-			WarehouseID:   ret.WarehouseID,
-			ProductID:     it.ProductID,
-			UnitID:      &it.UnitID,
-			DocType:       "PURCHASE_RETURN",
+			CompanyID:      companyID,
+			BranchID:       branchID,
+			WarehouseID:    ret.WarehouseID,
+			ProductID:      it.ProductID,
+			UnitID:         &it.UnitID,
+			DocType:        "PURCHASE_RETURN",
 			FromQuarantine: true,
-			ReverseAtCost: true,
-			DocNo:         ret.ReturnNo,
-			MovementType:  "OUT",
-			Qty:           it.Qty,
-			UnitCost:      it.UnitPrice,
-			BatchNumber:   it.BatchNumber,
-			ExpiredDate:   it.ExpiredDate,
-			Notes:         fmt.Sprintf("Pengiriman Retur Pembelian: %s ke PBF", ret.ReturnNo),
-			CreatedBy:     userID,
+			ReverseAtCost:  true,
+			DocNo:          ret.ReturnNo,
+			MovementType:   "OUT",
+			Qty:            it.Qty,
+			UnitCost:       it.UnitPrice,
+			BatchNumber:    it.BatchNumber,
+			ExpiredDate:    it.ExpiredDate,
+			Notes:          fmt.Sprintf("Pengiriman Retur Pembelian: %s ke PBF", ret.ReturnNo),
+			CreatedBy:      userID,
 		})
 		if err != nil {
 			tx.Rollback()
@@ -4545,7 +4737,7 @@ func (h *PurchaseHandler) FinalizePurchaseReturn(c *gin.Context) {
 					BranchID:     branchID,
 					WarehouseID:  ret.WarehouseID,
 					ProductID:    it.ProductID,
-					UnitID:     &it.UnitID,
+					UnitID:       &it.UnitID,
 					DocType:      "PURCHASE_RETURN_REJECT",
 					DocNo:        ret.ReturnNo,
 					MovementType: "IN",
@@ -5252,9 +5444,9 @@ func (h *PurchaseHandler) DeletePurchaseReturn(c *gin.Context) {
 		return
 	}
 
-	// Cegah hapus jika barang sudah dikirim atau retur sudah selesai
-	if ret.Status == "DALAM_PENGIRIMAN" || ret.Status == "SELESAI" || ret.IsStockDeducted || ret.IsJournalCreated {
-		utils.SendError(c, http.StatusBadRequest, "Retur yang sudah dikirim ke PBF atau sudah selesai tidak dapat dihapus demi integritas stok dan akuntansi", nil)
+	// Cegah hapus jika sudah diverifikasi gudang, disetujui admin, dikirim, atau selesai
+	if ret.Status == "VERIFIKASI_GUDANG" || ret.Status == "DISETUJUI_ADMIN" || ret.Status == "KONFIRMASI_PBF" || ret.Status == "DALAM_PENGIRIMAN" || ret.Status == "SELESAI" || ret.IsStockDeducted || ret.IsJournalCreated {
+		utils.SendError(c, http.StatusBadRequest, "Retur yang sudah diverifikasi gudang, disetujui, dikirim ke PBF, atau selesai tidak dapat dihapus demi integritas stok dan akuntansi", nil)
 		return
 	}
 

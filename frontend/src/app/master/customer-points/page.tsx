@@ -118,6 +118,11 @@ export default function CustomerPointsPage() {
         {/* Tipe Poin Radio Group */}
         <div>
           <label className="block text-slate-800 font-bold mb-2">Tipe Poin :</label>
+          {!["TIDAK_MEMAKAI", "POTONGAN", "TUKAR_HADIAH", "POINT_ITEM"].includes(formData.point_type) && (
+            <div className="mb-2 p-2 bg-amber-50 border border-amber-300 rounded text-[11px] text-amber-900">
+              Nilai tersimpan saat ini: <strong>{formData.point_type || "(kosong)"}</strong> (format lama). Pilih salah satu opsi di bawah lalu klik <strong>Simpan</strong> agar sesuai standar sistem.
+            </div>
+          )}
           <div className="space-y-1.5 pl-1">
             {[
               { id: "TIDAK_MEMAKAI", label: "Tidak memakai point" },
@@ -221,7 +226,7 @@ export default function CustomerPointsPage() {
 
         {/* Keterangan saat cetak penjualan (Default) */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          <label className="md:col-span-3 text-slate-700 font-medium">Keterangan saat cetak penjualan :</label>
+          <label className="md:col-span-3 text-slate-700 font-medium">Keterangan Cetak (Default / Point Item) :</label>
           <div className="md:col-span-9">
             <input
               type="text"
@@ -275,7 +280,7 @@ export default function CustomerPointsPage() {
 
         {/* Keterangan Voucher */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          <label className="md:col-span-3 text-slate-700 font-medium">Keterangan saat cetak penjualan :</label>
+          <label className="md:col-span-3 text-slate-700 font-medium">Keterangan Cetak (Point Potongan / Voucher) :</label>
           <div className="md:col-span-9">
             <input
               type="text"
@@ -288,7 +293,7 @@ export default function CustomerPointsPage() {
 
         {/* Keterangan Gift */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          <label className="md:col-span-3 text-slate-700 font-medium">Keterangan saat cetak penjualan :</label>
+          <label className="md:col-span-3 text-slate-700 font-medium">Keterangan Cetak (Point Tukar Hadiah) :</label>
           <div className="md:col-span-9">
             <input
               type="text"
@@ -353,7 +358,7 @@ export default function CustomerPointsPage() {
       </form>
 
       {openingOpen && (
-        <PointOpeningBalanceModal defaultDate={formData.collect_start_date} onClose={() => setOpeningOpen(false)} />
+        <PointOpeningBalanceModal onClose={() => setOpeningOpen(false)} />
       )}
       {closingOpen && (
         <PointClosingModal defaultDate={formData.collect_end_date} onClose={() => setClosingOpen(false)} />

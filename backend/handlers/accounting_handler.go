@@ -595,7 +595,7 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 	tx := database.DB.Table("journal_entries").
 		Select("journal_entries.account_id, COALESCE(SUM(journal_entries.debit), 0) as total_debit, COALESCE(SUM(journal_entries.credit), 0) as total_credit").
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id").
-		Scopes(branchScope(c, "journals.branch_id")).Where(notClosingJournal("journals") + " AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL").
+		Scopes(branchScope(c, "journals.branch_id")).Where(notClosingJournal("journals")+" AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL").
 		Where("journals.company_id = ? AND journals.status = 'POSTED'", companyID)
 
 	if startDate != "" {
@@ -750,7 +750,7 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 				ROUND(COALESCE(SUM(CASE WHEN accounts.type = 'REVENUE' THEN (journal_entries.credit - journal_entries.debit) WHEN accounts.type = 'EXPENSE' THEN -(journal_entries.debit - journal_entries.credit) ELSE 0 END), 0)::numeric, 2) as net_profit`).
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id AND journals.status = 'POSTED'").
 		Joins("JOIN accounts ON accounts.id = journal_entries.account_id").
-		Scopes(branchScope(c, "journals.branch_id")).Where(notClosingJournal("journals") + " AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL").
+		Scopes(branchScope(c, "journals.branch_id")).Where(notClosingJournal("journals")+" AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL").
 		Where("journals.company_id = ?", companyID).
 		Group("to_char(journals.date, 'YYYY-MM'), to_char(journals.date, 'Mon YYYY')").
 		Having("COALESCE(SUM(CASE WHEN accounts.type IN ('REVENUE', 'EXPENSE') THEN ABS(journal_entries.debit) + ABS(journal_entries.credit) ELSE 0 END), 0) > 0").
@@ -771,7 +771,7 @@ func (h *AccountingHandler) GetProfitAndLoss(c *gin.Context) {
 				ROUND(COALESCE(SUM(CASE WHEN accounts.type = 'REVENUE' THEN (journal_entries.credit - journal_entries.debit) WHEN accounts.type = 'EXPENSE' THEN -(journal_entries.debit - journal_entries.credit) ELSE 0 END), 0)::numeric, 2) as net_profit`).
 		Joins("JOIN journals ON journals.id = journal_entries.journal_id AND journals.status = 'POSTED'").
 		Joins("JOIN accounts ON accounts.id = journal_entries.account_id").
-		Scopes(branchScope(c, "journals.branch_id")).Where(notClosingJournal("journals") + " AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL").
+		Scopes(branchScope(c, "journals.branch_id")).Where(notClosingJournal("journals")+" AND journals.deleted_at IS NULL AND journal_entries.deleted_at IS NULL").
 		Where("journals.company_id = ?", companyID)
 
 	if startDate != "" {
@@ -981,6 +981,7 @@ func (h *AccountingHandler) CreateCashTransaction(c *gin.Context) {
 		PayeeRecipient  string        `json:"payee_recipient"`
 		Description     string        `json:"description"`
 		Items           []CashItemReq `json:"items"`
+		ReplaceID       string        `json:"replace_id"` // ubah transaksi: transaksi lama dibalik dan dicatat ulang atomik
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -1009,6 +1010,25 @@ func (h *AccountingHandler) CreateCashTransaction(c *gin.Context) {
 	}
 
 	tx := database.DB.Begin()
+
+	var replaced *models.CashTransaction
+	if req.ReplaceID != "" {
+		old, status, msg := revertCashTransaction(tx, companyID, req.ReplaceID, true)
+		if status != 0 {
+			tx.Rollback()
+			utils.SendError(c, status, msg, nil)
+			return
+		}
+		replaced = old
+		if old.Type != req.Type {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, "Jenis transaksi kas tidak boleh diubah saat edit", nil)
+			return
+		}
+		if req.TrxNo == "" || req.TrxNo == "Auto" {
+			req.TrxNo = old.TrxNo
+		}
+	}
 
 	// Akun lawan harus sesuai jenis transaksi (pemasukan tidak boleh ke akun beban, pengeluaran tidak boleh ke akun pendapatan).
 	if req.Type == "IN" || req.Type == "OUT" {
@@ -1057,11 +1077,24 @@ func (h *AccountingHandler) CreateCashTransaction(c *gin.Context) {
 		docNo = services.GenerateCashTransactionNumber(tx, companyID, tag, req.Date)
 	}
 
+	// Nomor jurnal unik per perusahaan (termasuk yang sudah dihapus): saat ubah, jurnal lama tetap tersimpan sebagai riwayat
+	journalNo := "JRN-" + docNo
+	if req.ReplaceID != "" {
+		for rev := 2; ; rev++ {
+			var used int64
+			tx.Unscoped().Model(&models.Journal{}).Where("company_id = ? AND doc_no = ?", companyID, journalNo).Count(&used)
+			if used == 0 {
+				break
+			}
+			journalNo = fmt.Sprintf("JRN-%s-R%d", docNo, rev)
+		}
+	}
+
 	// Create Journal
 	journal := models.Journal{
 		CompanyID:   companyID,
 		BranchID:    branchID,
-		DocNo:       "JRN-" + docNo,
+		DocNo:       journalNo,
 		Date:        req.Date,
 		RefType:     "CASH_" + req.Type,
 		RefNo:       docNo,
@@ -1184,9 +1217,18 @@ func (h *AccountingHandler) CreateCashTransaction(c *gin.Context) {
 		CreatedBy:       userID,
 	}
 
-	if err := tx.Create(&cashTrx).Error; err != nil {
+	var saveErr error
+	if replaced != nil {
+		cashTrx.ID = replaced.ID
+		cashTrx.CreatedAt = replaced.CreatedAt
+		cashTrx.CreatedBy = replaced.CreatedBy
+		saveErr = tx.Save(&cashTrx).Error
+	} else {
+		saveErr = tx.Create(&cashTrx).Error
+	}
+	if saveErr != nil {
 		tx.Rollback()
-		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan transaksi kas", err.Error())
+		utils.SendError(c, http.StatusInternalServerError, "Gagal menyimpan transaksi kas", saveErr.Error())
 		return
 	}
 
@@ -1214,13 +1256,26 @@ func (h *AccountingHandler) CreateCashTransaction(c *gin.Context) {
 
 func (h *AccountingHandler) DeleteCashTransaction(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
-	id := c.Param("id")
 	tx := database.DB.Begin()
+	if _, status, msg := revertCashTransaction(tx, companyID, c.Param("id"), false); status != 0 {
+		tx.Rollback()
+		utils.SendError(c, status, msg, nil)
+		return
+	}
+	if !commitTx(c, tx) {
+		return
+	}
+
+	utils.SendSuccess(c, "Transaksi kas berhasil dihapus", nil)
+}
+
+// revertCashTransaction membalik saldo akun, lalu menghapus transaksi kas beserta jurnal dan rinciannya.
+// Dipakai oleh hapus dan ubah (ubah = balik transaksi lama, lalu catat ulang di transaksi database yang sama).
+// Hasil status 0 = berhasil. Pemanggil yang me-rollback bila status != 0.
+func revertCashTransaction(tx *gorm.DB, companyID uuid.UUID, id string, keepRow bool) (*models.CashTransaction, int, string) {
 	var trx models.CashTransaction
 	if err := tx.Raw("SELECT * FROM cash_transactions WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE", id, companyID).Scan(&trx).Error; err != nil || trx.ID == uuid.Nil {
-		tx.Rollback()
-		utils.SendError(c, http.StatusNotFound, "Transaksi kas tidak ditemukan", nil)
-		return
+		return nil, http.StatusNotFound, "Transaksi kas tidak ditemukan"
 	}
 	tx.Where("transaction_id = ?", trx.ID).Find(&trx.Items)
 
@@ -1228,16 +1283,12 @@ func (h *AccountingHandler) DeleteCashTransaction(c *gin.Context) {
 		var n int64
 		tx.Model(&models.FixedAsset{}).Where("acquisition_journal_id = ?", *trx.JournalID).Count(&n)
 		if n > 0 {
-			tx.Rollback()
-			utils.SendError(c, http.StatusBadRequest, "Transaksi ini berasal dari pembelian aset. Hapus lewat Daftar Aset", nil)
-			return
+			return nil, http.StatusBadRequest, "Transaksi ini berasal dari pembelian aset. Ubah atau hapus lewat Daftar Aset"
 		}
 		var jRef string
 		tx.Raw("SELECT COALESCE(ref_type, '') FROM journals WHERE id = ? AND deleted_at IS NULL", *trx.JournalID).Scan(&jRef)
 		if jRef != "" && jRef != "CASH_IN" && jRef != "CASH_OUT" && jRef != "CASH_TRANSFER" && jRef != "CASH_TRX" {
-			tx.Rollback()
-			utils.SendError(c, http.StatusBadRequest, fmt.Sprintf("Transaksi kas ini terhubung ke dokumen lain (%s). Hapus lewat menu dokumen asalnya.", jRef), nil)
-			return
+			return nil, http.StatusBadRequest, fmt.Sprintf("Transaksi kas ini terhubung ke dokumen lain (%s). Ubah atau hapus lewat menu dokumen asalnya.", jRef)
 		}
 	}
 
@@ -1274,17 +1325,14 @@ func (h *AccountingHandler) DeleteCashTransaction(c *gin.Context) {
 		tx.Where("journal_id = ?", *trx.JournalID).Delete(&models.JournalEntry{})
 		tx.Where("id = ?", *trx.JournalID).Delete(&models.Journal{})
 	}
+	if keepRow {
+		return &trx, 0, ""
+	}
 	delRes := tx.Delete(&trx)
 	if delRes.Error != nil || delRes.RowsAffected == 0 {
-		tx.Rollback()
-		utils.SendError(c, http.StatusNotFound, "Transaksi kas sudah dihapus sebelumnya", nil)
-		return
+		return nil, http.StatusNotFound, "Transaksi kas sudah dihapus sebelumnya"
 	}
-	if !commitTx(c, tx) {
-		return
-	}
-
-	utils.SendSuccess(c, "Transaksi kas berhasil dihapus", nil)
+	return &trx, 0, ""
 }
 
 // Deposit Handlers
@@ -1856,6 +1904,7 @@ func (h *AccountingHandler) CreateInitialBalance(c *gin.Context) {
 	if entry.Type == "ACCOUNT" && entry.AccountID != nil {
 		netBal := entry.Debit - entry.Credit
 		database.DB.Model(&models.Account{}).Where("id = ?", *entry.AccountID).Update("balance", netBal)
+		_ = dropOpeningAccountsJournal(database.DB, companyID)
 	}
 
 	utils.SendCreated(c, "Saldo awal berhasil disimpan", entry)
@@ -1916,6 +1965,16 @@ func (h *AccountingHandler) BatchSaveAccountInitialBalances(c *gin.Context) {
 			})
 		}
 	}
+	// Bukukan sebagai satu jurnal pembuka; ditolak bila total debit tidak sama dengan total kredit
+	if err := rebuildOpeningAccountsJournal(tx, companyID, branchID, c.MustGet("user_id").(uuid.UUID)); err != nil {
+		tx.Rollback()
+		if de, ok := err.(docErr); ok {
+			utils.SendError(c, http.StatusBadRequest, string(de), nil)
+		} else {
+			utils.SendError(c, http.StatusInternalServerError, "Gagal membukukan jurnal saldo awal", err.Error())
+		}
+		return
+	}
 	if !commitTx(c, tx) {
 		return
 	}
@@ -1949,6 +2008,9 @@ func (h *AccountingHandler) DeleteInitialBalance(c *gin.Context) {
 	} else if err := database.DB.Delete(&entry).Error; err != nil {
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menghapus saldo awal", err.Error())
 		return
+	}
+	if entry.Type == "ACCOUNT" {
+		_ = dropOpeningAccountsJournal(database.DB, companyID)
 	}
 	utils.SendSuccess(c, "Saldo awal berhasil dihapus", nil)
 }

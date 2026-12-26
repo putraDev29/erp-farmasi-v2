@@ -417,6 +417,20 @@ func (h *ControlHandler) Alerts(c *gin.Context) {
 		}
 	}
 
+	// Rak eceran menipis dan tidak ada dus untuk dibuka → perlu dipesan (Purchasing & Admin)
+	if isUserPurchasingAdmin(c) {
+		var low []string
+		database.DB.Raw(`SELECT p.name || ' • ' || w.name || ' (sisa ' || trim(trailing '.' from trim(trailing '0' from a.rack_qty::numeric(15,4)::text)) || ' ' || COALESCE(u.name, '') || ')'
+			FROM rack_stock_alerts a JOIN products p ON p.id = a.product_id JOIN warehouses w ON w.id = a.warehouse_id LEFT JOIN units u ON u.id = a.unit_id
+			WHERE a.company_id = ? AND a.status = 'BUKA' AND a.deleted_at IS NULL AND a.warehouse_id IN (?) ORDER BY a.created_at ASC`, companyID, viewWarehouseIDs(c)).Scan(&low)
+		if n := len(low); n > 0 {
+			if n > 5 {
+				low = low[:5]
+			}
+			alerts = append(alerts, alert{Kind: "RACK_STOCK_LOW", Level: "warning", Title: fmt.Sprintf("%d obat rak eceran menipis, tidak ada dus untuk dibuka", n), Detail: "Perlu dipesan", Link: "/inventory/rack-tasks?tab=alerts", Count: n, Samples: low})
+		}
+	}
+
 	// Pelanggan aplikasi yang data / dokumennya menunggu diperiksa
 	if !isUserSales(c) && !isUserPelanggan(c) {
 		var waiting []string

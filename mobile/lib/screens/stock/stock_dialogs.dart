@@ -9,10 +9,10 @@ import '../../services/stock_app_service.dart';
 
 /// Isi jumlah. Mengembalikan {'qty': double} atau {'zero': true}; null = dibatalkan.
 Future<Map<String, dynamic>?> showQtyDialog(BuildContext context,
-    {required String title, List<Widget> info = const [], required String unitLabel, bool allowZero = false}) {
+    {required String title, List<Widget> info = const [], required String unitLabel, bool allowZero = false, bool allowPas = false}) {
   return showDialog<Map<String, dynamic>>(
     context: context,
-    builder: (_) => _QtyDialog(title: title, info: info, unitLabel: unitLabel, allowZero: allowZero),
+    builder: (_) => _QtyDialog(title: title, info: info, unitLabel: unitLabel, allowZero: allowZero, allowPas: allowPas),
   );
 }
 
@@ -21,7 +21,8 @@ class _QtyDialog extends StatefulWidget {
   final List<Widget> info;
   final String unitLabel;
   final bool allowZero;
-  const _QtyDialog({required this.title, required this.info, required this.unitLabel, required this.allowZero});
+  final bool allowPas;
+  const _QtyDialog({required this.title, required this.info, required this.unitLabel, required this.allowZero, required this.allowPas});
 
   @override
   State<_QtyDialog> createState() => _QtyDialogState();
@@ -59,10 +60,25 @@ class _QtyDialogState extends State<_QtyDialog> {
           ),
         ]),
       ),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-        if (widget.allowZero) TextButton(onPressed: () => Navigator.pop(context, {'zero': true}), child: const Text('Tidak ada (0)', style: TextStyle(color: AppTheme.error))),
-        ElevatedButton(onPressed: _save, child: const Text('Simpan')),
+        SizedBox(
+          width: double.infinity,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (widget.allowZero || widget.allowPas)
+              Row(children: [
+                if (widget.allowZero) Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context, {'zero': true}), style: OutlinedButton.styleFrom(foregroundColor: AppTheme.error, side: const BorderSide(color: AppTheme.error)), child: const Text('Tidak ada (0)'))),
+                if (widget.allowZero && widget.allowPas) const SizedBox(width: 8),
+                if (widget.allowPas) Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context, {'pas': true}), style: OutlinedButton.styleFrom(foregroundColor: AppTheme.success, side: const BorderSide(color: AppTheme.success)), child: const Text('Stok pas'))),
+              ]),
+            if (widget.allowZero || widget.allowPas) const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal'))),
+              const SizedBox(width: 8),
+              Expanded(child: ElevatedButton(onPressed: _save, child: const Text('Simpan'))),
+            ]),
+          ]),
+        ),
       ],
     );
   }

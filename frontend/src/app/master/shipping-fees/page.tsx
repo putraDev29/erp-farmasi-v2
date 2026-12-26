@@ -1,7 +1,7 @@
 "use client";
 
 import { usePrintAll } from "@/lib/usePrintAll";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -155,6 +155,21 @@ export default function ShippingFeesPage() {
     setPage(1);
   };
 
+  useEffect(() => {
+    if (
+      searchParams.expedition === expedition &&
+      searchParams.fromCity === fromCity &&
+      searchParams.toCity === toCity
+    ) {
+      return;
+    }
+    const t = setTimeout(() => {
+      setSearchParams({ expedition, fromCity, toCity });
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [expedition, fromCity, toCity, searchParams]);
+
   const toggleSortDir = () => {
     setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
   };
@@ -252,7 +267,7 @@ export default function ShippingFeesPage() {
             />
           </div>
 
-          {/* Urut & Cari */}
+          {/* Urut */}
           <div className="md:col-span-3 flex items-center gap-2 justify-end">
             <select
               value={sortBy}
@@ -269,13 +284,6 @@ export default function ShippingFeesPage() {
               title="Urutan Naik/Turun"
             >
               <ArrowUpDown className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={handleSearch}
-              className="h-6 px-3.5 bg-sky-500 hover:bg-sky-600 text-white font-medium rounded flex items-center gap-1 shadow-xs transition text-xs"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Cari</span>
             </button>
           </div>
         </div>

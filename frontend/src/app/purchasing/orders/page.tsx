@@ -1031,7 +1031,7 @@ export default function PurchaseOrdersPage() {
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
           <span className="font-semibold px-2.5 h-full flex items-center text-xs text-slate-700">
-            Hal {activePOs.length === 0 ? "1 / 0" : `${page} / ${totalPages}`}
+            Hal {page} / {totalPages}
           </span>
           <button
             type="button"

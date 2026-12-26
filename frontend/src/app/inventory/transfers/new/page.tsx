@@ -16,6 +16,8 @@ import {
 import { api, formatDate } from "@/lib/api";
 import { BatchSelect } from "@/components/inventory/StockDocParts";
 import ItemSearchModal from "@/components/inventory/ItemSearchModal";
+import { useProductUnits } from "@/lib/productUnits";
+import { UnitSelect } from "@/components/common/UnitSelect";
 
 export default function NewTransferPage() {
   const router = useRouter();
@@ -33,6 +35,7 @@ export default function NewTransferPage() {
   const [itemSearchOpen, setItemSearchOpen] = useState(false);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const unitOptionsOf = useProductUnits(items.map((it) => it.product_id));
 
   const { data: warehouses = [] } = useQuery({
     queryKey: ["warehouses"],
@@ -111,6 +114,7 @@ export default function NewTransferPage() {
         brand: p.brand?.name || "-",
         qty: 1,
         batch: null,
+        unit_id: p.base_unit_id || null,
         unit_name: p.base_unit?.name || p.unit_name || "PCS",
       });
     });
@@ -123,6 +127,14 @@ export default function NewTransferPage() {
   const updateItemRow = (idx: number, field: string, val: any) => {
     const updated = [...items];
     updated[idx] = { ...updated[idx], [field]: val };
+    setItems(updated);
+  };
+
+  const handleChangeUnit = (idx: number, unitId: string) => {
+    const next = unitOptionsOf(items[idx].product_id).find((o) => o.unit_id === unitId);
+    if (!next) return;
+    const updated = [...items];
+    updated[idx] = { ...items[idx], unit_id: unitId, unit_name: next.name };
     setItems(updated);
   };
 
@@ -338,7 +350,7 @@ export default function NewTransferPage() {
                       />
                     </td>
                     <td className="py-1 px-2.5 text-center text-slate-600">
-                      {it.unit_name}
+                      <UnitSelect options={unitOptionsOf(it.product_id)} unitId={it.unit_id} name={it.unit_name} disabled={!!selectedOrderId} onPick={(u) => handleChangeUnit(idx, u)} />
                     </td>
                   </tr>
                 );

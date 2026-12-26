@@ -1,9 +1,9 @@
 package database
 
 import (
-	"os"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -339,12 +339,12 @@ func SeedInitialData(db *gorm.DB) error {
 	db.Where("company_id = ? AND code = ?", company.ID, "CAT01").First(&catObatBebas)
 
 	prods := []struct {
-		Code, Barcode, Name, Type string
-		BaseUnitCode              string
-		CatName, BrandName, Rack  string
+		Code, Barcode, Name, Type     string
+		BaseUnitCode                  string
+		CatName, BrandName, Rack      string
 		BuyPrice, AvgPrice, SellPrice float64
-		InitialStock              float64
-		Notes                     string
+		InitialStock                  float64
+		Notes                         string
 	}{
 		{"ABBOCATH-0001", "8992001001", "ABBOCATH 18 G TERUMO", "BARANG", "PCS", "BHP", "TERUMO", "BHP", 8548.89, 7701.79, 12000, 6, ""},
 		{"ABBOCATH-0002", "8992001002", "ABBOCATH 20 G TERUMO", "BARANG", "PCS", "BHP", "TERUMO", "BHP", 9404.00, 9404.00, 11000, 0, ""},
@@ -692,7 +692,7 @@ func SeedInitialData(db *gorm.DB) error {
 	// 22. Seed Shipping Fees (Screenshot 4)
 	shippingRates := []struct {
 		Exp, From, To, Country, Notes string
-		C1, C2, C3                   float64
+		C1, C2, C3                    float64
 	}{
 		{"JNE", "Jakarta", "Surabaya", "Indonesia", "1 (Reg), 2 (Kilat), 3 (Express)", 15000, 18000, 25000},
 		{"JNE", "Jakarta", "Semarang", "Indonesia", "1 (Reg), 2 (Yes), 3 (Express)", 16000, 20000, 25000},
@@ -784,14 +784,14 @@ func SeedDrugExpiryDates(db *gorm.DB) {
 		DaysOffset  int
 	}
 
-		seeds := []DrugExpirySeed{
+	seeds := []DrugExpirySeed{
 		// 1. Sudah Kadaluarsa (Expired)
 		{"ABBOCATH-0001", "BATCH-ABC-2025-01", -8},
 		{"ACARBOSE-0001", "BATCH-ACR-2025-09", -15},
 
 		// 2. Kritis <= 1 Minggu (1-7 Hari) -> Pemicu Popup Peringatan Dashboard
-		{"OBT001", "BATCH-PCT-2026-X1", 3},  // Paracetamol 500mg: ED 3 hari lagi!
-		{"OBT005", "BATCH-ATD-2026-04", 5},  // Antasida Doen: ED 5 hari lagi!
+		{"OBT001", "BATCH-PCT-2026-X1", 3}, // Paracetamol 500mg: ED 3 hari lagi!
+		{"OBT005", "BATCH-ATD-2026-04", 5}, // Antasida Doen: ED 5 hari lagi!
 		{"ABBOCATH-0002", "BATCH-ABB-2026-KRT1", 3},
 		{"ABBOCATH-0003", "BATCH-ABB-2026-KRT2", 4},
 		{"ABBOCATH-0007", "BATCH-ABB-2026-W1", 6},
@@ -997,7 +997,6 @@ func SyncExistingPurchasesToCashTransactions(db *gorm.DB) {
 	}
 }
 
-
 func SeedSampleSales(db *gorm.DB) {
 	var salesCount int64
 	db.Model(&models.Sale{}).Count(&salesCount)
@@ -1180,7 +1179,7 @@ func SeedSampleSales(db *gorm.DB) {
 			PaidAmount:      total,
 			RemainingAmount: 0,
 			Notes:           "Transaksi Penjualan Apotek Farmasi",
-			CreatedBy:      adminUser.ID,
+			CreatedBy:       adminUser.ID,
 		}
 
 		if err := db.Create(&sale).Error; err == nil {
@@ -1365,6 +1364,7 @@ func EnsureDiscountAccounts(db *gorm.DB) {
 		}
 	}
 }
+
 // seedWarehouseBranch: cabang pemilik gudang.
 func seedWarehouseBranch(db *gorm.DB, warehouseID uuid.UUID) uuid.UUID {
 	var w models.Warehouse

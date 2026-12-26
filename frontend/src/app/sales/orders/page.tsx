@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { localISODate } from "@/lib/date";
 
 import { isSalesOrderLocked, isCancelledDoc, isOthersOrder, SO_LOCKED_TEXT, SO_OTHERS_TEXT } from "@/lib/salesOrderLock";

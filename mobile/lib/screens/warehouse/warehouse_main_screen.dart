@@ -10,6 +10,7 @@ import '../fulfillment/cancel_alert_screen.dart';
 import '../fulfillment/picking_tab.dart';
 import 'return_tab.dart';
 import '../stock/stock_hub_tab.dart';
+import 'rack_task_tab.dart';
 
 class WarehouseMainScreen extends StatefulWidget {
   const WarehouseMainScreen({super.key});
@@ -25,7 +26,7 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     NotificationService.start();
     // Peringatan merah "item dibatalkan" muncul di layar mana pun
     WidgetsBinding.instance.addPostFrameCallback((_) => CancelAlert.start());
@@ -328,6 +329,17 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
                             ],
                           ),
                         ),
+                        Tab(
+                          iconMargin: EdgeInsets.zero,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.move_down_rounded, size: 16),
+                              SizedBox(width: 4),
+                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Rak'))),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -342,6 +354,7 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
               PurchaseReceiveListScreen(),
               ReturnTab(),
               StockHubTab(),
+              RackTaskTab(),
             ],
           ),
         ),

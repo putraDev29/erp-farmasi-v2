@@ -114,13 +114,18 @@ class _OpnameCountScreenState extends State<OpnameCountScreen> {
       title: '${row['name']}',
       unitLabel: '${row['unit_name']}',
       allowZero: row['uncounted'] == true,
+      allowPas: row['uncounted'] == true,
       info: [
         Text('${row['code']}${(row['rack'] ?? '').toString().isNotEmpty ? ' • Rak ${row['rack']}' : ''}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
         Text(row['batch_number'].toString().isEmpty ? 'Tanpa batch' : 'Batch ${row['batch_number']} • ED $ed', style: const TextStyle(fontSize: 12)),
-        if (row['uncounted'] != true) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Sudah terhitung ${_fmt(already)}. Jumlah yang Anda isi MENGGANTI hitungan itu.', style: const TextStyle(fontSize: 12, color: AppTheme.warning))),
+        if (row['uncounted'] != true) Padding(padding: const EdgeInsets.only(top: 6), child: Text(row['pas'] == true ? 'Sudah ditandai stok pas. Jumlah yang Anda isi MENGGANTI tanda itu.' : 'Sudah terhitung ${_fmt(already)}. Jumlah yang Anda isi MENGGANTI hitungan itu.', style: const TextStyle(fontSize: 12, color: AppTheme.warning))),
       ],
     );
     if (res == null) return;
+    if (res['pas'] == true) {
+      await _markPas(row);
+      return;
+    }
     final zero = res['zero'] == true;
     final qty = (res['qty'] as double?) ?? 0;
     if (!zero && qty <= 0) {
@@ -136,6 +141,30 @@ class _OpnameCountScreenState extends State<OpnameCountScreen> {
     }
   }
 
+  /// Stok pas: fisik dicatat sama dengan stok sistem. Angkanya tidak ditampilkan (hitung buta).
+  Future<void> _markPas(Map<String, dynamic> row) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Stok pas?', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        content: Text('${row['name']}${'${row['batch_number']}'.isEmpty ? '' : ' • batch ${row['batch_number']}'}\n\nGunakan HANYA bila jumlah fisik di rak sama dengan stok sistem. Hitungan akan tercatat sebagai "stok pas" atas nama Anda.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ya, stok pas')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final msg = await StockAppService.pas(_id, '${row['item_id']}');
+      _say(msg, true);
+      if (_res != null) await _resolveProductAgain();
+      _loadList();
+    } catch (e) {
+      _say(_err(e), false);
+    }
+  }
+
   Widget _itemTile(Map<String, dynamic> r) {
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
@@ -143,7 +172,7 @@ class _OpnameCountScreenState extends State<OpnameCountScreen> {
         dense: true,
         leading: Icon(r['uncounted'] == true ? Icons.radio_button_unchecked_rounded : Icons.check_circle_rounded, color: r['uncounted'] == true ? AppTheme.textMuted : AppTheme.success),
         title: Text('${r['name']}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-        subtitle: Text('${r['code']} • ${r['batch_number'].toString().isEmpty ? 'tanpa batch' : 'batch ${r['batch_number']}'}${r['expired_date'] == null ? '' : ' • ED ${r['expired_date'].toString().substring(0, 10)}'}${r['uncounted'] == true ? '' : '\nTerhitung ${_fmt((r['counted_total'] as num).toDouble())} ${r['unit_name']}'}', style: const TextStyle(fontSize: 12)),
+        subtitle: Text('${r['code']} • ${r['batch_number'].toString().isEmpty ? 'tanpa batch' : 'batch ${r['batch_number']}'}${r['expired_date'] == null ? '' : ' • ED ${r['expired_date'].toString().substring(0, 10)}'}${r['uncounted'] == true ? '' : (r['pas'] == true ? '\nStok pas' : '\nTerhitung ${_fmt((r['counted_total'] as num).toDouble())} ${r['unit_name']}')}', style: const TextStyle(fontSize: 12)),
         isThreeLine: r['uncounted'] != true,
         trailing: const Icon(Icons.edit_rounded, size: 18),
         onTap: () => _quickCount(r),
@@ -518,7 +547,7 @@ class _OpnameCountScreenState extends State<OpnameCountScreen> {
               Wrap(spacing: 8, runSpacing: 4, children: [
                 for (final r in _rows)
                   ChoiceChip(
-                    label: Text('${r['batch_number'].toString().isEmpty ? 'tanpa batch' : r['batch_number']}${r['expired_date'] == null ? '' : ' • ED ${r['expired_date'].toString().substring(0, 10)}'} • terhitung ${_fmt((r['counted_total'] as num).toDouble())}', style: const TextStyle(fontSize: 12)),
+                    label: Text('${r['batch_number'].toString().isEmpty ? 'tanpa batch' : r['batch_number']}${r['expired_date'] == null ? '' : ' • ED ${r['expired_date'].toString().substring(0, 10)}'} • ${r['pas'] == true ? 'stok pas' : 'terhitung ${_fmt((r['counted_total'] as num).toDouble())}'}', style: const TextStyle(fontSize: 12)),
                     selected: _selectedItem == '${r['item_id']}',
                     onSelected: (_) => setState(() => _selectedItem = '${r['item_id']}'),
                   ),
@@ -543,7 +572,10 @@ class _OpnameCountScreenState extends State<OpnameCountScreen> {
               ),
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton(onPressed: _saveZero, child: const Text('Tidak ada di rak (0)', style: TextStyle(color: AppTheme.error))),
+                child: Wrap(children: [
+                  TextButton(onPressed: _saveZero, child: const Text('Tidak ada di rak (0)', style: TextStyle(color: AppTheme.error))),
+                  if (_selectedRow != null && _selectedRow!['uncounted'] == true) TextButton(onPressed: () => _markPas(_selectedRow!), child: const Text('Stok pas', style: TextStyle(color: AppTheme.success))),
+                ]),
               ),
             ],
           ]),
@@ -555,7 +587,7 @@ class _OpnameCountScreenState extends State<OpnameCountScreen> {
         Card(
           child: ListTile(
             title: Text(r['batch_number'].toString().isEmpty ? '(tanpa batch)' : 'Batch ${r['batch_number']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('ED ${r['expired_date'] == null ? '-' : r['expired_date'].toString().substring(0, 10)}  •  Terhitung ${_fmt((r['counted_total'] as num).toDouble())}'),
+            subtitle: Text('ED ${r['expired_date'] == null ? '-' : r['expired_date'].toString().substring(0, 10)}  •  ${r['pas'] == true ? 'Stok pas' : 'Terhitung ${_fmt((r['counted_total'] as num).toDouble())}'}'),
             trailing: const Icon(Icons.edit_rounded, size: 20),
             onTap: () => _typeQtyFor(r),
           ),

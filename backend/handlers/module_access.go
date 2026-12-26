@@ -81,7 +81,11 @@ var apiRules = []apiRule{
 
 	// --- Master data: GET dipakai sebagai pilihan di banyak form → cukup login ---
 	{pat: "/products/apply-margin-profit", write: m("Daftar Item"), act: "edit"},
+	{pat: "/products/datasheet/export", read: m("Datasheet", "Daftar Item")},
+	{pat: "/products/datasheet/import", write: m("Datasheet", "Daftar Item"), act: "edit"},
 	{pat: "/products/export", read: m("Daftar Item")},
+	{pat: "/products/unit-audit", read: m("Daftar Item")},
+	{pat: "/products/margin-preview", read: m("Daftar Item")},
 	{pat: "/products/weights", read: m("Daftar Item"), write: m("Daftar Item"), act: "edit"},
 	{pat: "/products/barcode-import", write: m("Daftar Item", "Item Baru"), act: "create"},
 	{pat: "/products/upload", write: m("Daftar Item", "Item Baru"), act: "open"},
@@ -167,6 +171,7 @@ var apiRules = []apiRule{
 	{pat: "/purchases/orders", read: readPO, write: m("Pesanan Pembelian")},
 	{pat: "/purchases/*/whatsapp", read: readPurchase, write: m("Pembelian"), act: "open"},
 	{pat: "/purchases/*/receive", write: m("Pembelian", "Item Masuk"), act: "edit", roles: fieldRoles},
+	{pat: "/purchases/*/start-receive", write: m("Pembelian", "Item Masuk"), act: "edit", roles: fieldRoles},
 	{pat: "/purchases", read: readPurchase, write: m("Pembelian")},
 
 	// --- Persediaan ---
@@ -181,10 +186,14 @@ var apiRules = []apiRule{
 	{pat: "/inventory/transfers", read: m("Transfer Item"), write: m("Transfer Item")},
 	{pat: "/inventory/initial-stock", read: m("Saldo Awal Item"), write: m("Saldo Awal Item")},
 	{pat: "/stock-app", read: m("Daftar Item", "Stok Opname"), write: m("Daftar Item", "Stok Opname"), act: "open", roles: fieldRoles},
+	{pat: "/rack-tasks", read: m("Daftar Item", "Stok Opname"), write: m("Daftar Item", "Stok Opname"), act: "open", roles: fieldRoles},
+	{pat: "/rack-locations", anyR: true, write: m("Daftar Item")},
 	{pat: "/inventory/opname/*/items/*/recount", write: m("Stok Opname"), act: "edit"},
 	{pat: "/inventory/opname/*/approve", write: m("Persetujuan Stok Opname"), act: "edit"},
 	{pat: "/inventory/opname/*/reject", write: m("Persetujuan Stok Opname"), act: "edit"},
 	{pat: "/inventory/opname/*/submit", write: m("Stok Opname"), act: "edit"},
+	{pat: "/inventory/opname/*/account", read: m("Stok Opname", "Persetujuan Stok Opname"), write: m("Stok Opname", "Persetujuan Stok Opname"), act: "edit"},
+	{pat: "/inventory/opname/*/pas", write: m("Stok Opname"), act: "edit"},
 	{pat: "/inventory/opname/*/import", write: m("Stok Opname"), act: "edit"},
 	{pat: "/inventory/quarantine/release", write: m("Karantina Stok"), act: "edit"},
 	{pat: "/inventory/quarantine", read: m("Karantina Stok"), write: m("Karantina Stok"), act: "create"},
@@ -225,7 +234,8 @@ var apiRules = []apiRule{
 
 	// --- Laporan ---
 	{pat: "/reports/menu", read: m("Menu Laporan")}, // tiap laporan dicek lagi ke modulnya di handler
-	{pat: "/reports/invoices", any: true}, // PDF faktur (dibagikan dari aplikasi Sales)
+	{pat: "/reports/invoices", any: true},           // PDF faktur (dibagikan dari aplikasi Sales)
+	{pat: "/reports/table-pdf", any: true},          // PDF tabel dari baris yang sedang tampil di layar (data sudah dibatasi hak akses halamannya)
 	{pat: "/reports/aging", read: m("Umur Piutang / Hutang")},
 	{pat: "/reports/consolidated", read: m("Konsolidasi Owner")},
 	{pat: "/reports/inventory", read: m("Laporan Persediaan (Excel)")},

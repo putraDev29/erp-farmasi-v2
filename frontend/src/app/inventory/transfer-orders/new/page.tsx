@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import ItemSearchModal from "@/components/inventory/ItemSearchModal";
+import { useProductUnits } from "@/lib/productUnits";
+import { UnitSelect } from "@/components/common/UnitSelect";
 
 export default function NewTransferOrderPage() {
   const router = useRouter();
@@ -29,6 +31,7 @@ export default function NewTransferOrderPage() {
   const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
   const [itemSearchOpen, setItemSearchOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const unitOptionsOf = useProductUnits(items.map((it) => it.product_id));
 
   const { data: warehouses = [] } = useQuery({
     queryKey: ["warehouses"],
@@ -85,6 +88,14 @@ export default function NewTransferOrderPage() {
   const updateItemRow = (idx: number, field: string, val: any) => {
     const updated = [...items];
     updated[idx] = { ...updated[idx], [field]: val };
+    setItems(updated);
+  };
+
+  const handleChangeUnit = (idx: number, unitId: string) => {
+    const next = unitOptionsOf(items[idx].product_id).find((o) => o.unit_id === unitId);
+    if (!next) return;
+    const updated = [...items];
+    updated[idx] = { ...items[idx], unit_id: unitId, unit_name: next.name };
     setItems(updated);
   };
 
@@ -280,7 +291,7 @@ export default function NewTransferOrderPage() {
                       {(it.received_qty || 0).toLocaleString("id-ID")}
                     </td>
                     <td className="py-1 px-2.5 text-center text-slate-600">
-                      {it.unit_name}
+                      <UnitSelect options={unitOptionsOf(it.product_id)} unitId={it.unit_id} name={it.unit_name} onPick={(u) => handleChangeUnit(idx, u)} />
                     </td>
                   </tr>
                 );

@@ -11,6 +11,12 @@ class PurchaseItemModel {
   String expiredDate;
   final double unitPrice;
   final double lineTotal;
+  final String unitId;
+  String receiveRack; // rak pilihan gudang saat verifikasi (opsional)
+  String receiveStorage;
+  double receiveOpenQty; // jumlah kemasan yang langsung dibuka ke rak eceran
+  String receiveOpenRack;
+  final List<RackHintUnit> hintUnits; // rak & penyimpanan sebelumnya per satuan (kecil → besar)
 
   PurchaseItemModel({
     required this.id,
@@ -25,6 +31,12 @@ class PurchaseItemModel {
     this.expiredDate = '',
     required this.unitPrice,
     required this.lineTotal,
+    this.unitId = '',
+    this.receiveRack = '',
+    this.receiveStorage = '',
+    this.receiveOpenQty = 0,
+    this.receiveOpenRack = '',
+    this.hintUnits = const [],
   });
 
   factory PurchaseItemModel.fromJson(Map<String, dynamic> json) {
@@ -54,6 +66,14 @@ class PurchaseItemModel {
       receivedQty: rq,
       batchNumber: json['batch_number'] ?? '',
       expiredDate: json['expired_date'] ?? '',
+      unitId: (json['unit_id'] ?? '').toString(),
+      receiveRack: (json['receive_rack'] ?? '').toString(),
+      receiveStorage: (json['receive_storage'] ?? '').toString(),
+      receiveOpenQty: (json['receive_open_qty'] as num?)?.toDouble() ?? 0,
+      receiveOpenRack: (json['receive_open_rack'] ?? '').toString(),
+      hintUnits: ((json['rack_hint'] is Map ? json['rack_hint']['units'] : null) as List? ?? const [])
+          .map((e) => RackHintUnit.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
       unitPrice: (json['unit_price'] as num?)?.toDouble() ?? 0.0,
       lineTotal: (json['total_amount'] as num?)?.toDouble() ??
           (json['line_total'] as num?)?.toDouble() ??
@@ -121,6 +141,10 @@ class PurchaseModel {
       verificationStatus == 'MENUNGGU_PENERIMAAN' ||
       verificationStatus == 'REJECTED';
 
+  /// Gudang sudah menekan Periksa & Terima tetapi belum menekan Verifikasi: data terkunci, masih tugas gudang.
+  bool get isWarehouseInProgress =>
+      verificationStatus == 'VERIFIKASI_GUDANG' && (warehouseVerifiedAt == null || warehouseVerifiedAt!.isEmpty);
+
   bool get isVerifiedByWarehouse =>
       verificationStatus == 'VERIFIKASI_GUDANG';
 
@@ -186,4 +210,23 @@ class PurchaseModel {
       items: itemsList,
     );
   }
+}
+
+/// Satu satuan obat beserta rak & lokasi penyimpanan yang sudah tercatat (dari penerimaan atau master item sebelumnya).
+class RackHintUnit {
+  final String unitId;
+  final String unitName;
+  final double multiplier;
+  final String rack;
+  final String storage;
+
+  RackHintUnit({required this.unitId, required this.unitName, required this.multiplier, this.rack = '', this.storage = ''});
+
+  factory RackHintUnit.fromJson(Map<String, dynamic> j) => RackHintUnit(
+        unitId: (j['unit_id'] ?? '').toString(),
+        unitName: (j['unit_name'] ?? '').toString(),
+        multiplier: (j['multiplier'] as num?)?.toDouble() ?? 1,
+        rack: (j['rack'] ?? '').toString(),
+        storage: (j['storage_location'] ?? '').toString(),
+      );
 }

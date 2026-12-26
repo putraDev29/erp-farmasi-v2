@@ -26,6 +26,7 @@ export default function CashTransferPage() {
   // Mode: "list" or "form"
   const [viewMode, setViewMode] = useState<"list" | "form">("list");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingDate, setEditingDate] = useState<string | null>(null);
 
   // Filters (List)
   const [keyword, setKeyword] = useState("");
@@ -107,7 +108,8 @@ export default function CashTransferPage() {
       return await api.post("/accounting/cash-transactions", {
         type: "TRANSFER",
         trx_no: trxNo === "Auto" ? "" : trxNo,
-        date: new Date(),
+        date: editingDate ? new Date(editingDate) : new Date(),
+        replace_id: editingId || undefined,
         account_id: dariAkunId,
         target_account_id: keAkunId,
         amount: Number(jumlah),
@@ -141,8 +143,23 @@ export default function CashTransferPage() {
     },
   });
 
+  const startEdit = (t: any) => {
+    setEditingId(t.id);
+    setEditingDate(t.date || null);
+    setTrxNo(t.trx_no);
+    const dt = t.date ? new Date(t.date) : new Date();
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    setTrxDate(`${p2(dt.getDate())}/${p2(dt.getMonth() + 1)}/${dt.getFullYear()} ${p2(dt.getHours())}:${p2(dt.getMinutes())}:${p2(dt.getSeconds())}`);
+    setKeterangan(t.description || "");
+    setDariAkunId(t.account_id);
+    setKeAkunId(t.target_account_id || "");
+    setJumlah(t.amount || 0);
+    setViewMode("form");
+  };
+
   const resetForm = () => {
     setEditingId(null);
+    setEditingDate(null);
     setTrxNo("Auto");
     const now = new Date();
     setTrxDate(
@@ -211,14 +228,7 @@ export default function CashTransferPage() {
         disabled={!selectedId}
         onClick={() => {
           const t = transactions.find((x: any) => x.id === selectedId);
-          if (t) {
-            setTrxNo(t.trx_no);
-            setKeterangan(t.description || "");
-            setDariAkunId(t.account_id);
-            setKeAkunId(t.target_account_id || "");
-            setJumlah(t.amount || 0);
-            setViewMode("form");
-          }
+          if (t) startEdit(t);
         }}
         className="h-6 w-7 bg-[#3b82f6] hover:bg-blue-600 text-white rounded flex items-center justify-center shadow-2xs transition disabled:opacity-40"
         title="Ubah"
@@ -360,12 +370,7 @@ export default function CashTransferPage() {
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedId(t.id);
-                              setTrxNo(t.trx_no);
-                              setKeterangan(t.description || "");
-                              setDariAkunId(t.account_id);
-                              setKeAkunId(t.target_account_id || "");
-                              setJumlah(t.amount || 0);
-                              setViewMode("form");
+                              startEdit(t);
                             }}
                             className="text-slate-400 hover:text-blue-600 p-0.5"
                           >

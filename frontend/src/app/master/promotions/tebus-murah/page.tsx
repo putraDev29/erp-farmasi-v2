@@ -174,7 +174,7 @@ export default function TebusMurahPromotionsPage() {
       <div className="shrink-0 bg-amber-50 border border-amber-200/80 rounded p-2 px-3 flex items-center gap-2 text-xs text-amber-800 font-medium">
         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
         <span>
-          <strong>PENTING :</strong> Jika ada perubahan harap lakukan logout pada setiap aplikasi agar periode terupdate!.
+          <strong>PENTING :</strong> Jika ada perubahan harap lakukan logout pada setiap aplikasi agar periode terupdate.
         </span>
       </div>
 

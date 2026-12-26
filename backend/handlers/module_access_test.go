@@ -40,3 +40,17 @@ func TestActionFor(t *testing.T) {
 		t.Error("kirim SO dari aplikasi Gudang harus tetap boleh")
 	}
 }
+
+// Periksa & Terima (gudang) harus memakai aturan yang sama dengan Verifikasi gudang, bukan aturan umum /purchases.
+func TestStartReceiveSharesReceiveRule(t *testing.T) {
+	recv, start := findRule("/purchases/*/receive"), findRule("/purchases/*/start-receive")
+	if recv == nil || start == nil {
+		t.Fatal("aturan receive / start-receive tidak ditemukan")
+	}
+	if start.pat != "/purchases/*/start-receive" {
+		t.Fatalf("start-receive jatuh ke aturan umum %q, petugas Gudang akan ditolak", start.pat)
+	}
+	if len(start.roles) != len(recv.roles) {
+		t.Fatalf("peran start-receive %v harus sama dengan receive %v", start.roles, recv.roles)
+	}
+}
