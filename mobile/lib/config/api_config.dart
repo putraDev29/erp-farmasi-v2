@@ -6,11 +6,11 @@ class ApiConfig {
   // On iOS Simulator / Web: use localhost
   // On Real Device: change to your machine's local IP address (e.g., 192.168.1.100)
   static String _baseUrl = kIsWeb
-      ? 'http://${Uri.base.host.isNotEmpty ? Uri.base.host : "10.153.105.223"}:8080/api/v1'
+      ? 'http://${Uri.base.host.isNotEmpty ? Uri.base.host : "192.168.100.96"}:8080/api/v1'
       : const String.fromEnvironment(
           // Ganti tanpa ubah kode: flutter run --dart-define=API_URL=http://IP:8080/api/v1
           'API_URL',
-          defaultValue: 'http://10.153.105.223:8080/api/v1',
+          defaultValue: 'http://192.168.100.96:8080/api/v1',
         );
 
   static String get baseUrl => _baseUrl;

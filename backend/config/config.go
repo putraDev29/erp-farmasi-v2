@@ -19,6 +19,9 @@ type Config struct {
 	DBSSLMode          string
 	JWTSecret          string
 	JWTExpirationHours int
+	// MobileTokenDays: umur maksimum satu login aplikasi HP. Sesi HP juga gugur bila tidak dipakai
+	// MOBILE_IDLE_HOURS (bawaan 24 jam), dicek di middleware.SessionActive.
+	MobileTokenDays    int
 	CORSAllowedOrigins string
 	// TOTPKey: kunci enkripsi rahasia authenticator (terpisah dari JWT secret)
 	TOTPKey string
@@ -42,6 +45,11 @@ func LoadConfig() *Config {
 		expHours = 24
 	}
 
+	tokenDays, err := strconv.Atoi(getEnv("MOBILE_TOKEN_DAYS", "30"))
+	if err != nil || tokenDays < 1 {
+		tokenDays = 30
+	}
+
 	AppConfig = &Config{
 		Port:               getEnv("PORT", "8080"),
 		Env:                getEnv("ENV", "development"),
@@ -53,6 +61,7 @@ func LoadConfig() *Config {
 		DBSSLMode:          getEnv("DB_SSLMODE", "disable"),
 		JWTSecret:          getEnv("JWT_SECRET", ""),
 		JWTExpirationHours: expHours,
+		MobileTokenDays:    tokenDays,
 		CORSAllowedOrigins: getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001"),
 		TOTPKey:            getEnv("TOTP_SECRET_KEY", ""),
 	}

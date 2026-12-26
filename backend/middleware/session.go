@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -30,6 +32,15 @@ const (
 	sessSeenStep = 2 * time.Minute
 )
 
+// mobileIdleLimit: sesi aplikasi HP yang tidak dipakai selama ini otomatis berakhir (MOBILE_IDLE_HOURS, bawaan 24 jam).
+func mobileIdleLimit() time.Duration {
+	h, err := strconv.Atoi(os.Getenv("MOBILE_IDLE_HOURS"))
+	if err != nil || h < 1 {
+		h = 24
+	}
+	return time.Duration(h) * time.Hour
+}
+
 // SessionActive: true bila sesi ada, belum dicabut, dan belum kedaluwarsa. Sekalian memperbarui last_seen_at (tiap 2 menit).
 func SessionActive(sid uuid.UUID) bool {
 	now := time.Now()
@@ -50,8 +61,14 @@ func SessionActive(sid uuid.UUID) bool {
 	sessMu.Unlock()
 
 	var s models.UserSession
-	ok := database.DB.Select("id, revoked_at, expires_at, last_seen_at").First(&s, "id = ?", sid).Error == nil &&
+	ok := database.DB.Select("id, client, revoked_at, expires_at, last_seen_at").First(&s, "id = ?", sid).Error == nil &&
 		s.RevokedAt == nil && s.ExpiresAt.After(now)
+	if ok && s.Client == "mobile" && now.Sub(s.LastSeenAt) >= mobileIdleLimit() {
+		// HP tidak dipakai lebih dari batas: sesi diakhiri, harus login lagi
+		ok = false
+		database.DB.Model(&models.UserSession{}).Where("id = ? AND revoked_at IS NULL", sid).
+			Updates(map[string]interface{}{"revoked_at": now, "revoke_reason": "Tidak dipakai melebihi batas"})
+	}
 	seen := s.LastSeenAt
 	if ok && now.Sub(seen) >= sessSeenStep {
 		database.DB.Model(&models.UserSession{}).Where("id = ?", sid).Update("last_seen_at", now)

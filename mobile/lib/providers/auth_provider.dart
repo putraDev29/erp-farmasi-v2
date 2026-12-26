@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/api_client.dart';
 import '../models/user_model.dart';
 import '../models/customer_model.dart';
 import '../services/auth_service.dart';
@@ -8,7 +9,7 @@ import '../screens/fulfillment/cancel_alert_screen.dart';
 
 enum AuthStatus { uninitialized, authenticated, unauthenticated, loading }
 
-class AuthProvider with ChangeNotifier {
+class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
   AuthStatus _status = AuthStatus.uninitialized;
   UserModel? _user;
   String? _errorMessage;
@@ -25,9 +26,17 @@ class AuthProvider with ChangeNotifier {
   bool get isSopir => _user?.isSopir ?? false;
   CustomerModel? get customer => _user?.customer;
 
+  bool _observing = false;
+
   Future<void> init() async {
     _status = AuthStatus.loading;
     notifyListeners();
+
+    if (!_observing) {
+      _observing = true;
+      WidgetsBinding.instance.addObserver(this);
+      ApiClient.onUnauthorized = _onSessionExpired;
+    }
 
     try {
       final user = await AuthService.getCurrentUser();
@@ -154,6 +163,47 @@ class AuthProvider with ChangeNotifier {
       );
       notifyListeners();
     }
+  }
+
+  /// Server menolak sesi (401): keluar tanpa memanggil server lagi.
+  void _onSessionExpired() {
+    if (_status != AuthStatus.authenticated) return;
+    _forceLogout('Sesi berakhir karena HP tidak dipakai lebih dari 24 jam. Silakan login lagi.');
+  }
+
+  Future<void> _forceLogout(String message) async {
+    if (_status != AuthStatus.authenticated) return;
+    _user = null;
+    _status = AuthStatus.unauthenticated;
+    _errorMessage = message;
+    notifyListeners();
+    CancelAlert.stop();
+    CheckerCancelAlert.stop();
+    try {
+      await NotificationService.stop();
+    } catch (_) {}
+    await ApiClient.clearToken();
+  }
+
+  /// Aplikasi dibuka lagi dari latar belakang: lewat 24 jam tidak dipakai = keluar, kalau belum = lanjut seperti biasa.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || _status != AuthStatus.authenticated) return;
+    () async {
+      if (await ApiClient.idleLongerThan(AuthService.idleLimit)) {
+        await _forceLogout('Sesi berakhir karena HP tidak dipakai lebih dari 24 jam.');
+        return;
+      }
+      await ApiClient.touchActive(force: true);
+      await refreshProfile(); // bila server sudah menolak sesi, 401 akan mengeluarkan pengguna
+    }();
+  }
+
+  @override
+  void dispose() {
+    if (_observing) WidgetsBinding.instance.removeObserver(this);
+    if (ApiClient.onUnauthorized == _onSessionExpired) ApiClient.onUnauthorized = null;
+    super.dispose();
   }
 
   Future<void> logout() async {

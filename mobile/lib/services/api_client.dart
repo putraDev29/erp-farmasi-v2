@@ -4,8 +4,56 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'busy.dart';
 
+/// Server menolak sesi login (kedaluwarsa, dicabut, atau HP tidak dipakai lebih dari 24 jam).
+class SessionExpiredException implements Exception {
+  final String message;
+  const SessionExpiredException([this.message = 'Sesi berakhir. Silakan login lagi.']);
+  @override
+  String toString() => message;
+}
+
 class ApiClient {
   static const String _tokenKey = 'jwt_auth_token';
+  static const String _activeKey = 'last_active_ms';
+  static const String _userKey = 'cached_user_json';
+
+  /// Dipanggil sekali bila server menjawab 401 untuk permintaan yang membawa token.
+  static void Function()? onUnauthorized;
+
+  static int _lastTouch = 0;
+
+  /// Catat bahwa aplikasi sedang dipakai. Dibatasi 1x per menit kecuali force.
+  static Future<void> touchActive({bool force = false}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!force && now - _lastTouch < 60000) return;
+    _lastTouch = now;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_activeKey, now);
+  }
+
+  /// True bila aplikasi terakhir dipakai lebih lama dari [limit]. Belum pernah dicatat = false.
+  static Future<bool> idleLongerThan(Duration limit) async {
+    final prefs = await SharedPreferences.getInstance();
+    final last = prefs.getInt(_activeKey);
+    if (last == null) return false;
+    return DateTime.now().millisecondsSinceEpoch - last > limit.inMilliseconds;
+  }
+
+  static Future<void> saveCachedUser(Map<String, dynamic> json) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_userKey, jsonEncode(json));
+  }
+
+  static Future<Map<String, dynamic>?> getCachedUser() async {
+    final prefs = await SharedPreferences.getInstance();
+    final s = prefs.getString(_userKey);
+    if (s == null || s.isEmpty) return null;
+    try {
+      return Map<String, dynamic>.from(jsonDecode(s) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
@@ -20,6 +68,9 @@ class ApiClient {
   static Future<void> clearToken() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
+    await prefs.remove(_activeKey);
+    await prefs.remove(_userKey);
+    _lastTouch = 0;
   }
 
   static Future<Map<String, String>> _getHeaders({bool isMultipart = false}) async {
@@ -126,8 +177,16 @@ class ApiClient {
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.request?.headers.containsKey('Authorization') ?? false) touchActive();
       return body;
     } else {
+      // 401 pada permintaan bertoken = sesi sudah tidak berlaku (kedaluwarsa / dicabut / HP tidak dipakai 24 jam).
+      // Login yang salah juga 401, tetapi permintaannya tidak membawa token.
+      if (response.statusCode == 401 && (response.request?.headers.containsKey('Authorization') ?? false)) {
+        clearToken();
+        onUnauthorized?.call();
+        throw const SessionExpiredException();
+      }
       final msg = body is Map && body['message'] != null ? body['message'] : 'Terjadi kesalahan (${response.statusCode})';
       throw Exception(msg);
     }

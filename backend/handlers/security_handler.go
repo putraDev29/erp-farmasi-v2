@@ -245,16 +245,21 @@ func (h *AuthHandler) startSession(c *gin.Context, u *models.User, client, metho
 	var seen int64
 	database.DB.Model(&models.UserSession{}).Where("user_id = ? AND user_agent = ?", u.ID, ua).Count(&seen)
 
+	// Login HP berlaku lama, tetapi sesi gugur bila HP tidak dipakai MobileIdleHours (dicek middleware.SessionActive)
+	tokenHours := h.cfg.JWTExpirationHours
+	if client == clientMobile {
+		tokenHours = h.cfg.MobileTokenDays * 24
+	}
 	sess := models.UserSession{
 		UserID: u.ID, CompanyID: u.CompanyID, Client: client, Method: method, IPAddress: trunc(ip, 64),
 		UserAgent: ua, Device: trunc(device, 100), CreatedAt: now, LastSeenAt: now,
-		ExpiresAt: now.Add(time.Duration(h.cfg.JWTExpirationHours) * time.Hour),
+		ExpiresAt: now.Add(time.Duration(tokenHours) * time.Hour),
 	}
 	if err := database.DB.Create(&sess).Error; err != nil {
 		return "", err
 	}
 	token, err := utils.GenerateToken(u.ID, u.CompanyID, u.BranchID, u.Username, u.Email, roleNamesOf(u),
-		h.cfg.JWTSecret, h.cfg.JWTExpirationHours, sess.ID.String(), client)
+		h.cfg.JWTSecret, tokenHours, sess.ID.String(), client)
 	if err != nil {
 		return "", err
 	}
