@@ -1453,7 +1453,7 @@ func (h *SalesHandler) ShipSalesOrder(c *gin.Context) {
 	// Resolve accounts from setting
 	soDiscAcc := services.ResolveSettingAccountCodeWithFallback(tx, companyID, "sales_price_discount", "sales_discount", "4-1200", "POTONGAN PENJUALAN", "REVENUE", "SALES", "DEBIT")
 	soIncomeAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_income", "4-1000", "Pendapatan Penjualan Obat", "REVENUE", "SALES", "CREDIT")
-	soReceivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1200", "Piutang Usaha", "ASSET", "RECEIVABLE", "DEBIT")
+	soReceivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT")
 	soTaxAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_tax", "2-4110", "Utang PPN Keluaran", "LIABILITY", "TAX_PAYABLE", "CREDIT")
 
 	var itemDiscounts float64
@@ -2132,7 +2132,7 @@ func (h *SalesHandler) ShipSale(c *gin.Context) {
 	// Resolve accounts from setting
 	saleDiscAcc := services.ResolveSettingAccountCodeWithFallback(tx, companyID, "sales_price_discount", "sales_discount", "4-1200", "POTONGAN PENJUALAN", "REVENUE", "SALES", "DEBIT")
 	saleIncomeAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_income", "4-1000", "Pendapatan Penjualan Obat", "REVENUE", "SALES", "CREDIT")
-	saleReceivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1200", "Piutang Usaha", "ASSET", "RECEIVABLE", "DEBIT")
+	saleReceivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT")
 	saleTaxAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_tax", "2-4110", "Utang PPN Keluaran", "LIABILITY", "TAX_PAYABLE", "CREDIT")
 
 	var itemDiscounts float64
@@ -2498,7 +2498,7 @@ func (h *SalesHandler) ConvertSalesOrderToInvoice(c *gin.Context) {
 	// Resolve accounts from setting
 	salesDiscAcc := services.ResolveSettingAccountCodeWithFallback(tx, companyID, "sales_price_discount", "sales_discount", "4-1200", "POTONGAN PENJUALAN", "REVENUE", "SALES", "DEBIT")
 	salesIncomeAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_income", "4-1000", "Pendapatan Penjualan Obat", "REVENUE", "SALES", "CREDIT")
-	receivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1200", "Piutang Usaha", "ASSET", "RECEIVABLE", "DEBIT")
+	receivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT")
 	taxAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_tax", "2-4110", "Utang PPN Keluaran", "LIABILITY", "TAX_PAYABLE", "CREDIT")
 
 	var itemDiscounts float64
@@ -4607,9 +4607,9 @@ func (h *SalesHandler) FinalizeSalesReturn(c *gin.Context) {
 	})
 
 	if debtDeduction > 0 {
-		// Kredit: Piutang Usaha (1-1200)
+		// Kredit: Piutang Usaha Pelanggan (setting sales_credit_receivable, default 1-1201)
 		journalEntries = append(journalEntries, services.JournalEntryParam{
-			AccountCode: "1-1200",
+			AccountCode: services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT"),
 			Debit:       0,
 			Credit:      debtDeduction,
 			Description: fmt.Sprintf("Potong Piutang Penjualan %s", ret.ReturnNo),
@@ -4844,7 +4844,7 @@ func settleSalesReturnTx(tx *gorm.DB, ret *models.SalesReturn, settlementType st
 			partSum = amount
 		}
 
-		receivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1200", "PIUTANG USAHA", "ASSET", "RECEIVABLE", "DEBIT")
+		receivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT")
 		var invoiceNos, noteParts []string
 		var firstID *uuid.UUID
 		var creditEntries []services.JournalEntryParam
@@ -5878,7 +5878,7 @@ func (h *SalesHandler) CreateCustomerPayment(c *gin.Context) {
 		debitAccount = "1-1120"
 	}
 
-	custReceivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1200", "Piutang Usaha", "ASSET", "RECEIVABLE", "DEBIT")
+	custReceivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT")
 	totalReceivableSettled := totalAmount + totalDiscount
 	entries := []services.JournalEntryParam{
 		{AccountCode: debitAccount, Debit: totalAmount, Credit: 0, Description: "Penerimaan Kas/Bank dari Pelanggan"},
@@ -7511,7 +7511,7 @@ func postSaleLinesTx(tx *gorm.DB, sale *models.Sale, req CheckoutRequest, saleTy
 	// Resolve accounts from setting
 	salesDiscAcc := services.ResolveSettingAccountCodeWithFallback(tx, companyID, "sales_price_discount", "sales_discount", "4-1200", "POTONGAN PENJUALAN", "REVENUE", "SALES", "DEBIT")
 	salesIncomeAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_income", "4-1000", "Pendapatan Penjualan Obat", "REVENUE", "SALES", "CREDIT")
-	receivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1200", "Piutang Usaha", "ASSET", "RECEIVABLE", "DEBIT")
+	receivableAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT")
 	taxAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_tax", "2-4110", "Utang PPN Keluaran", "LIABILITY", "TAX_PAYABLE", "CREDIT")
 	hppAcc := services.ResolveSettingAccountCode(tx, companyID, "cogs", "5-1000", "HPP Penjualan", "EXPENSE", "COGS", "DEBIT")
 	inventoryAcc := services.ResolveSettingAccountCode(tx, companyID, "inventory", "1-1300", "Persediaan Barang", "ASSET", "INVENTORY", "DEBIT")

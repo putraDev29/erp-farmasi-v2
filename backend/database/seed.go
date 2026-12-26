@@ -210,7 +210,7 @@ func SeedInitialData(db *gorm.DB) error {
 		{"1-1110", "Kas Operasional", "ASSET", "CASH_BANK", "DEBIT", false},
 		{"1-1120", "Bank BCA Operasional", "ASSET", "CASH_BANK", "DEBIT", false},
 		{"1-1130", "Bank Mandiri Giro", "ASSET", "CASH_BANK", "DEBIT", false},
-		{"1-1200", "Piutang Usaha", "ASSET", "RECEIVABLE", "DEBIT", false},
+		{"1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT", false},
 		{"1-1300", "Persediaan Obat & Barang Dagang", "ASSET", "INVENTORY", "DEBIT", false},
 		{"1-1310", "Persediaan Bahan Baku Produksi", "ASSET", "INVENTORY", "DEBIT", false},
 		{"1-2000", "Aset Tetap", "ASSET", "HEADER", "DEBIT", true},

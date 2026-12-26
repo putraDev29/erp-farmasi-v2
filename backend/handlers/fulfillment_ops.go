@@ -309,7 +309,7 @@ func (h *SalesHandler) CancelFulfillmentItems(c *gin.Context) {
 		deltaIncome := r2(deltaTotal + deltaDisc - deltaTax)
 		discAcc := services.ResolveSettingAccountCodeWithFallback(tx, companyID, "sales_price_discount", "sales_discount", "4-1200", "POTONGAN PENJUALAN", "REVENUE", "SALES", "DEBIT")
 		incomeAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_income", "4-1000", "Pendapatan Penjualan Obat", "REVENUE", "SALES", "CREDIT")
-		recvAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1200", "Piutang Usaha", "ASSET", "RECEIVABLE", "DEBIT")
+		recvAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_credit_receivable", "1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT")
 		taxAcc := services.ResolveSettingAccountCode(tx, companyID, "sales_tax", "2-4110", "Utang PPN Keluaran", "LIABILITY", "TAX_PAYABLE", "CREDIT")
 		desc := fmt.Sprintf("Batal item faktur %s: %s", sale.InvoiceNo, strings.Join(names, ", "))
 		e := []services.JournalEntryParam{{AccountCode: incomeAcc, Debit: deltaIncome, Description: desc}}

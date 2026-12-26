@@ -197,7 +197,7 @@ func (h *AccountingHandler) GetOpeningDebtSummary(c *gin.Context) {
 	typ := c.Query("type")
 	key, code, name, accType, sub, normal := "purch_credit_payable", "2-1100", "HUTANG USAHA", "LIABILITY", "PAYABLE", "CREDIT"
 	if typ == openingReceivable {
-		key, code, name, accType, sub, normal = "sales_credit_receivable", "1-1200", "Piutang Usaha", "ASSET", "RECEIVABLE", "DEBIT"
+		key, code, name, accType, sub, normal = "sales_credit_receivable", "1-1201", "Piutang Usaha Pelanggan", "ASSET", "RECEIVABLE", "DEBIT"
 	} else if typ != openingPayable {
 		utils.SendError(c, http.StatusBadRequest, "Jenis saldo awal tidak dikenal", nil)
 		return

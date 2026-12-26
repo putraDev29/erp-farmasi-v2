@@ -574,7 +574,7 @@ export default function GeneralSettingsPage() {
                       accounts={detailAccounts}
                       value={salesReceivableAccountId}
                       onChange={(val) => setSalesReceivableAccountId(val)}
-                      placeholder="-- Pilih Akun Piutang Usaha (1-1200) --"
+                      placeholder="-- Pilih Akun Piutang Usaha (1-1201) --"
                     />
                   </div>
                 </div>
