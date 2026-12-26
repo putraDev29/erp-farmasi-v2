@@ -834,6 +834,11 @@ class _DeliveryConfirmScreenState extends State<DeliveryConfirmScreen> {
   @override
   void initState() {
     super.initState();
+    _name.addListener(() {
+      // canPop bergantung pada isi nama; bangun ulang hanya saat status kosong/terisi berubah
+      final filled = _name.text.trim().isNotEmpty;
+      if (filled != _nameFilled && mounted) setState(() => _nameFilled = filled);
+    });
     if (widget.driver) WidgetsBinding.instance.addPostFrameCallback((_) => _add());
   }
 
@@ -841,6 +846,32 @@ class _DeliveryConfirmScreenState extends State<DeliveryConfirmScreen> {
   void dispose() {
     _name.dispose();
     super.dispose();
+  }
+
+  bool _nameFilled = false;
+
+  /// Foto atau nama yang sudah diisi tidak boleh hilang karena tombol Back tersentuh.
+  Future<void> _confirmLeave(bool didPop) async {
+    if (didPop || _busy) return;
+    final nav = Navigator.of(context);
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar tanpa mengirim bukti?'),
+        content: Text(_photos.isEmpty
+            ? 'Nama penerima yang sudah diisi akan hilang.'
+            : 'Foto yang sudah diambil (${_photos.length}) akan hilang dan belum terkirim.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Tetap di sini')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Keluar')),
+        ],
+      ),
+    );
+    if (yes == true && mounted) {
+      _name.clear(); // listener memperbarui _nameFilled
+      setState(() => _photos.clear());
+      WidgetsBinding.instance.addPostFrameCallback((_) => nav.maybePop());
+    }
   }
 
   Future<void> _add() async {
@@ -883,7 +914,8 @@ class _DeliveryConfirmScreenState extends State<DeliveryConfirmScreen> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_busy,
+      canPop: !_busy && _photos.isEmpty && !_nameFilled,
+      onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
       child: Scaffold(
         backgroundColor: AppTheme.background,
         appBar: AppBar(

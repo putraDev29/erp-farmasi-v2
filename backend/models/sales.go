@@ -79,7 +79,7 @@ type SalesOrder struct {
 	Warehouse        *Warehouse           `gorm:"foreignKey:WarehouseID" json:"warehouse,omitempty"`
 	Customer         *Customer            `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
 	SalesRep         *SalesRepresentative `gorm:"foreignKey:SalesRepID" json:"sales_rep,omitempty"`
-	Sale             *Sale                `gorm:"foreignKey:SaleInvoiceID" json:"sale,omitempty"`
+	Sale             *Sale                `gorm:"foreignKey:SaleInvoiceID;-:migration" json:"sale,omitempty"`
 	User             *User                `gorm:"foreignKey:CreatedBy" json:"user,omitempty"`
 	Modifier         *User                `gorm:"foreignKey:UpdatedBy" json:"modifier,omitempty"`
 	AdminApprover    *User                `gorm:"foreignKey:AdminApprovedBy" json:"admin_approver,omitempty"`
