@@ -3881,6 +3881,14 @@ func (h *SalesHandler) CreateSalesReturn(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, "Data retur penjualan tidak lengkap", err.Error())
 		return
 	}
+	retLines := make([]salesReturnLine, 0, len(req.Items))
+	for _, it := range req.Items {
+		retLines = append(retLines, salesReturnLine{it.ProductID, it.UnitID, it.Qty, it.UnitPrice, it.DiscountPercent})
+	}
+	if msg := validateSalesReturnItems(companyID, req.SaleID, req.CustomerID, retLines); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
+		return
+	}
 
 	tx := database.DB.Begin()
 
@@ -3921,12 +3929,9 @@ func (h *SalesHandler) CreateSalesReturn(c *gin.Context) {
 		computer = "KOMPUTER-01"
 	}
 
+	// Retur selalu berawal DRAFT: restock, jurnal, dan refund hanya lewat verifikasi gudang &
+	// persetujuan admin. Status kiriman klien diabaikan agar alur kontrol tidak bisa dilewati.
 	initialStatus := "DRAFT"
-	if req.Status == "POSTED" {
-		initialStatus = "POSTED"
-	} else if req.Status != "" {
-		initialStatus = req.Status
-	}
 
 	retDeliveryMethod := "DIAMBIL"
 	if strings.ToUpper(req.DeliveryMethod) == "DIKIRIM" {
