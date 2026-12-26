@@ -5079,7 +5079,10 @@ func settlePurchaseReturnTx(tx *gorm.DB, ret *models.PurchaseReturn, settlementT
 		}
 	}
 
-	if purchaseReturnRemaining(ret) <= 0.01 {
+	// Sisa dihitung setelah penyelesaian ini diterapkan (purchaseReturnRemaining memakai
+	// nilai penuh untuk retur yang masih PENDING, sehingga pelunasan sekali jalan
+	// salah tercatat PARTIAL).
+	if math.Round((ret.TotalAmount-ret.DebtDeductionAmount-ret.RefundAmount)*100)/100 <= 0.01 {
 		ret.SettlementStatus = "SETTLED"
 	} else {
 		ret.SettlementStatus = "PARTIAL"
