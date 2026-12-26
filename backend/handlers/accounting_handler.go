@@ -1010,6 +1010,22 @@ func (h *AccountingHandler) CreateCashTransaction(c *gin.Context) {
 
 	tx := database.DB.Begin()
 
+	// Akun lawan harus sesuai jenis transaksi (pemasukan tidak boleh ke akun beban, pengeluaran tidak boleh ke akun pendapatan).
+	if req.Type == "IN" || req.Type == "OUT" {
+		var counterIDs []uuid.UUID
+		for _, it := range req.Items {
+			counterIDs = append(counterIDs, it.AccountID)
+		}
+		if len(req.Items) == 0 && req.OppositeAccID != nil {
+			counterIDs = append(counterIDs, *req.OppositeAccID)
+		}
+		if msg := validateCashCounterAccounts(tx, companyID, req.Type, counterIDs); msg != "" {
+			tx.Rollback()
+			utils.SendError(c, http.StatusBadRequest, msg, nil)
+			return
+		}
+	}
+
 	// Validasi Saldo Kas (Standar Akuntansi Indonesia: Saldo Kas/Bank tidak boleh negatif)
 	if req.Type == "OUT" || req.Type == "TRANSFER" {
 		var srcAcc models.Account

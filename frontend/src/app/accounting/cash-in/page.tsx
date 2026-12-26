@@ -67,7 +67,7 @@ export default function CashInPage() {
   }, [accounts]);
 
   const oppositeAccounts = useMemo(() => {
-    return accounts.filter((a: any) => !a.is_header && a.code && !a.code.startsWith("1-11"));
+    return accounts.filter((a: any) => !a.is_header && a.code && a.subtype !== "CASH_BANK" && !a.code.startsWith("1-11") && ["REVENUE", "EQUITY", "LIABILITY"].includes(a.type));
   }, [accounts]);
 
   const { data: transactions = [], isLoading } = useQuery({

@@ -67,7 +67,7 @@ export default function CashOutPage() {
   }, [accounts]);
 
   const expenseOppositeAccounts = useMemo(() => {
-    return accounts.filter((a: any) => !a.is_header && a.code && !a.code.startsWith("1-11"));
+    return accounts.filter((a: any) => !a.is_header && a.code && a.subtype !== "CASH_BANK" && !a.code.startsWith("1-11") && ["EXPENSE", "ASSET", "LIABILITY", "EQUITY"].includes(a.type));
   }, [accounts]);
 
   const { data: transactions = [], isLoading } = useQuery({
