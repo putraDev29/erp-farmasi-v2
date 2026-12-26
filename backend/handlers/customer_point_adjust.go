@@ -334,3 +334,43 @@ func formatPointNumber(v float64) string {
 	}
 	return fmt.Sprintf("%.2f", v)
 }
+
+// validatePointSetting memeriksa pengaturan point sebelum disimpan. Tipe lama yang sudah
+// tersimpan (prevType) tetap dibolehkan supaya form tidak terkunci karena data warisan.
+func validatePointSetting(s *models.CustomerPointSetting, prevType string) string {
+	s.PointType = strings.TrimSpace(s.PointType)
+	switch s.PointType {
+	case "", "TIDAK_MEMAKAI", "POTONGAN", "TUKAR_HADIAH", "POINT_ITEM":
+	default:
+		if s.PointType != prevType {
+			return "Tipe point tidak dikenal"
+		}
+	}
+	active := s.PointType != "" && s.PointType != "TIDAK_MEMAKAI"
+	if active && s.InvoiceMultipleAmount <= 0 {
+		return "Kelipatan nilai faktur harus lebih dari 0"
+	}
+	if s.InvoiceMultipleAmount < 0 || s.PointRedeemValue < 0 {
+		return "Kelipatan faktur dan nilai tukar point tidak boleh minus"
+	}
+	if s.PointType == "POTONGAN" && s.PointRedeemValue <= 0 {
+		return "Nilai tukar point (Rp per point) harus lebih dari 0 untuk tipe potongan"
+	}
+	if s.PointValidityDays < 0 {
+		return "Masa berlaku point tidak boleh minus"
+	}
+	for _, p := range []struct{ label, a, b string }{
+		{"pengumpulan", s.CollectStartDate, s.CollectEndDate},
+		{"penukaran", s.RedeemStartDate, s.RedeemEndDate},
+	} {
+		st, ok1 := parsePromoDate(p.a)
+		en, ok2 := parsePromoDate(p.b)
+		if strings.TrimSpace(p.a) != "" && !ok1 || strings.TrimSpace(p.b) != "" && !ok2 {
+			return "Tanggal periode " + p.label + " tidak valid"
+		}
+		if ok1 && ok2 && en.Before(st) {
+			return "Periode " + p.label + ": tanggal akhir tidak boleh sebelum tanggal mulai"
+		}
+	}
+	return ""
+}

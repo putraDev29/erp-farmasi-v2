@@ -1588,8 +1588,13 @@ func (h *MasterHandler) UpdateCustomerPointSettings(c *gin.Context) {
 	if err != nil {
 		setting.CompanyID = companyID
 	}
+	prevType := setting.PointType
 	if err := c.ShouldBindJSON(&setting); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data pengaturan tidak valid", err.Error())
+		return
+	}
+	if msg := validatePointSetting(&setting, prevType); msg != "" {
+		utils.SendError(c, http.StatusBadRequest, msg, nil)
 		return
 	}
 	setting.CompanyID = companyID
