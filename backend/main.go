@@ -56,6 +56,7 @@ func main() {
 
 	// Initialize Gin Router
 	r := routes.SetupRouter(cfg)
+	handlers.AuditModuleRules(r)
 
 	addr := fmt.Sprintf(":%s", cfg.Port)
 	log.Printf("[Server] Farmasi ERP API running on http://localhost%s", addr)

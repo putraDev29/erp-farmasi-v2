@@ -429,7 +429,16 @@ func ModuleAccess() gin.HandlerFunc {
 
 		path := strings.TrimPrefix(paramSeg.ReplaceAllString(c.FullPath(), "/*"), "/api/v1")
 		rule := findRule(path)
-		if rule == nil || rule.any {
+		if rule == nil {
+			noteUnruled(c.Request.Method, path)
+			if moduleAccessStrict() {
+				denyUnruled(c, path)
+				return
+			}
+			c.Next()
+			return
+		}
+		if rule.any {
 			c.Next()
 			return
 		}
