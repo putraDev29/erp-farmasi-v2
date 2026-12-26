@@ -4345,6 +4345,13 @@ func (h *SalesHandler) AdminApproveSalesReturn(c *gin.Context) {
 		ret.IsJournalCreated = true
 	}
 
+	// Point pelanggan: point yang didapat dari belanja yang diretur dibalik, point yang ditukar dikembalikan (sebanding nilai retur)
+	if err := reverseSalesReturnPoints(tx, companyID, &ret, acceptedTotal, now, userID); err != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal membalik point pelanggan", err.Error())
+		return
+	}
+
 	if err := tx.Save(&ret).Error; err != nil {
 		tx.Rollback()
 		utils.SendError(c, http.StatusInternalServerError, "Gagal menyetujui retur penjualan", err.Error())
@@ -4706,6 +4713,12 @@ func (h *SalesHandler) FinalizeSalesReturn(c *gin.Context) {
 	ret.RefundAmount = cashRefund
 	ret.FinalizedAt = &now
 	ret.FinalizedBy = &userID
+
+	if err := reverseSalesReturnPoints(tx, companyID, &ret, totalVal, now, userID); err != nil {
+		tx.Rollback()
+		utils.SendError(c, http.StatusInternalServerError, "Gagal membalik point pelanggan", err.Error())
+		return
+	}
 
 	if err := tx.Save(&ret).Error; err != nil {
 		tx.Rollback()
@@ -6508,6 +6521,8 @@ func (h *SalesHandler) GetCustomerPoints(c *gin.Context) {
 			code, label := "SA", "Saldo awal point"
 			if a.Type == pointAdjClosing {
 				code, label = "TP", "Tutup point (hangus)"
+			} else if a.Type == pointAdjReturn {
+				code, label = "RJ", "Retur penjualan"
 			}
 			if a.Points >= 0 {
 				totalEarned += a.Points
