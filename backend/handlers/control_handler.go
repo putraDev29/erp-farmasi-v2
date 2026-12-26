@@ -642,12 +642,18 @@ func (h *ControlHandler) PurchaseSuggestions(c *gin.Context) {
 	since := time.Now().AddDate(0, 0, -days)
 	database.DB.Raw(`WITH wh AS (SELECT id FROM warehouses WHERE branch_id IN ? AND deleted_at IS NULL),
 		st AS (SELECT product_id, SUM(qty) AS qty FROM stock_balances WHERE warehouse_id IN (SELECT id FROM wh) GROUP BY product_id),
-		so AS (SELECT si.product_id, SUM(si.qty) AS qty FROM sale_items si JOIN sales s ON s.id = si.sale_id
-			WHERE s.company_id = ? AND s.branch_id IN ? AND s.deleted_at IS NULL AND si.deleted_at IS NULL AND s.status <> 'CANCELLED' AND s.date >= ?
+		so AS (SELECT si.product_id, SUM(si.qty * COALESCE(NULLIF(CASE WHEN si.unit_id IS NULL OR si.unit_id = pr.base_unit_id THEN 1 ELSE (SELECT uc.multiplier FROM unit_conversions uc WHERE uc.product_id = si.product_id AND uc.from_unit_id = si.unit_id AND uc.deleted_at IS NULL LIMIT 1) END, 0), 1)) AS qty
+			FROM sale_items si JOIN sales s ON s.id = si.sale_id JOIN products pr ON pr.id = si.product_id
+			WHERE s.company_id = ? AND s.branch_id IN ? AND s.deleted_at IS NULL AND si.deleted_at IS NULL AND NOT s.is_opening AND s.status NOT IN ('CANCELLED', 'DRAFT') AND s.date >= ?
 			GROUP BY si.product_id),
-		lp AS (SELECT DISTINCT ON (pi.product_id) pi.product_id, pi.unit_price, p.supplier_id::text AS supplier_id, su.name AS supplier_name
-			FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id LEFT JOIN suppliers su ON su.id = p.supplier_id
-			WHERE p.company_id = ? AND p.deleted_at IS NULL AND pi.deleted_at IS NULL ORDER BY pi.product_id, p.date DESC)
+		lp AS (SELECT DISTINCT ON (pi.product_id) pi.product_id,
+			/* harga per satuan dasar (harga beli bisa dalam Box/Strip); hanya pembelian yang sah dan sudah diverifikasi */
+			pi.unit_price / COALESCE(NULLIF(CASE WHEN pi.unit_id IS NULL OR pi.unit_id = pr.base_unit_id THEN 1 ELSE (SELECT uc.multiplier FROM unit_conversions uc WHERE uc.product_id = pi.product_id AND uc.from_unit_id = pi.unit_id AND uc.deleted_at IS NULL LIMIT 1) END, 0), 1) AS unit_price,
+			p.supplier_id::text AS supplier_id, su.name AS supplier_name
+			FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id JOIN products pr ON pr.id = pi.product_id LEFT JOIN suppliers su ON su.id = p.supplier_id
+			WHERE p.company_id = ? AND p.deleted_at IS NULL AND pi.deleted_at IS NULL AND NOT p.is_opening AND COALESCE(p.status, '') <> 'CANCELLED'
+			  AND (p.is_verified = true OR p.verification_status IN ('APPROVED', 'SELESAI')) AND pi.qty > 0
+			ORDER BY pi.product_id, p.date DESC, pi.created_at DESC)
 		SELECT p.id AS product_id, p.code, p.name, COALESCE(u.name,'') AS unit_name, p.base_unit_id::text AS unit_id, COALESCE(st.qty,0) AS stock, p.min_stock,
 			COALESCE(so.qty,0) AS sold_qty, COALESCE(lp.unit_price, p.purchase_price, 0) AS last_price, lp.supplier_id, COALESCE(lp.supplier_name,'') AS supplier_name
 		FROM products p LEFT JOIN units u ON u.id = p.base_unit_id LEFT JOIN st ON st.product_id = p.id
