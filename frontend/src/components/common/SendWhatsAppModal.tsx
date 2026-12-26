@@ -46,20 +46,18 @@ function SendWhatsAppModal({ path, supplierId, onClose }: { path: string; suppli
     staleTime: 0,
     refetchInterval: (q) => ((q.state.data as any)?.history?.some((m: any) => ["ANTRE", "MENGIRIM"].includes(m.status)) ? 3000 : false),
   });
-  const [phone, setPhone] = useState<string | null>(null);
   const [caption, setCaption] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [again, setAgain] = useState(false);
   useEffect(() => {
     if (!data) return;
-    setPhone((p) => p ?? (data.phone || ""));
     setCaption((c) => c ?? data.caption);
   }, [data]);
 
   const send = async (resend: boolean) => {
     setMsg(null);
     try {
-      const r = await api.post(`${path}/whatsapp`, { phone, caption, resend }, { params });
+      const r = await api.post(`${path}/whatsapp`, { caption, resend }, { params });
       setAgain(false);
       setMsg({ ok: true, text: r.data.message });
       qc.invalidateQueries({ queryKey: key });
@@ -94,8 +92,8 @@ function SendWhatsAppModal({ path, supplierId, onClose }: { path: string; suppli
               {(data.warnings || []).map((w: string) => <Warn key={w}>{w}</Warn>)}
               <label className="block">
                 <span className="font-semibold">Nomor WhatsApp tujuan</span>
-                <input value={phone ?? ""} onChange={(e) => { setPhone(e.target.value); setAgain(false); }} inputMode="tel" placeholder="081234567890" className="mt-1 w-full h-9 border border-slate-300 rounded-lg px-3" />
-                {!data.phone_ok && <span className="text-slate-500">{data.phone ? "Nomor di data master bukan nomor HP. Isi nomor WhatsApp-nya." : "Nomor belum ada di data master. Isi nomor WhatsApp-nya."}</span>}
+                <input value={data.phone || ""} readOnly aria-readonly="true" tabIndex={-1} placeholder="Belum ada nomor" className="mt-1 w-full h-9 border border-slate-200 bg-slate-50 text-slate-700 rounded-lg px-3 font-mono" />
+                {data.phone_ok ? <span className="text-slate-500">Nomor diambil otomatis dari data master {data.party ? `(${data.party})` : ""}.</span> : <span className="text-rose-700">{data.phone ? "Nomor di data master bukan nomor HP, jadi dokumen tidak bisa dikirim. Perbaiki nomor di data pelanggan/pemasok." : "Nomor WhatsApp belum diisi di data master. Isi dulu di data pelanggan/pemasok, lalu buka jendela ini lagi."}</span>}
               </label>
               <label className="block">
                 <span className="font-semibold">Pesan</span>
@@ -123,7 +121,7 @@ function SendWhatsAppModal({ path, supplierId, onClose }: { path: string; suppli
         </div>
         <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2 shrink-0">
           <button type="button" onClick={onClose} className="h-9 px-4 rounded-lg text-xs font-semibold border border-slate-300 hover:bg-slate-50">Tutup</button>
-          <button type="button" disabled={!data?.connected || !phone?.trim()} onClick={() => send(again)} className="h-9 px-4 rounded-lg text-xs font-semibold bg-[#128c7e] hover:bg-[#0e7266] text-white flex items-center gap-1.5 disabled:opacity-50">
+          <button type="button" disabled={!data?.connected || !data?.phone_ok} onClick={() => send(again)} className="h-9 px-4 rounded-lg text-xs font-semibold bg-[#128c7e] hover:bg-[#0e7266] text-white flex items-center gap-1.5 disabled:opacity-50">
             <Send className="w-3.5 h-3.5" /> {again ? "Tetap Kirim Lagi" : "Kirim"}
           </button>
         </div>

@@ -180,18 +180,14 @@ func WaDocSend(kind string) gin.HandlerFunc {
 		if !ok {
 			return
 		}
+		// Nomor tujuan TIDAK diterima dari klien: selalu nomor pelanggan (faktur jual) atau pemasok (faktur beli, SP)
+		// pada transaksinya, supaya dokumen tidak bisa dikirim ke nomor sembarang.
 		var req struct {
-			Phone   string `json:"phone"`
 			Caption string `json:"caption"`
 			Resend  bool   `json:"resend"`
 		}
 		if c.ShouldBindJSON(&req) != nil {
 			utils.SendError(c, http.StatusBadRequest, "Data tidak valid", nil)
-			return
-		}
-		phone := services.NormalizePhone(req.Phone)
-		if phone == "" {
-			utils.SendError(c, http.StatusBadRequest, "Nomor WhatsApp tidak valid. Contoh: 081234567890", nil)
 			return
 		}
 		if len([]rune(req.Caption)) > 1000 {
@@ -205,6 +201,11 @@ func WaDocSend(kind string) gin.HandlerFunc {
 		doc, err := buildDoc(kind, companyID, id, sup)
 		if err != nil {
 			utils.SendError(c, http.StatusBadRequest, err.Error(), nil)
+			return
+		}
+		phone := services.NormalizePhone(doc.Phone)
+		if phone == "" {
+			utils.SendError(c, http.StatusBadRequest, "Nomor WhatsApp "+doc.Party+" belum ada atau bukan nomor HP di data master. Isi dulu nomornya di data pelanggan/pemasok, lalu kirim lagi.", nil)
 			return
 		}
 		var today, same int64
