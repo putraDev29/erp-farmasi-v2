@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 
 	"farmasi/backend/database"
@@ -92,5 +93,54 @@ func requireCDOBDocuments(c *gin.Context, companyID uuid.UUID, entityType string
 	utils.SendError(c, http.StatusBadRequest,
 		fmt.Sprintf("Persetujuan %s ditolak: dokumen wajib CDOB belum diunggah (%s). Unggah dokumennya di bagian Dokumen terlebih dahulu.",
 			label, strings.Join(missing, "; ")), nil)
+	return false
+}
+
+// requireSPForSpecialDrugs menolak persetujuan pesanan penjualan PBF yang berisi obat golongan
+// khusus (narkotika, psikotropika, prekursor, OOT) bila scan Surat Pesanan belum diunggah.
+// Nomor SP di data saja tidak cukup sebagai bukti saat pemeriksaan. Pelanggan kasir dan unit
+// Apotek tidak dikenai. Mengembalikan true bila boleh lanjut; bila false, respons sudah dikirim.
+func requireSPForSpecialDrugs(c *gin.Context, companyID uuid.UUID, so *models.SalesOrder) bool {
+	if !cdobGuardEnabled() {
+		return true
+	}
+	var bt string
+	database.DB.Model(&models.Company{}).Where("id = ?", companyID).Pluck("business_type", &bt)
+	if strings.ToUpper(strings.TrimSpace(bt)) == "APOTEK" {
+		return true
+	}
+	if so.Customer != nil && (strings.EqualFold(so.Customer.Code, "KASIR") || strings.EqualFold(so.Customer.Name, "KASIR")) {
+		return true
+	}
+	classes := map[string]bool{}
+	for _, it := range so.Items {
+		if it.Product == nil {
+			continue
+		}
+		cls := strings.ToUpper(strings.TrimSpace(it.Product.DrugClassification))
+		if _, ok := specialSPClass[cls]; ok {
+			classes[cls] = true
+		}
+	}
+	if len(classes) == 0 {
+		return true
+	}
+	var types []string
+	database.DB.Model(&models.DocumentAttachment{}).
+		Where("company_id = ? AND entity_type = ? AND entity_id = ?", companyID, "sales_order", so.ID).
+		Distinct().Pluck("document_type", &types)
+	for _, t := range types {
+		if t == "SURAT_PESANAN" || t == docBundleAll {
+			return true
+		}
+	}
+	names := make([]string, 0, len(classes))
+	for cls := range classes {
+		names = append(names, cls)
+	}
+	sort.Strings(names)
+	utils.SendError(c, http.StatusBadRequest,
+		fmt.Sprintf("Persetujuan pesanan ditolak: pesanan berisi obat %s, scan Surat Pesanan (SP) khusus dari pelanggan wajib diunggah dulu di bagian Dokumen pesanan.",
+			strings.Join(names, ", ")), nil)
 	return false
 }

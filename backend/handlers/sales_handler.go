@@ -890,6 +890,10 @@ func (h *SalesHandler) ApproveSalesOrder(c *gin.Context) {
 		utils.SendError(c, http.StatusBadRequest, msg, nil)
 		return
 	}
+	if !requireSPForSpecialDrugs(c, companyID, &so) {
+		tx.Rollback()
+		return
+	}
 
 	now := time.Now()
 	so.Status = "APPROVED"
