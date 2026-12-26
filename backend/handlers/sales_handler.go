@@ -4179,14 +4179,7 @@ func (h *SalesHandler) AdminApproveSalesReturn(c *gin.Context) {
 		ShippingCourier    string `json:"shipping_courier"`
 		ShippingTrackingNo string `json:"shipping_tracking_no"`
 		ShippingNotes      string `json:"shipping_notes"`
-		Items              []struct {
-			ID          uuid.UUID  `json:"id"`
-			Condition   string     `json:"condition"`
-			BatchNumber string     `json:"batch_number"`
-			ExpiredDate *time.Time `json:"expired_date"`
-			AcceptedQty float64    `json:"accepted_qty"`
-			RejectedQty float64    `json:"rejected_qty"`
-		} `json:"items"`
+		Items              []adminApproveItem `json:"items"`
 	}
 	_ = c.ShouldBindJSON(&req)
 
@@ -4196,6 +4189,7 @@ func (h *SalesHandler) AdminApproveSalesReturn(c *gin.Context) {
 		utils.SendError(c, http.StatusNotFound, "Retur penjualan tidak ditemukan", err.Error())
 		return
 	}
+	req.Items = fillApproveItems(ret.Items, req.Items)
 
 	if ret.Status == "SELESAI" || ret.Status == "POSTED" {
 		utils.SendError(c, http.StatusBadRequest, "Retur penjualan ini sudah selesai diproses.", nil)
