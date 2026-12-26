@@ -338,6 +338,11 @@ func (h *PurchaseHandler) ApplyCoretaxTaxNo(c *gin.Context) {
 		utils.SendError(c, http.StatusForbidden, "Pembelian ini milik cabang "+p.BranchName+". Pindah ke cabang itu untuk mengubahnya", nil)
 		return
 	}
+	// Ada selisih (penjual / nilai berbeda): nomor faktur pajak baru boleh disalin setelah selisihnya ditandai sudah dicek (wajib catatan)
+	if row.Status == ctDiff && !row.Reviewed {
+		utils.SendError(c, http.StatusBadRequest, "Faktur ini berbeda dengan pembelian (penjual atau nilainya). Periksa dulu lalu klik \"Tandai sudah dicek\" dengan catatan alasannya sebelum mengisi No. Faktur Pajak", nil)
+		return
+	}
 	if usedBy, taken := purchaseTaxInvoiceTaken(d.CompanyID, p.ID, d.TaxInvoiceNo); taken {
 		utils.SendError(c, http.StatusBadRequest, taxInvoiceDupMsg(d.TaxInvoiceNo, usedBy), nil)
 		return
