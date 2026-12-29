@@ -33,6 +33,7 @@ interface CariObatSalesModalProps {
   retailOnly?: boolean; // When true, strictly hide prescription-only drugs (Obat Keras, Narkotika, Psikotropika, Prekursor, OOT, Khusus RS)
   spType?: string;
   pickUnit?: boolean; // tampilkan pilihan satuan (Tablet / Strip / Box) di kolom Satuan; harga mengikuti satuan
+  initialKeyword?: string;
 }
 
 export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
@@ -44,6 +45,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
   retailOnly = false,
   spType,
   pickUnit = false,
+  initialKeyword = "",
 }) => {
   const { data: spTypeList } = useSPTypes();
   const isApotek = useAuthStore((s) => s.user)?.company?.business_type === "APOTEK"; // kasir apotek boleh obat keras dengan resep
@@ -70,8 +72,12 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
 
   // Stok yang tampil mengikuti gudang di form
   useEffect(() => {
-    if (isOpen && warehouseId) setSelectedWarehouse(warehouseId);
-  }, [isOpen, warehouseId]);
+    if (isOpen) {
+      if (warehouseId) setSelectedWarehouse(warehouseId);
+      setKeyword(initialKeyword || "");
+      setPage(1);
+    }
+  }, [isOpen, warehouseId, initialKeyword]);
 
   // Queries for dropdown filters
   const { data: warehouses = [] } = useQuery({
@@ -165,6 +171,15 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
       : rawItems;
 
   const total = resultData?.total || 0;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (items.length === 0) {
+      setSelectedProduct(null);
+    } else if (!selectedProduct || !items.some((it) => it.id === selectedProduct.id)) {
+      setSelectedProduct(items[0]);
+    }
+  }, [isOpen, items]);
 
   // Pilihan satuan per baris (hanya bila pickUnit): satuan terpilih menggantikan satuan dasar pada item yang dikirim ke form.
   const unitOptionsOf = useProductUnits(pickUnit ? items.map((it: any) => it.id) : []);
@@ -582,9 +597,6 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
           <table className="w-full text-[11px] text-left border-collapse whitespace-nowrap">
             <thead className="bg-[#f8fafc] text-slate-700 font-bold border-b border-slate-300 sticky top-0 z-10 shadow-2xs h-6">
               <tr>
-                <th className="py-0.5 px-2 border-r border-slate-200 text-center w-8">
-                  <Check className="w-3 h-3 mx-auto text-slate-400" />
-                </th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200">Kode Item</th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200">Barcode</th>
                 <th className="py-0.5 px-2.5 border-r border-slate-200">SKU</th>
@@ -602,13 +614,13 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={13} className="text-center py-12 text-slate-400">
+                  <td colSpan={12} className="text-center py-12 text-slate-400">
                     Memuat data master obat &amp; barang...
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className="text-center py-16 text-slate-400">
+                  <td colSpan={12} className="text-center py-16 text-slate-400">
                     Tidak ada item yang ditemukan sesuai filter.
                   </td>
                 </tr>
@@ -644,27 +656,6 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                           : "hover:bg-slate-50/80"
                       }`}
                     >
-                      {/* Radio column */}
-                      <td
-                        className="py-0.5 px-2 border-r border-slate-100 text-center"
-                        title="Klik untuk langsung memilih item ini (FEFO)"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedProduct(prod);
-                          handleChoose(prod);
-                        }}
-                      >
-                        <span
-                          className={`w-4 h-4 mx-auto rounded border flex items-center justify-center transition ${
-                            isSelected
-                              ? "bg-sky-600 border-sky-600 text-white"
-                              : "bg-white border-slate-400 text-transparent hover:border-sky-500 hover:text-sky-500"
-                          }`}
-                        >
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </span>
-                      </td>
-
                       {/* Kode Item */}
                       <td className="py-0.5 px-2.5 border-r border-slate-100 font-semibold text-slate-800">
                         {prod.code}

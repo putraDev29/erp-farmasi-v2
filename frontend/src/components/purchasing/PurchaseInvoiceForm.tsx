@@ -40,6 +40,7 @@ import { CurrencyInput } from "@/components/common/CurrencyInput";
 import { CariSupplierModal } from "./CariSupplierModal";
 import { CariItemModal } from "./CariItemModal";
 import { DetailItemModal } from "./DetailItemModal";
+import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
 import { IncludeBiayaModal } from "./IncludeBiayaModal";
 import { CariPesananModal } from "./CariPesananModal";
 import { BuktiPembayaranModal } from "./BuktiPembayaranModal";
@@ -92,6 +93,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   // Modals state
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
   const [isItemModalOpen, setIsItemModalOpen] = useState(false);
+  const [itemModalKeyword, setItemModalKeyword] = useState("");
   const [isEditRowModalOpen, setIsEditRowModalOpen] = useState(false);
   const [isHargaJualModalOpen, setIsHargaJualModalOpen] = useState(false);
   const [isInfoRowModalOpen, setIsInfoRowModalOpen] = useState(false);
@@ -1399,7 +1401,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {items.length === 0 ? (
+                {items.length === 0 && isVerifiedByAdmin ? (
                   <tr>
                     <td colSpan={11} className="py-16 text-center text-slate-400 font-normal">
                       No data
@@ -1493,6 +1495,16 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                     );
                   })
                 )}
+                <InlineItemSearchRow
+                  rowNumber={items.length + 1}
+                  leadingCells={0}
+                  trailingCells={8}
+                  disabled={isVerifiedByAdmin}
+                  onOpenModal={(kw) => {
+                    setItemModalKeyword(kw);
+                    setIsItemModalOpen(true);
+                  }}
+                />
               </tbody>
             </table>
           </div>
@@ -1568,24 +1580,8 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       </div>
 
       {/* 4. Table Action Buttons under table matching Gambar 2 */}
-      {/* [+ Item] [✏️] [🗑️] [ℹ️] [Harga Jual] [Data Serial] */}
+      {/* [✏️] [🗑️] [ℹ️] [Harga Jual] [Data Serial] */}
       <div className="flex flex-wrap items-center gap-1.5 shrink-0 py-0.5">
-        <button
-          type="button"
-          onClick={() => {
-            if (isVerifiedByAdmin) return;
-            setIsItemModalOpen(true);
-          }}
-          disabled={isVerifiedByAdmin}
-          className={`h-6 px-2.5 rounded text-[11px] font-medium flex items-center gap-1 shadow-2xs transition active:scale-95 ${
-            isVerifiedByAdmin
-              ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-50"
-              : "bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 cursor-pointer"
-          }`}
-          title={isVerifiedByAdmin ? "Faktur sudah disetujui Admin" : "Tambah Item"}
-        >
-          <span>+ Item</span>
-        </button>
 
         <button
           type="button"
@@ -2219,12 +2215,16 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       {/* MODAL 2: CARI ITEM (Screenshot 2) */}
       <CariItemModal
         isOpen={isItemModalOpen}
-        onClose={() => setIsItemModalOpen(false)}
+        onClose={() => {
+          setIsItemModalOpen(false);
+          setItemModalKeyword("");
+        }}
         onSelect={handleItemChosen}
         supplierCode={selectedSupplier?.code || ""}
         defaultWarehouseId={warehouseId}
         spType={spType}
         pickUnit
+        initialKeyword={itemModalKeyword}
       />
 
       {/* MODAL 3: DETAIL ITEM EDIT (Screenshot 2) */}

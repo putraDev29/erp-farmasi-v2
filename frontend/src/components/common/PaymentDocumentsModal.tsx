@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { X, FileText, FolderOpen, Download, Eye, Paperclip } from "lucide-react";
-import { api, formatDate } from "@/lib/api";
+import { api, resolveBackendFileUrl, formatDate } from "@/lib/api";
 import type { DocumentAttachment } from "@/components/common/PbfDocumentUpload";
 import type { DocEntityType } from "@/components/common/paymentDocs";
 
@@ -23,13 +23,7 @@ interface PaymentDocumentsModalProps {
   emptyText?: string;
 }
 
-const rawApiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
-const backendBaseUrl = rawApiUrl.replace(/\/api\/v1\/?$/, "");
-const getDocFileUrl = (path: string) => {
-  if (!path) return "";
-  if (path.startsWith("http://") || path.startsWith("https://")) return path;
-  return `${backendBaseUrl}${path.startsWith("/") ? path : `/${path}`}`;
-};
+const getDocFileUrl = (path: string) => resolveBackendFileUrl(path);
 
 const formatFileSize = (bytes: number) => {
   if (!bytes) return "0 B";

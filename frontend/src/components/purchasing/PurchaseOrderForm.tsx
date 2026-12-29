@@ -15,6 +15,7 @@ import { CariSupplierModal } from "./CariSupplierModal";
 import { CariItemModal } from "./CariItemModal";
 import { IncludeBiayaModal } from "./IncludeBiayaModal";
 import { DetailItemModal } from "./DetailItemModal";
+import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
 import { AlokasiSupplierModal, SupplierAllocationRow } from "./AlokasiSupplierModal";
 import { TerimaBarangPOModal } from "./TerimaBarangPOModal";
 import { DokumenSPModal } from "./DokumenSPModal";
@@ -68,6 +69,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
   // Modals state
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
   const [isItemModalOpen, setIsItemModalOpen] = useState(false);
+  const [itemModalKeyword, setItemModalKeyword] = useState("");
   const [isEditRowModalOpen, setIsEditRowModalOpen] = useState(false);
   const [isHargaJualModalOpen, setIsHargaJualModalOpen] = useState(false);
   const [isInfoRowModalOpen, setIsInfoRowModalOpen] = useState(false);
@@ -1532,7 +1534,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {items.length === 0 ? (
+                {items.length === 0 && isCompleted ? (
                   <tr>
                     <td colSpan={12} className="py-5 text-center text-slate-400 font-medium text-xs">
                       No data
@@ -1672,6 +1674,16 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                     );
                   })
                 )}
+                <InlineItemSearchRow
+                  rowNumber={items.length + 1}
+                  leadingCells={1}
+                  trailingCells={8}
+                  disabled={isCompleted}
+                  onOpenModal={(kw) => {
+                    setItemModalKeyword(kw);
+                    setIsItemModalOpen(true);
+                  }}
+                />
               </tbody>
             </table>
           </div>
@@ -1740,17 +1752,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       </div>
 
       {/* 4. Middle Sub-Toolbar matching Screenshot 1 */}
-      {/* [+ Item] [✏️] [🗑️] [ℹ️] [Harga Jual] [Cek Stok Minimum] */}
+      {/* [✏️] [🗑️] [ℹ️] [Harga Jual] [Cek Stok Minimum] */}
       <div className="flex flex-wrap items-center gap-1 py-0.5 shrink-0">
-        <button
-          type="button"
-          disabled={isCompleted}
-          onClick={() => !isCompleted && setIsItemModalOpen(true)}
-          className="h-6 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 rounded font-bold text-[10.5px] flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-          title={isCompleted ? "Transaksi terkunci" : "Tambah Item Pesanan (+ Item)"}
-        >
-          <span>+ Item</span>
-        </button>
 
         <button
           type="button"
@@ -2165,12 +2168,16 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       {/* MODAL 2: CARI ITEM (Matching Screenshot 2) */}
       <CariItemModal
         isOpen={isItemModalOpen}
-        onClose={() => setIsItemModalOpen(false)}
+        onClose={() => {
+          setIsItemModalOpen(false);
+          setItemModalKeyword("");
+        }}
         onSelect={handleItemChosen}
         supplierCode={selectedSupplier?.code || ""}
         defaultWarehouseId={warehouseId}
         spType={spType}
         pickUnit
+        initialKeyword={itemModalKeyword}
       />
 
       {/* MODAL INCLUDE BIAYA */}

@@ -10,7 +10,17 @@ declare module "axios" {
   }
 }
 
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1";
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
+export const BACKEND_BASE_URL = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
+
+export function resolveBackendFileUrl(path?: string | null): string {
+  if (!path) return "";
+  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) {
+    return path;
+  }
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return `${BACKEND_BASE_URL}${cleanPath}`;
+}
 
 export const api = axios.create({
   baseURL: API_BASE_URL,

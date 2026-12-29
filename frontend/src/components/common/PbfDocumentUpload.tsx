@@ -25,7 +25,7 @@ import {
   ShieldCheck,
   RefreshCw,
 } from "lucide-react";
-import { api, formatDate } from "@/lib/api";
+import { api, resolveBackendFileUrl, formatDate } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 
 export interface DocumentAttachment {
@@ -585,16 +585,7 @@ export default function PbfDocumentUpload({
     });
   };
 
-  // Backend URL helper for files - strip any /api/v1 suffix so static files are loaded properly
-  const rawApiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
-  const backendBaseUrl = rawApiUrl.replace(/\/api\/v1\/?$/, "");
-
-  const getDocFileUrl = (path: string) => {
-    if (!path) return "";
-    if (path.startsWith("http://") || path.startsWith("https://")) return path;
-    const cleanPath = path.startsWith("/") ? path : `/${path}`;
-    return `${backendBaseUrl}${cleanPath}`;
-  };
+  const getDocFileUrl = (path: string) => resolveBackendFileUrl(path);
 
   // Filter single vs bundle documents
   const singleDocuments = documents.filter((d) => d.upload_mode !== "BUNDLE");

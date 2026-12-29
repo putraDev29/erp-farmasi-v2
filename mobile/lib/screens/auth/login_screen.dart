@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../sales/sales_main_screen.dart';
 import 'package:provider/provider.dart';
-import '../../config/api_config.dart';
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/custom_button.dart';
@@ -32,51 +31,6 @@ class _LoginScreenState extends State<LoginScreen> {
     _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
-  }
-
-  void _showApiSettingsDialog() {
-    final urlController = TextEditingController(text: ApiConfig.baseUrl);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Pengaturan Alamat Server API', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Gunakan IP jaringan komputer Anda jika testing di HP fisik:\nContoh: http://192.168.1.10:8080/api/v1\nEmulator Android: http://10.0.2.2:8080/api/v1',
-              style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: urlController,
-              decoration: const InputDecoration(
-                labelText: 'Base API URL',
-                hintText: 'http://10.0.2.2:8080/api/v1',
-              ),
-              style: const TextStyle(fontSize: 12),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              ApiConfig.setBaseUrl(urlController.text.trim());
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Server API diubah ke: ${ApiConfig.baseUrl}')),
-              );
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _handleLogin() async {
@@ -178,14 +132,7 @@ class _LoginScreenState extends State<LoginScreen> {
           SafeArea(
             child: Column(
               children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: IconButton(
-                    icon: const Icon(Icons.settings, color: Colors.white),
-                    tooltip: 'Pengaturan IP Server',
-                    onPressed: _showApiSettingsDialog,
-                  ),
-                ),
+                const SizedBox(height: 12),
                 Expanded(
                   child: SingleChildScrollView(
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,

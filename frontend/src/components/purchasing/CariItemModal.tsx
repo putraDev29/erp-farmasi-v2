@@ -24,6 +24,7 @@ interface CariItemModalProps {
   defaultWarehouseId?: string;
   spType?: string;
   pickUnit?: boolean; // tampilkan pilihan satuan (Tablet / Strip / Box); stok, rak, dan harga mengikuti satuan terpilih
+  initialKeyword?: string;
 }
 
 export const CariItemModal: React.FC<CariItemModalProps> = ({
@@ -34,6 +35,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
   defaultWarehouseId,
   spType,
   pickUnit = false,
+  initialKeyword = "",
 }) => {
   const { data: spTypeList } = useSPTypes();
   const spClass = spDrugClass(spTypeList, spType);
@@ -55,8 +57,10 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
       if (defaultWarehouseId) {
         setSelectedWarehouse(defaultWarehouseId);
       }
+      setKeyword(initialKeyword || "");
+      setPage(1);
     }
-  }, [isOpen, defaultWarehouseId]);
+  }, [isOpen, defaultWarehouseId, initialKeyword]);
 
   // Selected item row
   const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
@@ -134,6 +138,15 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
   const items: any[] = resultData?.items || [];
   const total = resultData?.total || 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (items.length === 0) {
+      setSelectedProduct(null);
+    } else if (!selectedProduct || !items.some((it) => it.id === selectedProduct.id)) {
+      setSelectedProduct(items[0]);
+    }
+  }, [isOpen, items]);
 
   // Pilihan satuan per baris (hanya bila pickUnit): satuan terpilih menggantikan satuan dasar pada item yang dikirim ke form.
   const unitOptionsOf = useProductUnits(pickUnit ? items.map((it: any) => it.id) : []);
@@ -464,7 +477,6 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
           <table className="w-full text-left border-collapse text-[11px] whitespace-nowrap">
             <thead className="bg-slate-100 border-b border-slate-300 text-slate-700 font-semibold sticky top-0 z-10 shadow-2xs">
               <tr>
-                <th className="py-1.5 px-2.5 border-r border-slate-300 w-8 text-center">✓</th>
                 <th className="py-1.5 px-2.5 border-r border-slate-300">Kode Item</th>
                 <th className="py-1.5 px-2.5 border-r border-slate-300">Barcode</th>
                 <th className="py-1.5 px-2.5 border-r border-slate-300">SKU</th>
@@ -483,14 +495,14 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
             <tbody className="divide-y divide-slate-200">
               {isLoading ? (
                 <tr>
-                  <td colSpan={14} className="py-16 text-center text-slate-500">
+                  <td colSpan={13} className="py-16 text-center text-slate-500">
                     <div className="w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                     <span>Memuat data produk...</span>
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={14} className="py-16 text-center text-slate-400">
+                  <td colSpan={13} className="py-16 text-center text-slate-400">
                     Tidak ada item yang sesuai dengan kriteria pencarian.
                   </td>
                 </tr>
@@ -510,24 +522,6 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
                           : "hover:bg-slate-50 text-slate-800"
                       }`}
                     >
-                      <td
-                        className="py-1.5 px-2 text-center border-r border-slate-200"
-                        title="Klik untuk langsung memilih item ini"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleChoose(it);
-                        }}
-                      >
-                        <span
-                          className={`w-4 h-4 mx-auto rounded border flex items-center justify-center transition ${
-                            isSelected
-                              ? "bg-emerald-600 border-emerald-600 text-white"
-                              : "bg-white border-slate-400 text-transparent hover:border-emerald-500 hover:text-emerald-500"
-                          }`}
-                        >
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </span>
-                      </td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 font-mono font-semibold text-slate-900">
                         {it.code}
                       </td>

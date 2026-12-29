@@ -19,6 +19,7 @@ import { useAuthStore } from "@/lib/auth-store";
 import { CariObatSalesModal } from "./CariObatSalesModal";
 import { CariPelangganModal } from "./CariPelangganModal";
 import { DetailItemSalesModal } from "./DetailItemSalesModal";
+import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
 import { PilihBatchEDModal } from "./PilihBatchEDModal";
 import { useStockLimit } from "@/lib/sellableStock";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
@@ -88,6 +89,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
   // Modals state
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [isItemModalOpen, setIsItemModalOpen] = useState(false);
+  const [itemModalKeyword, setItemModalKeyword] = useState("");
   const [batchModalRowIndex, setBatchModalRowIndex] = useState<number | null>(null);
   const [isEditRowModalOpen, setIsEditRowModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<SalesOrderItemRow | null>(null);
@@ -1253,7 +1255,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {items.length === 0 ? (
+              {items.length === 0 && isCompleted ? (
                 <tr>
                   <td colSpan={11} className="py-16 text-center text-slate-400 font-medium">
                     No data
@@ -1377,6 +1379,16 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                   );
                 })
               )}
+              <InlineItemSearchRow
+                rowNumber={items.length + 1}
+                leadingCells={0}
+                trailingCells={8}
+                disabled={isCompleted}
+                onOpenModal={(kw) => {
+                  setItemModalKeyword(kw);
+                  setIsItemModalOpen(true);
+                }}
+              />
             </tbody>
           </table>
         </div>
@@ -1450,17 +1462,8 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         </div>
       </div>
 
-      {/* 4. Action Bar under Table matching Screenshot (+ + Item, Pencil, Trash, Info, Harga Jual, Cek Stok Minimum) */}
+      {/* 4. Action Bar under Table matching Screenshot (Pencil, Trash, Info, Harga Jual, Cek Stok Minimum) */}
       <div className="flex items-center gap-1.5 shrink-0 py-0.5">
-        <button
-          type="button"
-          disabled={isCompleted || isGudang}
-          onClick={() => !isCompleted && !isGudang && setIsItemModalOpen(true)}
-          className="h-6 px-3 bg-[#e2f8ec] hover:bg-[#c9f1dc] text-[#00a862] border border-[#a2e8c2] font-bold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <span className="text-sm font-bold leading-none">+</span>
-          <span>Item</span>
-        </button>
 
         <button
           type="button"
@@ -1897,10 +1900,14 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
         pickUnit
         spType={spType}
         isOpen={isItemModalOpen}
-        onClose={() => setIsItemModalOpen(false)}
+        onClose={() => {
+          setIsItemModalOpen(false);
+          setItemModalKeyword("");
+        }}
         onSelect={handleSelectItem}
         saleType="PBF"
         warehouseId={warehouseId}
+        initialKeyword={itemModalKeyword}
       />
 
       {batchModalRowIndex !== null && items[batchModalRowIndex] && (

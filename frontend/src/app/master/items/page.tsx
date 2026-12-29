@@ -27,7 +27,7 @@ import {
   TrendingUp,
   Zap,
 } from "lucide-react";
-import { api, formatCurrency } from "@/lib/api";
+import { api, resolveBackendFileUrl, formatCurrency } from "@/lib/api";
 import { MasterToolbarButtons } from "@/components/common/MasterToolbarButtons";
 import ImportBarcodeModal from "@/components/master/ImportBarcodeModal";
 import BarcodeClaimsModal from "@/components/master/BarcodeClaimsModal";
@@ -1093,11 +1093,7 @@ export default function ItemListPage() {
               <span className="inline-flex items-center gap-2 text-[11px] px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium">
                 {selectedItem.images?.[0]?.image_url && (
                   <img
-                    src={
-                      selectedItem.images[0].image_url.startsWith("http")
-                        ? selectedItem.images[0].image_url
-                        : `${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1").replace(/\/api\/v1\/?$/, "")}${selectedItem.images[0].image_url}`
-                    }
+                    src={resolveBackendFileUrl(selectedItem.images[0].image_url)}
                     alt={selectedItem.name}
                     className="w-5 h-5 rounded object-cover border border-sky-300 bg-white"
                   />

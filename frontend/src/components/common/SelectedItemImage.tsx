@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, resolveBackendFileUrl } from "@/lib/api";
 
 interface SelectedItemImageProps {
   productId?: string;
@@ -24,12 +24,7 @@ export function SelectedItemImage({ productId, imageUrl, alt }: SelectedItemImag
   const rawUrl = imageUrl || fetchedUrl || "";
   if (!rawUrl) return null;
 
-  const resolvedUrl =
-    rawUrl.startsWith("http://") || rawUrl.startsWith("https://") || rawUrl.startsWith("data:")
-      ? rawUrl
-      : `${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1").replace(/\/api\/v1\/?$/, "")}${
-          rawUrl.startsWith("/") ? "" : "/"
-        }${rawUrl}`;
+  const resolvedUrl = resolveBackendFileUrl(rawUrl);
 
   return (
     <div className="mb-1.5 rounded border border-slate-200 bg-slate-50 p-1 flex items-center justify-center">

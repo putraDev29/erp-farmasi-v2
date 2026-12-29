@@ -19,6 +19,7 @@ import { useAuthStore } from "@/lib/auth-store";
 import { CariObatSalesModal } from "./CariObatSalesModal";
 import { CariPelangganModal } from "./CariPelangganModal";
 import { DetailItemSalesModal } from "./DetailItemSalesModal";
+import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
 import { FakturPenjualanDotMatrixModal } from "./FakturPenjualanDotMatrixModal";
 import { StrukKasirThermalModal } from "./StrukKasirThermalModal";
 import { RiwayatPembayaranSalesModal } from "./RiwayatPembayaranSalesModal";
@@ -101,6 +102,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
   // Modals state
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [isItemModalOpen, setIsItemModalOpen] = useState(false);
+  const [itemModalKeyword, setItemModalKeyword] = useState("");
   // Batal item / invoice (alur picking): menggantikan Hapus agar gudang & checker diberi tahu
   const [cancelPre, setCancelPre] = useState<string[] | null>(null);
   const [batchModalRowIndex, setBatchModalRowIndex] = useState<number | null>(null);
@@ -1458,7 +1460,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {items.length === 0 ? (
+              {items.length === 0 && (isInvoiceLocked || isGudang) ? (
                 <tr>
                   <td colSpan={12} className="py-16 text-center text-slate-400 font-medium">
                     No data
@@ -1623,6 +1625,16 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                   );
                 })
               )}
+              <InlineItemSearchRow
+                rowNumber={items.length + 1}
+                leadingCells={0}
+                trailingCells={9}
+                disabled={isInvoiceLocked || isGudang}
+                onOpenModal={(kw) => {
+                  setItemModalKeyword(kw);
+                  setIsItemModalOpen(true);
+                }}
+              />
             </tbody>
           </table>
         </div>
@@ -1696,17 +1708,8 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         </div>
       </div>
 
-      {/* 4. Action Bar under Table matching Screenshot (+ + Item, Pencil, Trash, Info, Harga Jual, Cek Stok Minimum) */}
+      {/* 4. Action Bar under Table matching Screenshot (Pencil, Trash, Info, Harga Jual, Cek Stok Minimum) */}
       <div className="flex items-center gap-1.5 shrink-0 py-0.5 flex-wrap">
-        <button
-          type="button"
-          disabled={isInvoiceLocked || isGudang}
-          onClick={() => !isInvoiceLocked && !isGudang && setIsItemModalOpen(true)}
-          className="h-6 px-3 bg-[#e2f8ec] hover:bg-[#c9f1dc] text-[#00a862] border border-[#a2e8c2] font-bold rounded text-[11px] inline-flex items-center gap-1 shadow-2xs transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <span className="text-sm font-bold leading-none">+</span>
-          <span>Item</span>
-        </button>
 
         {mode === "CASHIER" && (
           <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-300 rounded px-2 h-6 shadow-2xs">
@@ -2373,7 +2376,10 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         pickUnit={mode !== "CASHIER"} // kasir hanya satuan eceran (terkecil)
         spType={spType}
         isOpen={isItemModalOpen}
-        onClose={() => setIsItemModalOpen(false)}
+        onClose={() => {
+          setIsItemModalOpen(false);
+          setItemModalKeyword("");
+        }}
         onSelect={handleSelectItem}
         saleType={
           mode === "CASHIER"
@@ -2384,6 +2390,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
         }
         retailOnly={mode === "CASHIER"}
         warehouseId={warehouseId}
+        initialKeyword={itemModalKeyword}
       />
 
       {batchModalRowIndex !== null && items[batchModalRowIndex] && (

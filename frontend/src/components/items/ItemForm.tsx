@@ -18,7 +18,7 @@ import {
   ChevronLeft,
 } from "lucide-react";
 import { PlainTextToolbar } from "./PlainTextToolbar";
-import { api } from "@/lib/api";
+import { api, resolveBackendFileUrl } from "@/lib/api";
 import { fmtWeight } from "@/components/common/Weight";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { CurrencyInput } from "@/components/common/CurrencyInput";
@@ -168,14 +168,7 @@ export const ItemForm: React.FC<ItemFormProps> = ({ initialData, isEdit = false 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  const resolveImageUrl = (url: string) => {
-    if (!url) return "";
-    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
-      return url;
-    }
-    const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1").replace(/\/api\/v1\/?$/, "");
-    return `${base}${url.startsWith("/") ? "" : "/"}${url}`;
-  };
+  const resolveImageUrl = (url: string) => resolveBackendFileUrl(url);
 
   // TAB 7: SHARE ITEM
   const [canShare, setCanShare] = useState<boolean>(false);
