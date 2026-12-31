@@ -284,7 +284,7 @@ const menuItems: MenuItem[] = [
         href: "/settings/roles",
         children: [
           { title: "Kelompok Akses User", href: "/settings/roles" },
-          { title: "Akses User Mobile", href: "/settings/roles?tab=mobile" },
+          { title: "Akses User Mobile", href: "/settings/mobile-access" },
           { title: "Daftar User", href: "/settings/users" },
         ],
       },
@@ -450,7 +450,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose?: () => void }> = ({
       pathname.includes("/accounting/account-settings") ||
       pathname.includes("/accounting/audit-notes"),
     // Pengaturan sub-groups
-    "Data User": pathname.startsWith("/settings/roles") || pathname.startsWith("/settings/users"),
+    "Data User": pathname.startsWith("/settings/roles") || pathname.startsWith("/settings/mobile-access") || pathname.startsWith("/settings/users"),
     "Setting Nomor": pathname.startsWith("/settings/numbering"),
     "Import Data": pathname.startsWith("/settings/import"),
   });

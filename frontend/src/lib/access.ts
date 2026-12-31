@@ -127,6 +127,7 @@ const PAGE_MODULES: [string, string][] = [
   ["/reports", "Menu Laporan"],
   // Pengaturan
   ["/settings/roles", "User Manajemen"],
+  ["/settings/mobile-access", "User Manajemen"],
   ["/settings/users", "User Manajemen"],
   ["/settings/theme", "Pengaturan Tema"],
   ["/settings/general", "Pengaturan Umum"],

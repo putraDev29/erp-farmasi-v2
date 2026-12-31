@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import React, { useState, useEffect, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -63,34 +63,9 @@ const TABS = [
   "Pengaturan Lainnya",
   "Pengaturan E-commerce",
   "Notifikasi",
-  "Akses Mobile",
 ] as const;
 
 type TabType = (typeof TABS)[number];
-
-const MOBILE_MODULE_DESC: Record<string, string> = {
-  "Mobile : Aplikasi Gudang": "Masuk ke layar utama aplikasi HP Gudang (Picking, Terima PO, Retur, Stok, Rak)",
-  "Mobile : Picking Nota": "Tab Picking & riwayat pengambilan nota di HP Gudang",
-  "Mobile : Terima PO": "Tab Terima PO (penerimaan barang pembelian) di HP Gudang",
-  "Mobile : Retur Gudang": "Tab Retur (verifikasi retur jual/beli) di HP Gudang",
-  "Mobile : Stock Opname & Daftar Barcode": "Tab Stok (Stock Opname & Daftar Barcode) di HP Gudang / Checker",
-  "Mobile : Tugas Isi Ulang Rak": "Tab Rak (isi ulang stok rak & dus) di HP Gudang",
-  "Mobile : Aplikasi Checker": "Masuk ke layar utama aplikasi HP Checker (Antrian Cek, Riwayat, Stok)",
-  "Mobile : Verifikasi Barcode": "Menu Verifikasi Barcode pada tab Stok di HP",
-  "Mobile : Aplikasi Sopir (Pengiriman)": "Masuk ke layar khusus HP Sopir (ambil barang & upload bukti antar)",
-  "Mobile : Aplikasi Sales": "Masuk ke layar khusus HP Sales (pesanan, pelanggan, tagihan, insentif, antar)",
-  "Mobile : Aplikasi Pelanggan": "Masuk ke layar khusus HP Pelanggan (katalog & pesan obat)",
-};
-
-function MobileTabSync({ onMobile }: { onMobile: () => void }) {
-  const params = useSearchParams();
-  useEffect(() => {
-    if (params.get("tab") === "mobile") {
-      onMobile();
-    }
-  }, [params, onMobile]);
-  return null;
-}
 
 // Nama tampilan untuk modul yang namanya di database sengaja tidak diubah
 const MODULE_LABEL: Record<string, string> = { "Bayar Komisi Sales": "Riwayat Pembayaran Insentif" };
@@ -233,19 +208,6 @@ const MODULE_SCHEMA: Record<string, ModuleSchema> = {
   "Koneksi Lazada": { canOpen: true, canEdit: true },
   "Sinkronisasi Stok Otomatis": { canOpen: true, canEdit: true },
   "Sinkronisasi Pesanan Masuk": { canOpen: true, canEdit: true },
-
-  // 12. Akses Mobile
-  "Mobile : Aplikasi Gudang": { canOpen: true },
-  "Mobile : Picking Nota": { canOpen: true },
-  "Mobile : Terima PO": { canOpen: true },
-  "Mobile : Retur Gudang": { canOpen: true },
-  "Mobile : Stock Opname & Daftar Barcode": { canOpen: true },
-  "Mobile : Tugas Isi Ulang Rak": { canOpen: true },
-  "Mobile : Aplikasi Checker": { canOpen: true },
-  "Mobile : Verifikasi Barcode": { canOpen: true },
-  "Mobile : Aplikasi Sopir (Pengiriman)": { canOpen: true },
-  "Mobile : Aplikasi Sales": { canOpen: true },
-  "Mobile : Aplikasi Pelanggan": { canOpen: true },
 };
 
 export default function RolesPage() {
@@ -297,7 +259,7 @@ export default function RolesPage() {
     queryFn: async () => {
       if (!selectedRoleId) return [];
       const res = await api.get(`/roles/${selectedRoleId}/permissions`);
-      return res.data?.data || [];
+      return (res.data?.data || []).filter((p: RolePermission) => p.category !== "Akses Mobile");
     },
     enabled: !!selectedRoleId,
   });
@@ -372,7 +334,7 @@ export default function RolesPage() {
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["role-permissions", selectedRoleId] });
-      setPermissionsState(res.data?.data || []);
+      setPermissionsState((res.data?.data || []).filter((p: RolePermission) => p.category !== "Akses Mobile"));
       showToast("success", "Hak akses modul berhasil disimpan!");
     },
     onError: (err: any) => {
@@ -465,7 +427,7 @@ export default function RolesPage() {
 
   // Dynamic Page Size matching ApotekPro screenshot pagination (Image 5 & 9)
   const pageSize = useMemo(() => {
-    if (activeTab === "Penjualan" || activeTab === "Laporan" || activeTab === "Akses Mobile") return 20;
+    if (activeTab === "Penjualan" || activeTab === "Laporan") return 20;
     return 10;
   }, [activeTab]);
 
@@ -486,9 +448,6 @@ export default function RolesPage() {
   const permissionsUnchanged = useUnchanged(permissionsState, permissionsState.length > 0 && `${selectedRoleId}:${savePermissionsMutation.isSuccess ? savePermissionsMutation.submittedAt : 0}`);
   return (
     <div className="flex flex-col h-full bg-[#f8fafc] text-slate-800 text-xs select-none">
-      <Suspense fallback={null}>
-        <MobileTabSync onMobile={() => setActiveTab("Akses Mobile")} />
-      </Suspense>
       {/* 1. TOP HEADER BAR (Sesuai Gambar 5, 6, 7) */}
       <div className="h-10 px-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 shadow-2xs">
         <div className="flex items-center gap-2">
@@ -663,12 +622,6 @@ export default function RolesPage() {
             })}
           </div>
 
-          {activeTab === "Akses Mobile" && (
-            <div className="px-3 py-1.5 bg-cyan-50 border-b border-cyan-200 text-[11px] text-cyan-800 font-medium shrink-0">
-              Pengaturan khusus akses aplikasi HP (Android). Default sudah disamakan dengan akses mobile saat ini — perubahan berlaku saat user membuka ulang aplikasi atau login ulang di HP.
-            </div>
-          )}
-
           {/* TABLE CONTAINER */}
           <div className="flex-1 min-h-0 overflow-auto">
             {isLoadingPermissions ? (
@@ -703,8 +656,8 @@ export default function RolesPage() {
                       </>
                     )}
 
-                    {/* 4. PENGATURAN E-COMMERCE & AKSES MOBILE: Modul | Akses */}
-                    {(activeTab === "Pengaturan E-commerce" || activeTab === "Akses Mobile") && (
+                    {/* 4. PENGATURAN E-COMMERCE: Modul | Akses (Screenshot 9) */}
+                    {activeTab === "Pengaturan E-commerce" && (
                       <th className="py-2 px-3 w-20 text-center">Akses</th>
                     )}
 
@@ -714,7 +667,7 @@ export default function RolesPage() {
                     )}
 
                     {/* 6. TRANSAKSI & MASTER DATA */}
-                    {!isOnlyOpenTab && activeTab !== "Pengaturan Lainnya" && activeTab !== "Pengaturan E-commerce" && activeTab !== "Akses Mobile" && (
+                    {!isOnlyOpenTab && activeTab !== "Pengaturan Lainnya" && activeTab !== "Pengaturan E-commerce" && (
                       <>
                         <th className="py-2 px-3 w-16 text-center border-r border-slate-200">Buka</th>
                         <th className="py-2 px-3 w-16 text-center border-r border-slate-200">Baru</th>
@@ -744,10 +697,7 @@ export default function RolesPage() {
                       return (
                         <tr key={item.module} className="hover:bg-slate-50 transition">
                           <td className="py-1.5 px-3 border-r border-slate-200 text-slate-700 font-medium">
-                            <div>{MODULE_LABEL[item.module] || item.module}</div>
-                            {activeTab === "Akses Mobile" && MOBILE_MODULE_DESC[item.module] && (
-                              <div className="text-[10px] font-normal text-slate-500 mt-0.5">{MOBILE_MODULE_DESC[item.module]}</div>
-                            )}
+                            {MODULE_LABEL[item.module] || item.module}
                           </td>
 
                           {/* 1. NOTIFIKASI TAB */}
@@ -808,8 +758,8 @@ export default function RolesPage() {
                             </>
                           )}
 
-                          {/* 4. PENGATURAN E-COMMERCE & AKSES MOBILE TAB */}
-                          {(activeTab === "Pengaturan E-commerce" || activeTab === "Akses Mobile") && (
+                          {/* 4. PENGATURAN E-COMMERCE TAB */}
+                          {activeTab === "Pengaturan E-commerce" && (
                             <td className="py-1.5 px-3 text-center">
                               <input
                                 type="checkbox"
@@ -833,7 +783,7 @@ export default function RolesPage() {
                           )}
 
                           {/* 6. TRANSAKSI & MASTER DATA */}
-                          {!isOnlyOpenTab && activeTab !== "Pengaturan Lainnya" && activeTab !== "Pengaturan E-commerce" && activeTab !== "Akses Mobile" && (
+                          {!isOnlyOpenTab && activeTab !== "Pengaturan Lainnya" && activeTab !== "Pengaturan E-commerce" && (
                             <>
                               <td className="py-1.5 px-3 text-center border-r border-slate-200">
                                 {schema.canOpen !== false ? (
