@@ -59,18 +59,18 @@ class CheckerMainScreen extends StatelessWidget {
               },
             ),
           ],
-          bottom: const TabBar(
+          bottom: TabBar(
             labelColor: AppTheme.primaryDark,
             unselectedLabelColor: AppTheme.textSecondary,
             indicatorColor: AppTheme.primary,
-            labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             tabs: [
-              Tab(
+              const Tab(
                   height: 44,
                   child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [Icon(Icons.fact_check_outlined, size: 18), SizedBox(width: 6), Text('Antrian Cek')])),
-              Tab(
+              const Tab(
                   height: 44,
                   child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
