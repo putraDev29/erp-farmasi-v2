@@ -45,7 +45,8 @@ func isUserGudang(c *gin.Context) bool {
 	}
 	roles := getUserRoles(c)
 	for _, r := range roles {
-		if strings.Contains(strings.ToUpper(r), "GUDANG") {
+		up := strings.ToUpper(r)
+		if strings.Contains(up, "GUDANG") || strings.Contains(up, "PICKER") {
 			return true
 		}
 	}

@@ -35,8 +35,10 @@ class UserModel {
     return perms.contains(module);
   }
 
-  bool get _legacyIsGudang => roles.any((r) =>
-      r.toUpperCase().contains('GUDANG') || username.toLowerCase() == 'gudang');
+  bool get _legacyIsGudang => roles.any((r) {
+        final up = r.toUpperCase();
+        return up.contains('GUDANG') || up.contains('PICKER');
+      }) || username.toLowerCase() == 'gudang';
 
   bool get _legacyIsChecker => roles.any((r) => r.toUpperCase().contains('CHECKER'));
 

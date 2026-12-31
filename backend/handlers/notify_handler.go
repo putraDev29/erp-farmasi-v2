@@ -90,19 +90,36 @@ func UnregisterDevice(c *gin.Context) {
 	utils.SendSuccess(c, "Perangkat dilepas", nil)
 }
 
-// usersWithRole: user aktif di unit yang punya role mengandung kata kunci (GUDANG / CHECKER).
+// usersWithRole: user aktif di unit yang punya role mengandung kata kunci (GUDANG / PICKER / CHECKER)
+// atau diberi hak di Akses User Mobile.
 // readyOnly: hanya petugas yang sedang READY (tugas baru hanya masuk ke mereka).
 func usersWithRole(companyID uuid.UUID, keyword string, readyOnly ...bool) []uuid.UUID {
 	var ids []uuid.UUID
+	var cond string
+	var args []interface{}
+	args = append(args, companyID)
+	switch keyword {
+	case "GUDANG":
+		cond = `(UPPER(r.name) LIKE '%GUDANG%' OR UPPER(r.name) LIKE '%PICKER%' OR LOWER(u.username) = 'gudang'
+			OR EXISTS (SELECT 1 FROM role_module_permissions p WHERE p.role_id = r.id AND p.deleted_at IS NULL AND p.can_open = true AND p.module IN (?, ?)))`
+		args = append(args, ModMobileGudang, ModMobilePicking)
+	case "CHECKER":
+		cond = `(UPPER(r.name) LIKE '%CHECKER%'
+			OR EXISTS (SELECT 1 FROM role_module_permissions p WHERE p.role_id = r.id AND p.deleted_at IS NULL AND p.can_open = true AND p.module = ?))`
+		args = append(args, ModMobileChecker)
+	default:
+		cond = `UPPER(r.name) LIKE ?`
+		args = append(args, "%"+keyword+"%")
+	}
 	q := `SELECT DISTINCT u.id FROM users u
 		LEFT JOIN user_roles ur ON ur.user_id = u.id
 		LEFT JOIN roles r ON r.id = ur.role_id AND r.deleted_at IS NULL
 		WHERE u.deleted_at IS NULL AND u.is_active = true AND u.company_id = ?
-		AND (UPPER(r.name) LIKE ?` + map[bool]string{true: " OR LOWER(u.username) = 'gudang'", false: ""}[keyword == "GUDANG"] + `)`
+		AND ` + cond
 	if len(readyOnly) > 0 && readyOnly[0] {
 		q += ` AND EXISTS (SELECT 1 FROM fulfillment_workers w WHERE w.user_id = u.id AND w.is_ready = true AND w.deleted_at IS NULL)`
 	}
-	database.DB.Raw(q, companyID, "%"+keyword+"%").Scan(&ids)
+	database.DB.Raw(q, args...).Scan(&ids)
 	return ids
 }
 

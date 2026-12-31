@@ -21,7 +21,7 @@ func NewDashboardHandler() *DashboardHandler {
 
 func warehouseOnly(roles []string) bool {
 	for _, r := range roles {
-		if !strings.EqualFold(r, "Gudang") && !strings.EqualFold(r, "Checker") {
+		if !strings.EqualFold(r, "Gudang") && !strings.EqualFold(r, "Checker") && !strings.EqualFold(r, "Picker") {
 			return false
 		}
 	}

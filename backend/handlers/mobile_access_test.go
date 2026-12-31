@@ -3,13 +3,15 @@ package handlers
 import "testing"
 
 func TestDefaultMobileOpenMatchesCurrentRoles(t *testing.T) {
-	if !defaultMobileOpen("Gudang", ModMobileGudang) || !defaultMobileOpen("Gudang", ModMobilePicking) ||
-		!defaultMobileOpen("Gudang", ModMobileReceivePO) || !defaultMobileOpen("Gudang", ModMobileReturn) ||
-		!defaultMobileOpen("Gudang", ModMobileStockOpname) || !defaultMobileOpen("Gudang", ModMobileRackTask) {
-		t.Error("role Gudang harus memiliki akses Gudang beserta seluruh tabnya")
-	}
-	if defaultMobileOpen("Gudang", ModMobileChecker) || defaultMobileOpen("Gudang", ModMobileVerifyBar) {
-		t.Error("role Gudang default tidak membuka layar Checker / Verifikasi Barcode")
+	for _, role := range []string{"Gudang", "PICKER"} {
+		if !defaultMobileOpen(role, ModMobileGudang) || !defaultMobileOpen(role, ModMobilePicking) ||
+			!defaultMobileOpen(role, ModMobileReceivePO) || !defaultMobileOpen(role, ModMobileReturn) ||
+			!defaultMobileOpen(role, ModMobileStockOpname) || !defaultMobileOpen(role, ModMobileRackTask) {
+			t.Errorf("role %s harus memiliki akses Gudang beserta seluruh tabnya", role)
+		}
+		if defaultMobileOpen(role, ModMobileChecker) || defaultMobileOpen(role, ModMobileVerifyBar) {
+			t.Errorf("role %s default tidak membuka layar Checker / Verifikasi Barcode", role)
+		}
 	}
 
 	if !defaultMobileOpen("Checker", ModMobileChecker) || !defaultMobileOpen("Checker", ModMobileStockOpname) || !defaultMobileOpen("Checker", ModMobileVerifyBar) {
@@ -25,7 +27,10 @@ func TestDefaultMobileOpenMatchesCurrentRoles(t *testing.T) {
 	if !defaultMobileOpen("Sales", ModMobileSales) || defaultMobileOpen("Sales", ModMobileCustomer) {
 		t.Error("role Sales hanya membuka Aplikasi Sales")
 	}
-	if !defaultMobileOpen("SuperAdmin", ModMobileCustomer) || defaultMobileOpen("SuperAdmin", ModMobileSopir) {
-		t.Error("peran web/pelanggan default tetap ke Aplikasi Pelanggan bila membuka HP")
+	if !defaultMobileOpen("PELANGGAN", ModMobileCustomer) || defaultMobileOpen("PELANGGAN", ModMobileGudang) {
+		t.Error("role PELANGGAN hanya membuka Aplikasi Pelanggan")
+	}
+	if defaultMobileOpen("SuperAdmin", ModMobileCustomer) || defaultMobileOpen("SuperAdmin", ModMobileSopir) {
+		t.Error("peran web-only default tidak membuka aplikasi mobile sebelum diaktifkan")
 	}
 }

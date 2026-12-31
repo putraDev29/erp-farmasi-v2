@@ -87,7 +87,7 @@ const (
 func defaultMobileOpen(roleName, module string) bool {
 	up := strings.ToUpper(strings.TrimSpace(roleName))
 	switch {
-	case up == "GUDANG" || up == "WAREHOUSE" || strings.Contains(up, "GUDANG"):
+	case up == "GUDANG" || up == "WAREHOUSE" || strings.Contains(up, "GUDANG") || strings.Contains(up, "PICKER"):
 		switch module {
 		case ModMobileGudang, ModMobilePicking, ModMobileReceivePO, ModMobileReturn, ModMobileStockOpname, ModMobileRackTask:
 			return true
@@ -103,9 +103,10 @@ func defaultMobileOpen(roleName, module string) bool {
 		return module == ModMobileSopir
 	case strings.Contains(up, "SALES") && !strings.Contains(up, "ADMIN"):
 		return module == ModMobileSales
-	default:
-		// Pelanggan & peran web lainnya saat ini diarahkan ke tampilan Pelanggan bila membuka aplikasi HP
+	case strings.Contains(up, "PELANGGAN") || strings.Contains(up, "CUSTOMER"):
 		return module == ModMobileCustomer
+	default:
+		return false
 	}
 }
 
@@ -325,6 +326,7 @@ const accessPresetFlag = "access_preset_v1"
 // sehingga perubahan manual di Kelompok Akses User tidak tertimpa.
 func ApplyAccessPresets() {
 	// defer pertama = dijalankan terakhir
+	defer seedMobileAccessV2()
 	defer seedMobileAccessV1()
 	defer rewritePresetOnce("access_preset_v6", "CHECKER", "Menu web Checker")
 	defer rewritePresetOnce("access_preset_v5", "KASIR", "Hak akses Kasir dirapikan")
@@ -465,6 +467,53 @@ func seedMobileAccessV1() {
 	}
 	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Hak akses user mobile sesuai akses mobile saat ini"})
 	log.Printf("[Akses] Hak akses mobile disiapkan untuk %d kelompok", len(roles))
+}
+
+// seedMobileAccessV2 menyelaraskan peran PICKER sebagai Gudang mobile dan menonaktifkan default Pelanggan pada peran web.
+func seedMobileAccessV2() {
+	const flag = "mobile_access_v2"
+	var done models.Setting
+	if database.DB.Where("company_id = ? AND key = ?", uuid.Nil, flag).First(&done).Error == nil {
+		return
+	}
+	var roles []models.Role
+	if err := database.DB.Find(&roles).Error; err != nil {
+		return
+	}
+	for _, r := range roles {
+		up := strings.ToUpper(strings.TrimSpace(r.Name))
+		perms := EnsureDefaultRolePermissions(r.ID, r.Name)
+		if strings.Contains(up, "PICKER") {
+			// Bila user belum sempat mengatur PICKER secara manual, isi default Gudang mobile
+			hasGudang := false
+			for _, p := range perms {
+				if p.Category == CategoryMobileAccess && p.Module == ModMobileGudang && p.CanOpen {
+					hasGudang = true
+					break
+				}
+			}
+			if !hasGudang {
+				for _, p := range perms {
+					if p.Category == CategoryMobileAccess {
+						database.DB.Model(&models.RoleModulePermission{}).Where("id = ?", p.ID).
+							Update("can_open", defaultMobileOpen(r.Name, p.Module))
+					}
+				}
+			}
+			continue
+		}
+		isMobileRole := strings.Contains(up, "GUDANG") || up == "WAREHOUSE" ||
+			strings.Contains(up, "CHECKER") ||
+			strings.Contains(up, "SOPIR") || strings.Contains(up, "SUPIR") || strings.Contains(up, "DRIVER") ||
+			(strings.Contains(up, "SALES") && !strings.Contains(up, "ADMIN")) ||
+			strings.Contains(up, "PELANGGAN") || strings.Contains(up, "CUSTOMER")
+		if !isMobileRole {
+			database.DB.Model(&models.RoleModulePermission{}).
+				Where("role_id = ? AND category = ?", r.ID, CategoryMobileAccess).
+				Update("can_open", false)
+		}
+	}
+	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Penyelarasan hak akses mobile PICKER dan peran web"})
 }
 
 // mobilePermissionsOf mengembalikan daftar modul "Akses Mobile" yang diizinkan untuk akun user.

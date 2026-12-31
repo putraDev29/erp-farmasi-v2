@@ -42,8 +42,8 @@ const (
 	methodBackupCode    = "kode_cadangan"
 )
 
-// Peran yang boleh login dari aplikasi HP.
-var mobileRoles = map[string]bool{"SALES": true, "SOPIR": true, "CHECKER": true, "GUDANG": true, "PELANGGAN": true}
+// Peran yang boleh login dari aplikasi HP (bisa ditambah lewat Pengaturan > Akses User Mobile).
+var mobileRoles = map[string]bool{"SALES": true, "SOPIR": true, "CHECKER": true, "GUDANG": true, "PICKER": true, "PELANGGAN": true}
 
 func clientOf(c *gin.Context) string {
 	if strings.EqualFold(c.GetHeader("X-Client"), clientMobile) || strings.HasPrefix(c.Request.UserAgent(), "Dart/") {
@@ -78,7 +78,11 @@ func totpRequirement(u *models.User, client string) (bool, string) {
 		return false, "" // akun pelanggan (belanja online), bukan pengguna ERP
 	}
 	if client == clientMobile {
-		if !allMobile {
+		if u.ID != uuid.Nil && database.DB != nil {
+			if len(mobilePermissionsOf(u)) == 0 {
+				return false, "Akun ini tidak punya akses di aplikasi HP. Silakan aktifkan di Akses User Mobile atau login lewat web ERP."
+			}
+		} else if !allMobile {
 			return false, "Akun ini tidak punya akses di aplikasi HP. Silakan login lewat web ERP."
 		}
 	} else if middleware.AppOnlyRoles(roles) {
