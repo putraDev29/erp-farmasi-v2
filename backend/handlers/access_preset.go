@@ -326,6 +326,7 @@ const accessPresetFlag = "access_preset_v1"
 // sehingga perubahan manual di Kelompok Akses User tidak tertimpa.
 func ApplyAccessPresets() {
 	// defer pertama = dijalankan terakhir
+	defer seedMobileAccessV3()
 	defer seedMobileAccessV2()
 	defer seedMobileAccessV1()
 	defer rewritePresetOnce("access_preset_v6", "CHECKER", "Menu web Checker")
@@ -514,6 +515,33 @@ func seedMobileAccessV2() {
 		}
 	}
 	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Penyelarasan hak akses mobile PICKER dan peran web"})
+}
+
+// seedMobileAccessV3 menyelaraskan hak Akses Mobile seluruh kelompok sesuai alur aplikasi saat ini
+// (Picker/Gudang: 6, Checker: 3, Sopir: 1, Sales: 1, Pelanggan: 1, peran web-only: 0). Sekali jalan saja.
+func seedMobileAccessV3() {
+	const flag = "mobile_access_v3"
+	var done models.Setting
+	if database.DB.Where("company_id = ? AND key = ?", uuid.Nil, flag).First(&done).Error == nil {
+		return
+	}
+	var roles []models.Role
+	if err := database.DB.Find(&roles).Error; err != nil {
+		return
+	}
+	for _, r := range roles {
+		for _, p := range EnsureDefaultRolePermissions(r.ID, r.Name) {
+			if p.Category == CategoryMobileAccess {
+				want := defaultMobileOpen(r.Name, p.Module)
+				if p.CanOpen != want {
+					database.DB.Model(&models.RoleModulePermission{}).Where("id = ?", p.ID).Update("can_open", want)
+				}
+			}
+		}
+	}
+	ForgetModulePerms()
+	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Penyelarasan otomatis hak Akses Mobile sesuai alur aplikasi"})
+	log.Printf("[Akses] Hak Akses Mobile diselaraskan sesuai flow untuk %d kelompok", len(roles))
 }
 
 // mobilePermissionsOf mengembalikan daftar modul "Akses Mobile" yang diizinkan untuk akun user.
