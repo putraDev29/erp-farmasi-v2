@@ -154,8 +154,9 @@ const UNAVAILABLE = ["/pos", "/settings/ppob", "/settings/marketplace", "/settin
 export const isUnavailablePath = (path: string) => UNAVAILABLE.some((x) => path === x || path.startsWith(x + "/"));
 
 export function moduleForPath(path: string): string | null {
+  const clean = path.split("?")[0];
   for (const [prefix, mod] of PAGE_MODULES) {
-    if (path === prefix || path.startsWith(prefix + "/")) return mod;
+    if (clean === prefix || clean.startsWith(prefix + "/")) return mod;
   }
   return null;
 }

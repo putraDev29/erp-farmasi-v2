@@ -1,16 +1,11 @@
 import 'package:flutter/material.dart';
-import '../sales/sales_main_screen.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_text_field.dart';
 import 'register_screen.dart';
-import '../customer/customer_main_screen.dart';
-import '../warehouse/warehouse_main_screen.dart';
-import '../fulfillment/checker_main_screen.dart';
-import '../driver/driver_main_screen.dart';
-import 'change_password_screen.dart';
+import '../splash_screen.dart';
 import 'totp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -60,27 +55,9 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     if (success) {
-      if (auth.isSopir) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const DriverMainScreen())),
-        );
-      } else if (auth.isChecker) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const CheckerMainScreen())),
-        );
-      } else if (auth.isGudang) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const WarehouseMainScreen())),
-        );
-      } else if (auth.isSales) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const SalesMainScreen())),
-        );
-      } else {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const CustomerMainScreen())),
-        );
-      }
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => mobileHomeFor(auth)),
+      );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

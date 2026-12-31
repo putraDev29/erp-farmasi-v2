@@ -218,6 +218,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		"roles":                roleNames,
 		"permissions":          permNames,
 		"module_permissions":   modulePerms,
+		"mobile_permissions":   mobilePermissionsOf(&user),
 		"company":              user.Company,
 		"branch":               user.Branch,
 		"customer":             customer,

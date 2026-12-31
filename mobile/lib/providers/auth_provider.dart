@@ -172,6 +172,8 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
         companyId: _user!.companyId,
         branchId: _user!.branchId,
         customer: updatedCustomer,
+        mustChangePassword: _user!.mustChangePassword,
+        mobilePermissions: _user!.mobilePermissions,
       );
       notifyListeners();
     }

@@ -147,13 +147,22 @@ func (h *SalesHandler) UpdateFulfillmentSetting(c *gin.Context) {
 // Status Ready picker / checker
 // ==========================================
 
-// ffWorkerRole: PICKER (role Gudang) atau CHECKER. Kosong = bukan petugas HP.
+// ffWorkerRole: PICKER (role Gudang / Akses Mobile Gudang) atau CHECKER. Kosong = bukan petugas HP.
 func ffWorkerRole(c *gin.Context) string {
 	if isUserChecker(c) {
 		return "CHECKER"
 	}
 	if isUserGudang(c) {
 		return "PICKER"
+	}
+	if database.DB != nil {
+		perms := permsForRoles(ctxRoles(c))
+		if p, ok := perms[ModMobileChecker]; ok && p.CanOpen {
+			return "CHECKER"
+		}
+		if p, ok := perms[ModMobileGudang]; ok && p.CanOpen {
+			return "PICKER"
+		}
 	}
 	return ""
 }

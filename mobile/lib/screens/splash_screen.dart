@@ -33,27 +33,9 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!mounted) return;
 
     if (auth.isAuthenticated) {
-      if (auth.isSopir) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const DriverMainScreen())),
-        );
-      } else if (auth.isChecker) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const CheckerMainScreen())),
-        );
-      } else if (auth.isGudang) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const WarehouseMainScreen())),
-        );
-      } else if (auth.isSales) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const SalesMainScreen())),
-        );
-      } else {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => passwordGate(auth, const CustomerMainScreen())),
-        );
-      }
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => mobileHomeFor(auth)),
+      );
     } else {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -111,6 +93,64 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Menentukan layar beranda mobile berdasarkan hak "Akses Mobile" pada kelompok user.
+Widget mobileHomeFor(AuthProvider auth) {
+  if (auth.isSopir) return passwordGate(auth, const DriverMainScreen());
+  if (auth.isChecker) return passwordGate(auth, const CheckerMainScreen());
+  if (auth.isGudang) return passwordGate(auth, const WarehouseMainScreen());
+  if (auth.isSales) return passwordGate(auth, const SalesMainScreen());
+  if (auth.isPelanggan || auth.user?.mobilePermissions == null) {
+    return passwordGate(auth, const CustomerMainScreen());
+  }
+  return const MobileNoAccessScreen();
+}
+
+class MobileNoAccessScreen extends StatelessWidget {
+  const MobileNoAccessScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    return Scaffold(
+      backgroundColor: AppTheme.background,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_outline_rounded, size: 56, color: AppTheme.error),
+                const SizedBox(height: 16),
+                const Text(
+                  'Akses Mobile Tidak Aktif',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Kelompok akses akun Anda belum diberi izin untuk membuka aplikasi mobile. Hubungi Administrator.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final nav = Navigator.of(context);
+                    await auth.logout();
+                    nav.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (r) => false);
+                  },
+                  icon: const Icon(Icons.logout_rounded, size: 18),
+                  label: const Text('Keluar Akun'),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

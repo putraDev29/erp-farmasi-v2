@@ -19,23 +19,20 @@ class WarehouseMainScreen extends StatefulWidget {
   State<WarehouseMainScreen> createState() => _WarehouseMainScreenState();
 }
 
-class _WarehouseMainScreenState extends State<WarehouseMainScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _WarehouseTab {
+  final String label;
+  final IconData icon;
+  final Widget view;
+  const _WarehouseTab(this.label, this.icon, this.view);
+}
 
+class _WarehouseMainScreenState extends State<WarehouseMainScreen> {
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
     NotificationService.start();
     // Peringatan merah "item dibatalkan" muncul di layar mana pun
     WidgetsBinding.instance.addPostFrameCallback((_) => CancelAlert.start());
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
   }
 
   void _showLogoutDialog(BuildContext context, AuthProvider auth) {
@@ -152,8 +149,16 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
     final user = auth.user;
     final userName = user?.fullName ?? user?.username ?? "Petugas Gudang";
     final initial = userName.isNotEmpty ? userName[0].toUpperCase() : "G";
+    final tabs = <_WarehouseTab>[
+      if (user?.canMobilePicking ?? true) _WarehouseTab('Picking', Icons.qr_code_scanner_rounded, const PickingTab()),
+      if (user?.canMobileReceivePO ?? true) _WarehouseTab('Terima PO', Icons.inventory_2_rounded, const PurchaseReceiveListScreen()),
+      if (user?.canMobileReturn ?? true) _WarehouseTab('Retur', Icons.assignment_return_rounded, const ReturnTab()),
+      if (user?.canMobileStock ?? true)
+        _WarehouseTab('Stok', Icons.fact_check_rounded, StockHubTab(canVerify: user?.canMobileVerifyBarcode ?? false)),
+      if (user?.canMobileRackTask ?? true) _WarehouseTab('Rak', Icons.move_down_rounded, const RackTaskTab()),
+    ];
 
-    return Scaffold(
+    final scaffold = Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
         child: NestedScrollView(
@@ -245,120 +250,88 @@ class _WarehouseMainScreenState extends State<WarehouseMainScreen>
                 ),
                 const SizedBox(width: 4),
               ],
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(56),
-                child: Container(
-                  color: Colors.white,
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                  child: Container(
-                    height: 44,
-                    padding: const EdgeInsets.all(3.5),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: TabBar(
-                      controller: _tabController,
-                      indicatorSize: TabBarIndicatorSize.tab,
-                      dividerColor: Colors.transparent,
-                      indicator: BoxDecoration(
+              bottom: tabs.isEmpty
+                  ? null
+                  : PreferredSize(
+                      preferredSize: const Size.fromHeight(56),
+                      child: Container(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(9),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.06),
-                            blurRadius: 4,
-                            offset: const Offset(0, 2),
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                        child: Container(
+                          height: 44,
+                          padding: const EdgeInsets.all(3.5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
-                        ],
+                          child: TabBar(
+                            indicatorSize: TabBarIndicatorSize.tab,
+                            dividerColor: Colors.transparent,
+                            indicator: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(9),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.06),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                            labelColor: AppTheme.primaryDark,
+                            unselectedLabelColor: AppTheme.textSecondary,
+                            labelStyle: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            unselectedLabelStyle: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            tabs: [
+                              for (final t in tabs)
+                                Tab(
+                                  iconMargin: EdgeInsets.zero,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(t.icon, size: 16),
+                                      const SizedBox(width: 4),
+                                      Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(t.label))),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                      labelColor: AppTheme.primaryDark,
-                      unselectedLabelColor: AppTheme.textSecondary,
-                      labelStyle: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      unselectedLabelStyle: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      tabs: const [
-                        Tab(
-                          iconMargin: EdgeInsets.zero,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.qr_code_scanner_rounded, size: 16),
-                              SizedBox(width: 4),
-                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Picking'))),
-                            ],
-                          ),
-                        ),
-                        Tab(
-                          iconMargin: EdgeInsets.zero,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.inventory_2_rounded, size: 16),
-                              SizedBox(width: 4),
-                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Terima PO'))),
-                            ],
-                          ),
-                        ),
-                        Tab(
-                          iconMargin: EdgeInsets.zero,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.assignment_return_rounded, size: 16),
-                              SizedBox(width: 4),
-                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Retur'))),
-                            ],
-                          ),
-                        ),
-                        Tab(
-                          iconMargin: EdgeInsets.zero,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.fact_check_rounded, size: 16),
-                              SizedBox(width: 4),
-                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Stok'))),
-                            ],
-                          ),
-                        ),
-                        Tab(
-                          iconMargin: EdgeInsets.zero,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.move_down_rounded, size: 16),
-                              SizedBox(width: 4),
-                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Rak'))),
-                            ],
-                          ),
-                        ),
-                      ],
                     ),
-                  ),
-                ),
-              ),
             ),
           ],
-          body: TabBarView(
-            controller: _tabController,
-            children: const [
-              PickingTab(),
-              PurchaseReceiveListScreen(),
-              ReturnTab(),
-              StockHubTab(),
-              RackTaskTab(),
-            ],
-          ),
+          body: tabs.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'Tidak ada menu Gudang mobile yang diaktifkan untuk kelompok akses Anda.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppTheme.textSecondary),
+                    ),
+                  ),
+                )
+              : TabBarView(
+                  children: [for (final t in tabs) t.view],
+                ),
         ),
       ),
+    );
+    if (tabs.isEmpty) return scaffold;
+    return DefaultTabController(
+      key: ValueKey(tabs.map((t) => t.label).join(',')),
+      length: tabs.length,
+      child: scaffold,
     );
   }
 }

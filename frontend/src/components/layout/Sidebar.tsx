@@ -284,6 +284,7 @@ const menuItems: MenuItem[] = [
         href: "/settings/roles",
         children: [
           { title: "Kelompok Akses User", href: "/settings/roles" },
+          { title: "Akses User Mobile", href: "/settings/roles?tab=mobile" },
           { title: "Daftar User", href: "/settings/users" },
         ],
       },

@@ -52,6 +52,61 @@ var extraModules = []DefaultModuleDef{
 	{"Pengaturan Lainnya", "Pengaturan Tema", false, true, false, false, false},
 	{"Pengaturan Lainnya", "Aktivitas Login", false, false, false, false, false},
 	{"Pengaturan Lainnya", "Informasi Sistem", false, false, false, false, false},
+
+	// 12. Akses Mobile (pengaturan khusus aplikasi HP)
+	{"Akses Mobile", ModMobileGudang, false, false, false, false, false},
+	{"Akses Mobile", ModMobilePicking, false, false, false, false, false},
+	{"Akses Mobile", ModMobileReceivePO, false, false, false, false, false},
+	{"Akses Mobile", ModMobileReturn, false, false, false, false, false},
+	{"Akses Mobile", ModMobileStockOpname, false, false, false, false, false},
+	{"Akses Mobile", ModMobileRackTask, false, false, false, false, false},
+	{"Akses Mobile", ModMobileChecker, false, false, false, false, false},
+	{"Akses Mobile", ModMobileVerifyBar, false, false, false, false, false},
+	{"Akses Mobile", ModMobileSopir, false, false, false, false, false},
+	{"Akses Mobile", ModMobileSales, false, false, false, false, false},
+	{"Akses Mobile", ModMobileCustomer, false, false, false, false, false},
+}
+
+const CategoryMobileAccess = "Akses Mobile"
+
+const (
+	ModMobileGudang      = "Mobile : Aplikasi Gudang"
+	ModMobilePicking     = "Mobile : Picking Nota"
+	ModMobileReceivePO   = "Mobile : Terima PO"
+	ModMobileReturn      = "Mobile : Retur Gudang"
+	ModMobileStockOpname = "Mobile : Stock Opname & Daftar Barcode"
+	ModMobileRackTask    = "Mobile : Tugas Isi Ulang Rak"
+	ModMobileChecker     = "Mobile : Aplikasi Checker"
+	ModMobileVerifyBar   = "Mobile : Verifikasi Barcode"
+	ModMobileSopir       = "Mobile : Aplikasi Sopir (Pengiriman)"
+	ModMobileSales       = "Mobile : Aplikasi Sales"
+	ModMobileCustomer    = "Mobile : Aplikasi Pelanggan"
+)
+
+// defaultMobileOpen mengembalikan hak akses default aplikasi mobile sesuai peran yang berlaku saat ini.
+func defaultMobileOpen(roleName, module string) bool {
+	up := strings.ToUpper(strings.TrimSpace(roleName))
+	switch {
+	case up == "GUDANG" || up == "WAREHOUSE" || strings.Contains(up, "GUDANG"):
+		switch module {
+		case ModMobileGudang, ModMobilePicking, ModMobileReceivePO, ModMobileReturn, ModMobileStockOpname, ModMobileRackTask:
+			return true
+		}
+		return false
+	case strings.Contains(up, "CHECKER"):
+		switch module {
+		case ModMobileChecker, ModMobileStockOpname, ModMobileVerifyBar:
+			return true
+		}
+		return false
+	case strings.Contains(up, "SOPIR") || strings.Contains(up, "SUPIR") || strings.Contains(up, "DRIVER"):
+		return module == ModMobileSopir
+	case strings.Contains(up, "SALES") && !strings.Contains(up, "ADMIN"):
+		return module == ModMobileSales
+	default:
+		// Pelanggan & peran web lainnya saat ini diarahkan ke tampilan Pelanggan bila membuka aplikasi HP
+		return module == ModMobileCustomer
+	}
 }
 
 func isExtraModule(name string) bool {
@@ -241,6 +296,12 @@ func presetKey(roleName string) string {
 
 // applyPreset mengisi hak modul baru sesuai preset kelompok (bila ada). Aktivitas Login hanya untuk SuperAdmin.
 func applyPreset(p *models.RoleModulePermission, roleName string) {
+	if p.Category == CategoryMobileAccess {
+		p.CanOpen = defaultMobileOpen(roleName, p.Module)
+		p.CanCreate, p.CanEdit, p.CanDelete = false, false, false
+		p.LockTransactionNumber, p.LockDate = false, false
+		return
+	}
 	if p.Module == "Aktivitas Login" && !strings.EqualFold(roleName, "SuperAdmin") {
 		p.CanOpen, p.CanCreate, p.CanEdit, p.CanDelete = false, false, false, false
 		return
@@ -264,6 +325,7 @@ const accessPresetFlag = "access_preset_v1"
 // sehingga perubahan manual di Kelompok Akses User tidak tertimpa.
 func ApplyAccessPresets() {
 	// defer pertama = dijalankan terakhir
+	defer seedMobileAccessV1()
 	defer rewritePresetOnce("access_preset_v6", "CHECKER", "Menu web Checker")
 	defer rewritePresetOnce("access_preset_v5", "KASIR", "Hak akses Kasir dirapikan")
 	defer grantFinanceSalesReturnV3()
@@ -384,4 +446,58 @@ func rewritePresetOnce(flag, roleName, desc string) {
 		}
 	}
 	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: desc})
+}
+
+// seedMobileAccessV1 mengisi hak kategori "Akses Mobile" untuk seluruh kelompok yang sudah ada
+// sesuai pembagian akses mobile saat ini. Dijalankan sekali saja agar perubahan manual di UI tidak tertimpa.
+func seedMobileAccessV1() {
+	const flag = "mobile_access_v1"
+	var done models.Setting
+	if database.DB.Where("company_id = ? AND key = ?", uuid.Nil, flag).First(&done).Error == nil {
+		return
+	}
+	var roles []models.Role
+	if err := database.DB.Find(&roles).Error; err != nil {
+		return
+	}
+	for _, r := range roles {
+		EnsureDefaultRolePermissions(r.ID, r.Name)
+	}
+	database.DB.Create(&models.Setting{CompanyID: uuid.Nil, Key: flag, Value: "1", Group: "SECURITY", Description: "Hak akses user mobile sesuai akses mobile saat ini"})
+	log.Printf("[Akses] Hak akses mobile disiapkan untuk %d kelompok", len(roles))
+}
+
+// mobilePermissionsOf mengembalikan daftar modul "Akses Mobile" yang diizinkan untuk akun user.
+func mobilePermissionsOf(u *models.User) []string {
+	out := []string{}
+	if u == nil {
+		return out
+	}
+	roleIDs := make([]uuid.UUID, 0, len(u.Roles))
+	for _, r := range u.Roles {
+		if r.ID != uuid.Nil {
+			roleIDs = append(roleIDs, r.ID)
+		}
+	}
+	if len(roleIDs) == 0 {
+		return out
+	}
+	var cnt int64
+	database.DB.Model(&models.RoleModulePermission{}).
+		Where("role_id IN ? AND category = ? AND deleted_at IS NULL", roleIDs, CategoryMobileAccess).
+		Count(&cnt)
+	if cnt == 0 {
+		for _, r := range u.Roles {
+			if r.ID != uuid.Nil {
+				EnsureDefaultRolePermissions(r.ID, r.Name)
+			}
+		}
+	}
+	database.DB.Raw(`SELECT DISTINCT module FROM role_module_permissions
+		WHERE role_id IN ? AND category = ? AND can_open = true AND deleted_at IS NULL
+		ORDER BY module`, roleIDs, CategoryMobileAccess).Scan(&out)
+	if out == nil {
+		return []string{}
+	}
+	return out
 }

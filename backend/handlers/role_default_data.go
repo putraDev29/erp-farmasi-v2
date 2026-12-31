@@ -232,7 +232,9 @@ func EnsureDefaultRolePermissions(roleID uuid.UUID, roleName string) []models.Ro
 				Category: def.Category,
 				Module:   def.Module,
 			}
-			if isAdmin {
+			if def.Category == CategoryMobileAccess {
+				p.CanOpen = defaultMobileOpen(roleName, def.Module)
+			} else if isAdmin {
 				p.CanOpen = true
 				p.CanCreate = def.HasCreate
 				p.CanEdit = def.HasEdit

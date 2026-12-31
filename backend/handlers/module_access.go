@@ -43,8 +43,8 @@ var (
 	readSO        = m("Pesanan Penjualan", "Penjualan", "Kasir", "Picking & Cek Nota", "Pengiriman", "Stasiun Cetak Faktur", "Data Pengiriman")
 	readPurchase  = m("Pembelian", "Pesanan Pembelian", "Bayar Hutang", "Retur Beli", "Faktur Pajak Masukan", "Item Masuk", "History Harga Beli")
 	readPO        = m("Pesanan Pembelian", "Pembelian", "Usulan Pembelian", "Item Masuk")
-	readFulfill   = m("Picking & Cek Nota", "Pengiriman", "Stasiun Cetak Faktur", "Data Pengiriman", "Pesanan Penjualan", "Penjualan")
-	writeFulfill  = m("Picking & Cek Nota", "Pengiriman", "Stasiun Cetak Faktur")
+	readFulfill   = m("Picking & Cek Nota", "Pengiriman", "Stasiun Cetak Faktur", "Data Pengiriman", "Pesanan Penjualan", "Penjualan", ModMobileGudang, ModMobilePicking, ModMobileChecker)
+	writeFulfill  = m("Picking & Cek Nota", "Pengiriman", "Stasiun Cetak Faktur", ModMobileGudang, ModMobilePicking, ModMobileChecker)
 	cashModules   = m("Kas Masuk", "Kas Keluar", "Kas Transfer")
 	depositModule = m("Deposit Supplier", "Deposit Pelanggan", "Deposit Saldo")
 )
@@ -73,11 +73,11 @@ var apiRules = []apiRule{
 	{pat: "/fulfillment/settings", anyR: true, write: writeFulfill, roles: fieldRoles},
 	{pat: "/fulfillment/drivers", any: true},
 	{pat: "/fulfillment/workers", any: true},
-	{pat: "/fulfillment/ship/proof", write: writeFulfill, act: "open", roles: carrierRoles},
-	{pat: "/fulfillment/ship/cancel", write: writeFulfill, act: "open", roles: carrierRoles},
-	{pat: "/fulfillment/ship/location", write: writeFulfill, act: "open", roles: carrierRoles},
+	{pat: "/fulfillment/ship/proof", write: append(m(ModMobileSopir, ModMobileSales, ModMobileGudang), writeFulfill...), act: "open", roles: carrierRoles},
+	{pat: "/fulfillment/ship/cancel", write: append(m(ModMobileSopir, ModMobileSales, ModMobileGudang), writeFulfill...), act: "open", roles: carrierRoles},
+	{pat: "/fulfillment/ship/location", write: append(m(ModMobileSopir, ModMobileSales, ModMobileGudang), writeFulfill...), act: "open", roles: carrierRoles},
 	{pat: "/fulfillment", read: readFulfill, write: writeFulfill, act: "open", roles: fieldRoles},
-	{pat: "/warehouse/returns", read: m("Retur Jual", "Retur Beli"), roles: fieldRoles},
+	{pat: "/warehouse/returns", read: m("Retur Jual", "Retur Beli", ModMobileReturn, ModMobileGudang), roles: fieldRoles},
 
 	// --- Master data: GET dipakai sebagai pilihan di banyak form → cukup login ---
 	{pat: "/products/apply-margin-profit", write: m("Daftar Item"), act: "edit"},
@@ -134,8 +134,8 @@ var apiRules = []apiRule{
 	{pat: "/sales/payments", read: m("Bayar Piutang"), write: m("Bayar Piutang")},
 	{pat: "/sales/bg-checks", read: m("Bayar Piutang"), write: m("Bayar Piutang"), act: "edit"},
 	{pat: "/sales/commissions", read: m("Bayar Komisi Sales"), write: m("Bayar Komisi Sales")},
-	{pat: "/sales/returns/*/verify-warehouse", write: m("Retur Jual"), act: "edit", roles: fieldRoles},
-	{pat: "/sales/returns/*/restock", write: m("Retur Jual"), act: "edit", roles: fieldRoles},
+	{pat: "/sales/returns/*/verify-warehouse", write: m("Retur Jual", ModMobileReturn, ModMobileGudang), act: "edit", roles: fieldRoles},
+	{pat: "/sales/returns/*/restock", write: m("Retur Jual", ModMobileReturn, ModMobileGudang), act: "edit", roles: fieldRoles},
 	{pat: "/sales/returns", read: m("Retur Jual"), write: m("Retur Jual")},
 	{pat: "/sales/orders/merge-candidates", read: readSO},
 	{pat: "/sales/orders/*/ship", write: m("Pesanan Penjualan", "Pengiriman", "Picking & Cek Nota"), act: "edit", roles: fieldRoles},
@@ -164,14 +164,14 @@ var apiRules = []apiRule{
 	{pat: "/purchases/payments/import", write: m("Bayar Hutang"), act: "create"},
 	{pat: "/purchases/payments", read: m("Bayar Hutang"), write: m("Bayar Hutang")},
 	{pat: "/purchases/bg-checks", read: m("Bayar Hutang"), write: m("Bayar Hutang"), act: "edit"},
-	{pat: "/purchases/returns/*/warehouse-verify", write: m("Retur Beli"), act: "edit", roles: fieldRoles},
+	{pat: "/purchases/returns/*/warehouse-verify", write: m("Retur Beli", ModMobileReturn, ModMobileGudang), act: "edit", roles: fieldRoles},
 	{pat: "/purchases/returns", read: m("Retur Beli"), write: m("Retur Beli")},
-	{pat: "/purchases/orders/*/receive", write: m("Pesanan Pembelian", "Pembelian", "Item Masuk"), act: "edit", roles: fieldRoles},
+	{pat: "/purchases/orders/*/receive", write: m("Pesanan Pembelian", "Pembelian", "Item Masuk", ModMobileReceivePO, ModMobileGudang), act: "edit", roles: fieldRoles},
 	{pat: "/purchases/orders/*/whatsapp", read: readPO, write: m("Pesanan Pembelian"), act: "open"},
 	{pat: "/purchases/orders", read: readPO, write: m("Pesanan Pembelian")},
 	{pat: "/purchases/*/whatsapp", read: readPurchase, write: m("Pembelian"), act: "open"},
-	{pat: "/purchases/*/receive", write: m("Pembelian", "Item Masuk"), act: "edit", roles: fieldRoles},
-	{pat: "/purchases/*/start-receive", write: m("Pembelian", "Item Masuk"), act: "edit", roles: fieldRoles},
+	{pat: "/purchases/*/receive", write: m("Pembelian", "Item Masuk", ModMobileReceivePO, ModMobileGudang), act: "edit", roles: fieldRoles},
+	{pat: "/purchases/*/start-receive", write: m("Pembelian", "Item Masuk", ModMobileReceivePO, ModMobileGudang), act: "edit", roles: fieldRoles},
 	{pat: "/purchases", read: readPurchase, write: m("Pembelian")},
 
 	// --- Persediaan ---
@@ -185,8 +185,8 @@ var apiRules = []apiRule{
 	{pat: "/inventory/transfers/*/receive", write: m("Transfer Item"), act: "edit"},
 	{pat: "/inventory/transfers", read: m("Transfer Item"), write: m("Transfer Item")},
 	{pat: "/inventory/initial-stock", read: m("Saldo Awal Item"), write: m("Saldo Awal Item")},
-	{pat: "/stock-app", read: m("Daftar Item", "Stok Opname"), write: m("Daftar Item", "Stok Opname"), act: "open", roles: fieldRoles},
-	{pat: "/rack-tasks", read: m("Daftar Item", "Stok Opname"), write: m("Daftar Item", "Stok Opname"), act: "open", roles: fieldRoles},
+	{pat: "/stock-app", read: m("Daftar Item", "Stok Opname", ModMobileStockOpname, ModMobileVerifyBar, ModMobileGudang, ModMobileChecker), write: m("Daftar Item", "Stok Opname", ModMobileStockOpname, ModMobileVerifyBar, ModMobileGudang, ModMobileChecker), act: "open", roles: fieldRoles},
+	{pat: "/rack-tasks", read: m("Daftar Item", "Stok Opname", ModMobileRackTask, ModMobileGudang), write: m("Daftar Item", "Stok Opname", ModMobileRackTask, ModMobileGudang), act: "open", roles: fieldRoles},
 	{pat: "/rack-locations", anyR: true, write: m("Daftar Item")},
 	{pat: "/inventory/opname/*/items/*/recount", write: m("Stok Opname"), act: "edit"},
 	{pat: "/inventory/opname/*/approve", write: m("Persetujuan Stok Opname"), act: "edit"},

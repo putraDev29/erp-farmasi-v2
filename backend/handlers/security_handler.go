@@ -299,6 +299,7 @@ func loginUserPayload(u *models.User) gin.H {
 		"email":                u.Email,
 		"phone":                u.Phone,
 		"roles":                roleNamesOf(u),
+		"mobile_permissions":   mobilePermissionsOf(u),
 		"company_id":           u.CompanyID,
 		"branch_id":            u.BranchID,
 		"company":              u.Company,

@@ -20,8 +20,11 @@ class CheckerMainScreen extends StatelessWidget {
     NotificationService.start(); // idempoten
     CheckerCancelAlert.start(); // idempoten
     final name = auth.user?.fullName ?? 'Checker';
+    final showStock = auth.user?.canMobileStock ?? true;
+    final canVerify = auth.user?.canMobileVerifyBarcode ?? true;
     return DefaultTabController(
-      length: 3,
+      key: ValueKey('checker_$showStock'),
+      length: showStock ? 3 : 2,
       child: Scaffold(
         backgroundColor: AppTheme.background,
         appBar: AppBar(
@@ -72,18 +75,19 @@ class CheckerMainScreen extends StatelessWidget {
                   child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [Icon(Icons.history_rounded, size: 18), SizedBox(width: 6), Text('Riwayat')])),
-              Tab(
-                  height: 44,
-                  child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [Icon(Icons.fact_check_rounded, size: 18), SizedBox(width: 6), Text('Stok')])),
+              if (showStock)
+                const Tab(
+                    height: 44,
+                    child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [Icon(Icons.fact_check_rounded, size: 18), SizedBox(width: 6), Text('Stok')])),
             ],
           ),
         ),
-        body: const TabBarView(children: [
-          FulfillmentQueueView(stage: 'CHECK'),
-          FulfillmentHistoryView(stage: 'CHECK'),
-          StockHubTab(canVerify: true),
+        body: TabBarView(children: [
+          const FulfillmentQueueView(stage: 'CHECK'),
+          const FulfillmentHistoryView(stage: 'CHECK'),
+          if (showStock) StockHubTab(canVerify: canVerify),
         ]),
       ),
     );
