@@ -20,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type MasterHandler struct{}
@@ -87,22 +88,19 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 		pageSize = 25
 	}
 
-	query := database.DB.Model(&models.Product{}).
+	baseQuery := database.DB.Model(&models.Product{}).
 		Where("company_id = ?", companyID).
 		Preload("Category").Preload("SubCategory").Preload("Brand").Preload("BaseUnit").
 		Preload("Conversions", "deleted_at IS NULL").Preload("Conversions.FromUnit"). // untuk tampilan stok dalam Box + satuan terkecil
 		Preload("Supplier").Preload("StockBalances", "warehouse_id IN (?)", viewWarehouseIDs(c))
 
 	if c.Query("include_prices") == "true" {
-		query = query.Preload("Prices", "deleted_at IS NULL")
+		baseQuery = baseQuery.Preload("Prices", "deleted_at IS NULL")
 	}
 
-	if search != "" {
-		query = query.Where("name ILIKE ? OR code ILIKE ? OR barcode ILIKE ? OR sku ILIKE ?", "%"+search+"%", "%"+search+"%", "%"+search+"%", "%"+search+"%")
-	}
 	if keyword2 := strings.TrimSpace(c.Query("keyword2")); keyword2 != "" {
 		like := "%" + keyword2 + "%"
-		query = query.Where(`(
+		baseQuery = baseQuery.Where(`(
 			rack ILIKE ? OR
 			EXISTS (SELECT 1 FROM unit_racks ur WHERE ur.product_id = products.id AND ur.deleted_at IS NULL AND ur.rack ILIKE ?) OR
 			EXISTS (SELECT 1 FROM categories cat WHERE cat.id = products.category_id AND cat.deleted_at IS NULL AND cat.name ILIKE ?) OR
@@ -111,21 +109,21 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 		)`, like, like, like, like, like, like, like)
 	}
 	if categoryID != "" && categoryID != "ALL" && categoryID != "Semua" {
-		query = query.Where("category_id = ?", categoryID)
+		baseQuery = baseQuery.Where("category_id = ?", categoryID)
 	}
 	if brandID != "" && brandID != "ALL" && brandID != "Semua" {
-		query = query.Where("brand_id = ?", brandID)
+		baseQuery = baseQuery.Where("brand_id = ?", brandID)
 	}
 	if prodType != "" && prodType != "ALL" && prodType != "Semua" {
-		query = query.Where("type = ?", prodType)
+		baseQuery = baseQuery.Where("type = ?", prodType)
 	}
 	if rack != "" {
-		query = query.Where("rack ILIKE ?", "%"+rack+"%")
+		baseQuery = baseQuery.Where("rack ILIKE ?", "%"+rack+"%")
 	}
 	if discontinued == "true" {
-		query = query.Where("sales_status IN ('TIDAK_DIJUAL', 'BISA_BELI_TIDAK_DIJUAL')")
+		baseQuery = baseQuery.Where("sales_status IN ('TIDAK_DIJUAL', 'BISA_BELI_TIDAK_DIJUAL')")
 	} else if discontinued == "false" {
-		query = query.Where("sales_status = 'MASIH_DIJUAL'")
+		baseQuery = baseQuery.Where("sales_status = 'MASIH_DIJUAL'")
 	}
 
 	// Filter Regulasi Obat PBF vs Apotek
@@ -135,18 +133,18 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	targetFacility := c.Query("target_facility")
 
 	if distChannel != "" && distChannel != "ALL" && distChannel != "Semua" {
-		query = query.Where("distribution_channel = ?", distChannel)
+		baseQuery = baseQuery.Where("distribution_channel = ?", distChannel)
 	}
 	if isSoldPharmacy == "true" {
-		query = query.Where("is_sold_in_pharmacy = true AND distribution_channel != 'PBF_ONLY'")
+		baseQuery = baseQuery.Where("is_sold_in_pharmacy = true AND distribution_channel != 'PBF_ONLY'")
 	} else if isSoldPharmacy == "false" {
-		query = query.Where("is_sold_in_pharmacy = false OR distribution_channel = 'PBF_ONLY'")
+		baseQuery = baseQuery.Where("is_sold_in_pharmacy = false OR distribution_channel = 'PBF_ONLY'")
 	}
 	if drugClass != "" && drugClass != "ALL" && drugClass != "Semua" {
-		query = query.Where("drug_classification = ?", drugClass)
+		baseQuery = baseQuery.Where("drug_classification = ?", drugClass)
 	}
 	if strings.ToLower(targetFacility) == "apotek" {
-		query = query.Where("is_sold_in_pharmacy = true AND distribution_channel != 'PBF_ONLY'")
+		baseQuery = baseQuery.Where("is_sold_in_pharmacy = true AND distribution_channel != 'PBF_ONLY'")
 	}
 
 	// Filter Khusus Penjualan Kasir Retail OTC:
@@ -154,12 +152,26 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	// Obat Keras hanya tampil di unit Apotek (wajib unggah resep). Narkotika, Psikotropika, Prekursor, OOT, dan Khusus RS TIDAK DITAMPILKAN.
 	retailOnly := c.Query("retail_only")
 	if retailOnly == "true" {
-		query = query.Where("is_sold_in_pharmacy = true AND distribution_channel != 'PBF_ONLY' AND sales_status = 'MASIH_DIJUAL'")
+		baseQuery = baseQuery.Where("is_sold_in_pharmacy = true AND distribution_channel != 'PBF_ONLY' AND sales_status = 'MASIH_DIJUAL'")
 		classes := []string{"OBAT_BEBAS", "OBAT_BEBAS_TERBATAS", "ALKES", "LAINNYA", "BEBAS", "BEBAS_TERBATAS"}
 		if isApotekCompany(database.DB, c.MustGet("company_id").(uuid.UUID)) {
 			classes = append(classes, "OBAT_KERAS", "KERAS") // dijual kasir apotek dengan unggah resep
 		}
-		query = query.Where("drug_classification IN ?", classes)
+		baseQuery = baseQuery.Where("drug_classification IN ?", classes)
+	}
+
+	kw := strings.TrimSpace(search)
+	kwRunes := []rune(strings.ToLower(kw))
+	useAlpha := c.Query("fallback_alpha") == "true"
+
+	query := baseQuery.Session(&gorm.Session{})
+	if kw != "" {
+		if useAlpha && len(kwRunes) == 1 {
+			// 1 huruf: tampilkan berdasarkan huruf pertama
+			query = query.Where("LOWER(TRIM(name)) LIKE ?", string(kwRunes)+"%")
+		} else {
+			query = query.Where("name ILIKE ? OR code ILIKE ? OR barcode ILIKE ? OR sku ILIKE ?", "%"+kw+"%", "%"+kw+"%", "%"+kw+"%", "%"+kw+"%")
+		}
 	}
 
 	// Order by clause
@@ -170,7 +182,7 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	orderClause := "code " + direction
 	switch strings.ToLower(sortBy) {
 	case "name":
-		orderClause = "name " + direction
+		orderClause = "LOWER(TRIM(name)) " + direction + ", name " + direction
 	case "purchase_price":
 		orderClause = "purchase_price " + direction
 	case "selling_price":
@@ -187,9 +199,26 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 
 	var total int64
 	query.Count(&total)
+	if total == 0 && useAlpha && len(kwRunes) == 1 {
+		query, total = alphaFallbackProductQuery(baseQuery, string(kwRunes[:1]))
+		orderClause = "LOWER(TRIM(name)) ASC, name ASC"
+	}
 
 	var products []models.Product
-	query.Preload("Images").Offset((page - 1) * pageSize).Limit(pageSize).Order(orderClause).Find(&products)
+	qFind := query.Preload("Images").Offset((page - 1) * pageSize).Limit(pageSize)
+	if useAlpha && len(kwRunes) > 0 {
+		prefix := string(kwRunes) + "%"
+		firstPrefix := string(kwRunes[:1]) + "%"
+		qFind = qFind.Clauses(clause.OrderBy{
+			Expression: clause.Expr{
+				SQL:  "CASE WHEN LOWER(TRIM(name)) LIKE ? THEN 0 WHEN LOWER(TRIM(name)) LIKE ? THEN 1 ELSE 2 END ASC, " + orderClause,
+				Vars: []interface{}{prefix, firstPrefix},
+			},
+		})
+	} else {
+		qFind = qFind.Order(orderClause)
+	}
+	qFind.Find(&products)
 
 	ids := make([]uuid.UUID, 0, len(products))
 	for _, p := range products {
@@ -287,6 +316,24 @@ func (h *MasterHandler) GetProducts(c *gin.Context) {
 	}
 
 	utils.SendPaginated(c, "Daftar produk", products, total, page, pageSize)
+}
+
+// alphaFallbackProductQuery menampilkan item obat berdasarkan huruf pertama (atau abjad terdekat bila kosong).
+func alphaFallbackProductQuery(base *gorm.DB, firstChar string) (*gorm.DB, int64) {
+	var total int64
+	qPrefix := base.Session(&gorm.Session{}).Where("LOWER(TRIM(name)) LIKE ?", firstChar+"%")
+	qPrefix.Count(&total)
+	if total > 0 {
+		return qPrefix, total
+	}
+	qGe := base.Session(&gorm.Session{}).Where("LOWER(TRIM(name)) >= ?", firstChar)
+	qGe.Count(&total)
+	if total > 0 {
+		return qGe, total
+	}
+	qAll := base.Session(&gorm.Session{})
+	qAll.Count(&total)
+	return qAll, total
 }
 
 func (h *MasterHandler) GetProductByID(c *gin.Context) {

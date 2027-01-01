@@ -19,7 +19,7 @@ import { useAuthStore } from "@/lib/auth-store";
 import { CariObatSalesModal } from "./CariObatSalesModal";
 import { CariPelangganModal } from "./CariPelangganModal";
 import { DetailItemSalesModal } from "./DetailItemSalesModal";
-import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
+import { InlineItemSearchRow, focusInlineItemSearch, focusRowQty, focusRowUnitOrNext } from "@/components/common/InlineItemSearchRow";
 import { FakturPenjualanDotMatrixModal } from "./FakturPenjualanDotMatrixModal";
 import { StrukKasirThermalModal } from "./StrukKasirThermalModal";
 import { RiwayatPembayaranSalesModal } from "./RiwayatPembayaranSalesModal";
@@ -650,6 +650,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       cur.markup_percent = configuredMargin;
       setItems(updated);
       setSelectedRowIndex(existingIndex);
+      focusRowQty(existingIndex);
     } else {
       const newRow: SalesInvoiceItemRow = {
         product_id: prod.id,
@@ -682,6 +683,7 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
       const newItems = [...items, newRow];
       setItems(newItems);
       setSelectedRowIndex(newItems.length - 1);
+      focusRowQty(newItems.length - 1);
     }
   };
 
@@ -1510,11 +1512,18 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                         <input
                           type="number"
                           min={1}
+                          data-row-qty={idx}
                           value={row.qty}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) =>
                             handleUpdateItem(idx, "qty", Math.max(1, parseFloat(e.target.value) || 1))
                           }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              focusRowUnitOrNext(idx);
+                            }
+                          }}
                           className={`w-14 h-5 px-1 border rounded text-right text-[11px] focus:outline-none ${
                             stockLimit.isOver(row, idx)
                               ? "border-rose-500 bg-rose-50 text-rose-700 font-bold"
@@ -1531,7 +1540,14 @@ export const SalesInvoiceForm: React.FC<SalesInvoiceFormProps> = ({
                         {mode !== "CASHIER" && !row.tebus_murah_id && stockLimit.unitOptions(row.product_id).length > 1 ? (
                           <select
                             value={row.unit_id}
+                            data-row-unit={idx}
                             onChange={(e) => handleChangeUnit(idx, e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                focusInlineItemSearch();
+                              }
+                            }}
                             title="Pilih satuan jual. Stok, harga, dan rak yang dikurangi mengikuti satuan ini."
                             className="h-5 max-w-[110px] px-0.5 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-sky-500"
                           >

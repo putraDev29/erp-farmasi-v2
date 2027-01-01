@@ -12,6 +12,38 @@ interface InlineItemSearchRowProps {
   onOpenModal: (initialKeyword: string) => void;
 }
 
+/** Fokus ke input cari item di baris kosong paling bawah. */
+export function focusInlineItemSearch() {
+  setTimeout(() => {
+    const el = document.querySelector<HTMLInputElement>('[data-inline-item-search="true"]:not(:disabled)');
+    if (el) {
+      el.focus();
+      el.select();
+    }
+  }, 40);
+}
+
+/** Fokus dan blok (select) kolom jumlah pada baris tertentu setelah item dipilih. */
+export function focusRowQty(rowIdx: number) {
+  setTimeout(() => {
+    const el = document.querySelector<HTMLInputElement>(`[data-row-qty="${rowIdx}"]:not(:disabled)`);
+    if (el) {
+      el.focus();
+      el.select();
+    }
+  }, 60);
+}
+
+/** Fokus ke kolom satuan pada baris tertentu; jika tidak ada dropdown satuan, langsung fokus ke baris item berikutnya. */
+export function focusRowUnitOrNext(rowIdx: number) {
+  const sel = document.querySelector<HTMLSelectElement>(`[data-row-unit="${rowIdx}"]:not(:disabled)`);
+  if (sel) {
+    sel.focus();
+  } else {
+    focusInlineItemSearch();
+  }
+}
+
 export const InlineItemSearchRow: React.FC<InlineItemSearchRowProps> = ({
   rowNumber,
   leadingCells = 0,
@@ -54,6 +86,7 @@ export const InlineItemSearchRow: React.FC<InlineItemSearchRowProps> = ({
       <td className="py-0.5 px-1.5 border-r border-slate-200 min-w-[210px]">
         <input
           type="text"
+          data-inline-item-search="true"
           value={val}
           placeholder={placeholder}
           onClick={(e) => e.stopPropagation()}
@@ -68,7 +101,7 @@ export const InlineItemSearchRow: React.FC<InlineItemSearchRowProps> = ({
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === "ArrowDown") {
+            if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "PageDown") {
               e.preventDefault();
               triggerOpen(val);
             } else if (e.key === "Escape") {

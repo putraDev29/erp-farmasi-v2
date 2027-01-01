@@ -19,7 +19,7 @@ import { useAuthStore } from "@/lib/auth-store";
 import { CariObatSalesModal } from "./CariObatSalesModal";
 import { CariPelangganModal } from "./CariPelangganModal";
 import { DetailItemSalesModal } from "./DetailItemSalesModal";
-import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
+import { InlineItemSearchRow, focusInlineItemSearch, focusRowQty, focusRowUnitOrNext } from "@/components/common/InlineItemSearchRow";
 import { PilihBatchEDModal } from "./PilihBatchEDModal";
 import { useStockLimit } from "@/lib/sellableStock";
 import PbfDocumentUpload from "@/components/common/PbfDocumentUpload";
@@ -571,6 +571,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
       cur.margin_profit = margin;
       setItems(updated);
       setSelectedRowIndex(existingIndex);
+      focusRowQty(existingIndex);
     } else {
       const newRow: SalesOrderItemRow = {
         product_id: prod.id,
@@ -601,6 +602,7 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
       const newItems = [...items, newRow];
       setItems(newItems);
       setSelectedRowIndex(newItems.length - 1);
+      focusRowQty(newItems.length - 1);
     }
   };
 
@@ -1292,11 +1294,18 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                         <input
                           type="number"
                           min={1}
+                          data-row-qty={idx}
                           value={row.qty}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) =>
                             handleUpdateItem(idx, "qty", Math.max(1, parseFloat(e.target.value) || 1))
                           }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              focusRowUnitOrNext(idx);
+                            }
+                          }}
                           className={`w-14 h-5 px-1 border rounded text-right text-[11px] focus:outline-none ${
                             stockLimit.isOver(row, idx)
                               ? "border-rose-500 bg-rose-50 text-rose-700 font-bold"
@@ -1316,6 +1325,8 @@ export const SalesOrderForm: React.FC<SalesOrderFormProps> = ({
                           name={row.unit_name}
                           disabled={isCompleted}
                           onPick={(u) => handleChangeUnit(idx, u)}
+                          rowIndex={idx}
+                          onEnterKey={focusInlineItemSearch}
                         />
                       </td>
                       {/* Batch & ED Selector (Auto FEFO / Pilih ED) */}

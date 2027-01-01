@@ -1,9 +1,10 @@
-﻿"use client";
+"use client";
 
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { X, Calendar, Layers, CheckCircle2, Sparkles, AlertTriangle, Loader2 } from "lucide-react";
 import { api, formatDate , formatDateOnly } from "@/lib/api";
+import { useModalKeyboardNav } from "@/components/common/useModalKeyboardNav";
 
 export interface SelectedBatchOption {
   batch_mode: "FEFO" | "MANUAL";
@@ -48,11 +49,29 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
     },
   });
 
-  if (!isOpen) return null;
-
   const today = new Date();
   // Pada tanggal ED-nya obat masih boleh dijual
   const isExpiredED = (edStr?: string) => !!edStr && new Date(edStr).toLocaleDateString("en-CA") < today.toLocaleDateString("en-CA");
+
+  const { activeIndex, setActiveIndex } = useModalKeyboardNav({
+    isOpen,
+    items: batches,
+    onConfirm: (b: any) => {
+      const held = b.quarantine_qty > 0 && b.current_qty - b.quarantine_qty <= 0;
+      if (isExpiredED(b.expired_date) || held) return;
+      const edIso = b.expired_date ? new Date(b.expired_date).toISOString().split("T")[0] : "";
+      onSelect({
+        batch_mode: "MANUAL",
+        batch_number: b.batch_number,
+        expired_date: edIso,
+        available_qty: Number(b.current_qty) || 0,
+      });
+      onClose();
+    },
+    onClose,
+  });
+
+  if (!isOpen) return null;
   const getEdStatus = (edStr?: string) => {
     if (!edStr) return { label: "-", color: "text-slate-500 bg-slate-100" };
     const ed = new Date(edStr);
@@ -186,7 +205,11 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                       return (
                         <tr
                           key={b.id || idx}
-                          onClick={() => !expired && setSelectedBatchKey(b.batch_number)}
+                          data-kbd-row={idx}
+                          onClick={() => {
+                            setActiveIndex(idx);
+                            if (!expired) setSelectedBatchKey(b.batch_number);
+                          }}
                           onDoubleClick={() => {
                             if (expired) return;
                             onSelect({
@@ -198,8 +221,8 @@ export const PilihBatchEDModal: React.FC<PilihBatchEDModalProps> = ({
                             onClose();
                           }}
                           className={`transition ${expired ? "opacity-60 cursor-not-allowed" : "cursor-pointer"} ${
-                            isCurrent || isSelected
-                              ? "bg-sky-50 font-semibold"
+                            activeIndex === idx || isCurrent || isSelected
+                              ? "bg-sky-50 font-semibold ring-1 ring-inset ring-sky-300"
                               : "hover:bg-slate-50"
                           }`}
                         >

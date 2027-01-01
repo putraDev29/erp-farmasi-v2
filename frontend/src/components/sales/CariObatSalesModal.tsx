@@ -60,7 +60,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
   const [distributionFilter, setDistributionFilter] = useState<string>(
     saleType === "APOTEK" ? "APOTEK_ELIGIBLE" : "ALL"
   );
-  const [sortBy, setSortBy] = useState("code");
+  const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const pageSize = 20;
@@ -155,6 +155,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
 
       params.append("sort_by", sortBy);
       params.append("sort_dir", sortDir);
+      params.append("fallback_alpha", "true");
 
       const res = await api.get(`/products?${params.toString()}`);
       return res.data?.data || { items: [], total: 0 };
@@ -250,14 +251,15 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
         onClose();
         return;
       }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const isDown = e.key === "ArrowDown" || e.key === "PageDown";
+      const isUp = e.key === "ArrowUp" || e.key === "PageUp";
+      if (isDown || isUp) {
         if (tag === "SELECT" || items.length === 0) return;
         e.preventDefault();
         const idx = items.findIndex((it) => it.id === selectedProduct?.id);
-        const next =
-          e.key === "ArrowDown"
-            ? Math.min(items.length - 1, idx + 1)
-            : Math.max(0, idx < 0 ? 0 : idx - 1);
+        const next = isDown
+          ? Math.min(items.length - 1, idx + 1)
+          : Math.max(0, idx < 0 ? 0 : idx - 1);
         setSelectedProduct(items[next]);
         document
           .querySelector(`[data-cari-obat-row="${items[next].id}"]`)
@@ -390,7 +392,7 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-2xs flex items-center justify-center p-2 sm:p-4 select-none">
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-7xl max-h-[96vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-xs">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-7xl h-[92vh] max-h-[96vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-xs">
         {/* Title Bar - ApotekPro Green Theme */}
         <div className="px-4 py-2.5 bg-[#00c875] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
@@ -428,7 +430,10 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
                 type="text"
                 autoFocus
                 value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
+                onChange={(e) => {
+                  setKeyword(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Cari kode, barcode, nama... (Enter = pilih)"
                 className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
               />

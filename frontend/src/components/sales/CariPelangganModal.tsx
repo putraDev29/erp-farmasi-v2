@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, X, Check, User, Phone, MapPin, Building2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useModalKeyboardNav } from "@/components/common/useModalKeyboardNav";
 
 interface CariPelangganModalProps {
   isOpen: boolean;
@@ -30,14 +31,21 @@ export const CariPelangganModal: React.FC<CariPelangganModalProps> = ({
     enabled: isOpen,
   });
 
-  if (!isOpen) return null;
-
   const handleSelect = (c: any) => {
     onSelect(c);
     onClose();
   };
 
-  const selectedCustomer = customers.find((c: any) => c.id === highlightedId);
+  const { activeIndex, setActiveIndex } = useModalKeyboardNav({
+    isOpen,
+    items: customers,
+    onConfirm: (c: any) => handleSelect(c),
+    onClose,
+  });
+
+  if (!isOpen) return null;
+
+  const selectedCustomer = customers[activeIndex] || customers.find((c: any) => c.id === highlightedId);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-3 sm:p-4">
@@ -108,12 +116,16 @@ export const CariPelangganModal: React.FC<CariPelangganModalProps> = ({
                   </td>
                 </tr>
               ) : (
-                customers.map((c: any) => {
-                  const isChosen = highlightedId === c.id;
+                customers.map((c: any, idx: number) => {
+                  const isChosen = activeIndex === idx || (activeIndex < 0 && highlightedId === c.id);
                   return (
                     <tr
                       key={c.id}
-                      onClick={() => setHighlightedId(c.id)}
+                      data-kbd-row={idx}
+                      onClick={() => {
+                        setActiveIndex(idx);
+                        setHighlightedId(c.id);
+                      }}
                       onDoubleClick={() => handleSelect(c)}
                       className={`cursor-pointer transition ${
                         isChosen

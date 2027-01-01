@@ -94,9 +94,10 @@ export function CheapestPricePopup({
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
-      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && tag !== "SELECT") {
+      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "PageDown" || e.key === "PageUp") && tag !== "SELECT") {
         e.preventDefault();
-        const next = e.key === "ArrowDown" ? Math.min(shown.length - 1, sel + 1) : Math.max(minActive, sel - 1);
+        const isDown = e.key === "ArrowDown" || e.key === "PageDown";
+        const next = isDown ? Math.min(shown.length - 1, sel + 1) : Math.max(minActive, sel - 1);
         setActive(next);
         document.querySelector(`[data-cheapest-row="${next}"]`)?.scrollIntoView({ block: "nearest" });
       } else if (e.key === "Enter" && tag !== "SELECT" && tag !== "BUTTON") {

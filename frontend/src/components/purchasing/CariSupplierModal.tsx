@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, X, Check, Building2, Phone, MapPin } from "lucide-react";
 import { api } from "@/lib/api";
+import { useModalKeyboardNav } from "@/components/common/useModalKeyboardNav";
 
 interface CariSupplierModalProps {
   isOpen: boolean;
@@ -30,12 +31,19 @@ export const CariSupplierModal: React.FC<CariSupplierModalProps> = ({
     enabled: isOpen,
   });
 
-  if (!isOpen) return null;
-
   const handleSelect = (s: any) => {
     onSelect(s);
     onClose();
   };
+
+  const { activeIndex, setActiveIndex } = useModalKeyboardNav({
+    isOpen,
+    items: suppliers,
+    onConfirm: (s: any) => handleSelect(s),
+    onClose,
+  });
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-3 sm:p-4">
@@ -107,12 +115,16 @@ export const CariSupplierModal: React.FC<CariSupplierModalProps> = ({
                   </td>
                 </tr>
               ) : (
-                suppliers.map((s: any) => {
-                  const isChosen = highlightedId === s.id;
+                suppliers.map((s: any, idx: number) => {
+                  const isChosen = activeIndex === idx || (activeIndex < 0 && highlightedId === s.id);
                   return (
                     <tr
                       key={s.id}
-                      onClick={() => setHighlightedId(s.id)}
+                      data-kbd-row={idx}
+                      onClick={() => {
+                        setActiveIndex(idx);
+                        setHighlightedId(s.id);
+                      }}
                       onDoubleClick={() => handleSelect(s)}
                       className={`cursor-pointer transition ${
                         isChosen

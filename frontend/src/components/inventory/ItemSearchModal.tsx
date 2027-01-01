@@ -11,6 +11,7 @@ import {
   Check,
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
+import { useModalKeyboardNav } from "@/components/common/useModalKeyboardNav";
 
 interface ItemSearchModalProps {
   isOpen: boolean;
@@ -28,7 +29,7 @@ export default function ItemSearchModal({
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedBrand, setSelectedBrand] = useState("all");
   const [shelf, setShelf] = useState("");
-  const [sortBy, setSortBy] = useState("Kode Item");
+  const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [page, setPage] = useState(1);
@@ -51,6 +52,9 @@ export default function ItemSearchModal({
       if (selectedWarehouse && selectedWarehouse !== "all") params.append("warehouse_id", selectedWarehouse);
       if (selectedCategory && selectedCategory !== "all") params.append("category_id", selectedCategory);
       if (selectedBrand && selectedBrand !== "all") params.append("brand_id", selectedBrand);
+      params.append("sort_by", sortBy);
+      params.append("sort_dir", sortDir);
+      params.append("fallback_alpha", "true");
       params.append("page_size", "200");
 
       const res = await api.get(`/products?${params.toString()}`);
@@ -86,8 +90,6 @@ export default function ItemSearchModal({
     enabled: isOpen,
   });
 
-  if (!isOpen) return null;
-
   const products = productsData || [];
   const filteredProducts = products.filter((p: any) => {
     if (shelf && !p.rack?.toLowerCase().includes(shelf.toLowerCase())) return false;
@@ -96,6 +98,19 @@ export default function ItemSearchModal({
 
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
   const paginated = filteredProducts.slice((page - 1) * pageSize, page * pageSize);
+
+  const { activeIndex, setActiveIndex } = useModalKeyboardNav({
+    isOpen,
+    items: paginated,
+    onConfirm: (p: any) => {
+      const checked = filteredProducts.filter((x: any) => selectedIds[x.id]);
+      onSelect(checked.length > 0 ? checked : [p]);
+      onClose();
+    },
+    onClose,
+  });
+
+  if (!isOpen) return null;
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => ({
@@ -164,7 +179,7 @@ export default function ItemSearchModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-2 sm:p-4 select-none">
-      <div className="bg-white rounded-lg shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col border border-slate-300 overflow-hidden text-[11px]">
+      <div className="bg-white rounded-lg shadow-2xl w-full max-w-6xl h-[92vh] max-h-[92vh] flex flex-col border border-slate-300 overflow-hidden text-[11px]">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 border-b border-slate-300">
           <h2 className="text-xs font-bold text-slate-800">Cari Item...</h2>
@@ -186,7 +201,10 @@ export default function ItemSearchModal({
               <input
                 type="text"
                 value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
+                onChange={(e) => {
+                  setKeyword(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Kode / nama item..."
                 className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] focus:outline-none focus:border-emerald-500"
               />
@@ -268,9 +286,9 @@ export default function ItemSearchModal({
                   onChange={(e) => setSortBy(e.target.value)}
                   className="w-full h-6 px-2 border border-slate-300 rounded text-[11px] bg-white focus:outline-none focus:border-emerald-500"
                 >
-                  <option value="Kode Item">Kode Item</option>
-                  <option value="Nama Item">Nama Item</option>
-                  <option value="Harga">Harga</option>
+                  <option value="code">Kode Item</option>
+                  <option value="name">Nama Item</option>
+                  <option value="selling_price">Harga</option>
                 </select>
                 <button
                   type="button"
@@ -332,14 +350,23 @@ export default function ItemSearchModal({
                   </td>
                 </tr>
               ) : (
-                paginated.map((p: any) => {
+                paginated.map((p: any, idx: number) => {
                   const isChecked = !!selectedIds[p.id];
+                  const isFocused = activeIndex === idx;
                   return (
                     <tr
                       key={p.id}
-                      onClick={() => toggleSelect(p.id)}
+                      data-kbd-row={idx}
+                      onClick={() => {
+                        setActiveIndex(idx);
+                        toggleSelect(p.id);
+                      }}
                       className={`border-b border-slate-200 cursor-pointer transition ${
-                        isChecked ? "bg-amber-100" : "hover:bg-slate-50"
+                        isChecked
+                          ? "bg-amber-100"
+                          : isFocused
+                          ? "bg-sky-50 ring-1 ring-inset ring-sky-300"
+                          : "hover:bg-slate-50"
                       }`}
                     >
                       <td className="py-1 px-2 border-r border-slate-200 text-center">

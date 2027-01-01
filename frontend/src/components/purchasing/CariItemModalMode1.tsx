@@ -1,9 +1,10 @@
-﻿"use client";
+"use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, X, Check, ChevronLeft, ChevronRight, ArrowUpDown, AlertCircle } from "lucide-react";
 import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
+import { useModalKeyboardNav } from "@/components/common/useModalKeyboardNav";
 
 interface CariItemModalMode1Props {
   isOpen: boolean;
@@ -12,6 +13,7 @@ interface CariItemModalMode1Props {
   defaultWarehouseId?: string;
   defaultInvoiceNo?: string;
   supplierId?: string;
+  initialKeyword?: string;
 }
 
 export const CariItemModalMode1: React.FC<CariItemModalMode1Props> = ({
@@ -21,11 +23,18 @@ export const CariItemModalMode1: React.FC<CariItemModalMode1Props> = ({
   defaultWarehouseId = "",
   defaultInvoiceNo = "",
   supplierId = "",
+  initialKeyword = "",
 }) => {
   const [invoiceNo, setInvoiceNo] = useState(defaultInvoiceNo);
-  const [keyword, setKeyword] = useState("");
+  const [keyword, setKeyword] = useState(initialKeyword);
+
+  useEffect(() => {
+    if (isOpen) {
+      setKeyword(initialKeyword || "");
+    }
+  }, [isOpen, initialKeyword]);
   const [warehouseId, setWarehouseId] = useState(defaultWarehouseId);
-  const [sortBy, setSortBy] = useState("product_code");
+  const [sortBy, setSortBy] = useState("product_name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const pageSize = 15;
@@ -100,6 +109,34 @@ export const CariItemModalMode1: React.FC<CariItemModalMode1Props> = ({
     return processedItems.slice(start, start + pageSize);
   }, [processedItems, page, pageSize]);
 
+  const { activeIndex, setActiveIndex } = useModalKeyboardNav({
+    isOpen,
+    items: paginatedItems,
+    onConfirm: (item: any) => {
+      const checked = Object.values(selectedItemsMap);
+      if (checked.length > 0) {
+        onSelect(checked);
+        onClose();
+        return;
+      }
+      if (item.remaining_qty <= 0) return;
+      const rowKey = `${item.purchase_id}_${item.purchase_item_id || item.product_id}`;
+      onSelect([
+        {
+          ...item,
+          rowId: rowKey,
+          code: item.product_code,
+          name: item.product_name,
+          unit: item.unit_name,
+          qty: item.remaining_qty,
+          sisa_retur: item.remaining_qty,
+        },
+      ]);
+      onClose();
+    },
+    onClose,
+  });
+
   if (!isOpen) return null;
 
   const toggleSelectRow = (item: any) => {
@@ -139,7 +176,7 @@ export const CariItemModalMode1: React.FC<CariItemModalMode1Props> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-2 sm:p-4 text-xs select-none">
-      <div className="bg-white rounded-lg shadow-2xl border border-slate-300 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-lg shadow-2xl border border-slate-300 w-full max-w-5xl h-[92vh] max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-3 py-2 bg-slate-100 border-b border-slate-300 flex items-center justify-between">
           <div>
@@ -321,7 +358,7 @@ export const CariItemModalMode1: React.FC<CariItemModalMode1Props> = ({
                     </td>
                   </tr>
                 ) : (
-                  paginatedItems.map((it: any) => {
+                  paginatedItems.map((it: any, idx: number) => {
                     const rowKey = `${it.purchase_id}_${it.purchase_item_id || it.product_id}`;
                     const isSelected = !!selectedItemsMap[rowKey];
                     const isDisabled = it.remaining_qty <= 0;
@@ -329,9 +366,17 @@ export const CariItemModalMode1: React.FC<CariItemModalMode1Props> = ({
                     return (
                       <tr
                         key={rowKey}
-                        onClick={() => !isDisabled && toggleSelectRow(it)}
+                        data-kbd-row={idx}
+                        onClick={() => {
+                          setActiveIndex(idx);
+                          if (!isDisabled) toggleSelectRow(it);
+                        }}
                         className={`cursor-pointer transition hover:bg-sky-50/60 ${
-                          isSelected ? "bg-sky-100/70 font-semibold text-sky-900" : ""
+                          isSelected
+                            ? "bg-sky-100/70 font-semibold text-sky-900"
+                            : activeIndex === idx
+                            ? "bg-sky-50 ring-1 ring-inset ring-sky-300"
+                            : ""
                         } ${isDisabled ? "opacity-50 cursor-not-allowed bg-slate-50" : ""}`}
                       >
                         <td className="py-1 px-1.5 text-center">

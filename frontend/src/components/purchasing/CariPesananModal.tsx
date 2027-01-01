@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, X, Check, ShoppingCart, Calendar, Building2 } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { useModalKeyboardNav } from "@/components/common/useModalKeyboardNav";
 
 interface CariPesananModalProps {
   isOpen: boolean;
@@ -33,12 +34,19 @@ export const CariPesananModal: React.FC<CariPesananModalProps> = ({
     enabled: isOpen,
   });
 
-  if (!isOpen) return null;
-
   const handleSelect = (po: any) => {
     onSelect(po);
     onClose();
   };
+
+  const { activeIndex, setActiveIndex } = useModalKeyboardNav({
+    isOpen,
+    items: pos,
+    onConfirm: (po: any) => handleSelect(po),
+    onClose,
+  });
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-3 sm:p-4">
@@ -102,12 +110,16 @@ export const CariPesananModal: React.FC<CariPesananModalProps> = ({
                   </td>
                 </tr>
               ) : (
-                pos.map((po: any) => {
-                  const isHighlighted = highlightedId === po.id;
+                pos.map((po: any, idx: number) => {
+                  const isHighlighted = activeIndex === idx || (activeIndex < 0 && highlightedId === po.id);
                   return (
                     <tr
                       key={po.id}
-                      onClick={() => setHighlightedId(po.id)}
+                      data-kbd-row={idx}
+                      onClick={() => {
+                        setActiveIndex(idx);
+                        setHighlightedId(po.id);
+                      }}
                       onDoubleClick={() => handleSelect(po)}
                       className={`cursor-pointer transition-colors h-7 border-b border-slate-100 ${
                         isHighlighted

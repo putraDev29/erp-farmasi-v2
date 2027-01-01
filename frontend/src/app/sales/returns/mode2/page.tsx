@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useGoBack } from "@/lib/navigation";
 import { SelectedItemImage } from "@/components/common/SelectedItemImage";
@@ -11,6 +11,7 @@ import { api, formatCurrency, formatDate , formatDateOnly } from "@/lib/api";
 import { FormWeight } from "@/components/common/Weight";
 import { CariPelangganModal } from "@/components/sales/CariPelangganModal";
 import { CariObatSalesModal } from "@/components/sales/CariObatSalesModal";
+import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
 
 export interface SalesReturnItemMode2Row {
   rowId: string;
@@ -39,6 +40,7 @@ export default function SalesReturnMode2Page() {
 
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [isItemModalOpen, setIsItemModalOpen] = useState(false);
+  const [itemSearchKeyword, setItemSearchKeyword] = useState("");
 
   const [returnNo, setReturnNo] = useState("Auto");
   const [returnDate] = useState(() => {
@@ -646,6 +648,15 @@ export default function SalesReturnMode2Page() {
                     );
                   })
                 )}
+                <InlineItemSearchRow
+                  rowNumber={items.length + 1}
+                  leadingCells={1}
+                  trailingCells={9}
+                  onOpenModal={(kw) => {
+                    setItemSearchKeyword(kw);
+                    setIsItemModalOpen(true);
+                  }}
+                />
               </tbody>
             </table>
           </div>
@@ -765,9 +776,10 @@ export default function SalesReturnMode2Page() {
 
       <CariObatSalesModal
         isOpen={isItemModalOpen}
-        onClose={() => setIsItemModalOpen(false)}
+        onClose={() => { setIsItemModalOpen(false); setItemSearchKeyword(""); }}
         onSelect={handleSelectItemFromModal}
         warehouseId={warehouseId}
+        initialKeyword={itemSearchKeyword}
       />
     </div>
   );

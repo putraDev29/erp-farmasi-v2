@@ -15,7 +15,7 @@ import { CariSupplierModal } from "./CariSupplierModal";
 import { CariItemModal } from "./CariItemModal";
 import { IncludeBiayaModal } from "./IncludeBiayaModal";
 import { DetailItemModal } from "./DetailItemModal";
-import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
+import { InlineItemSearchRow, focusInlineItemSearch, focusRowQty, focusRowUnitOrNext } from "@/components/common/InlineItemSearchRow";
 import { AlokasiSupplierModal, SupplierAllocationRow } from "./AlokasiSupplierModal";
 import { TerimaBarangPOModal } from "./TerimaBarangPOModal";
 import { DokumenSPModal } from "./DokumenSPModal";
@@ -600,6 +600,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       updated[existingIndex].line_total = baseTotal - discAmt;
       setItems(updated);
       setSelectedRowIndex(existingIndex);
+      focusRowQty(existingIndex);
       // Item yang sudah ada di daftar juga tetap bisa memilih harga termurah
       if (!updated[existingIndex].is_fulfilled) showCheapest(existingIndex, updated[existingIndex]);
     } else {
@@ -627,6 +628,7 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       };
       setItems([...items, newItem]);
       setSelectedRowIndex(items.length);
+      focusRowQty(items.length);
       showCheapest(items.length, newItem);
     }
   };
@@ -1596,8 +1598,34 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                         <td className="py-0.5 px-2 border-r border-slate-200 text-slate-700">
                           {it.brand_name}
                         </td>
-                        <td className="py-0.5 px-2 border-r border-slate-200 text-right font-mono font-bold text-slate-900">
-                          {it.qty.toFixed(2)}
+                        <td className="py-0.5 px-1 border-r border-slate-200 text-right font-mono font-bold text-slate-900">
+                          <input
+                            type="number"
+                            min={1}
+                            step="any"
+                            data-row-qty={idx}
+                            disabled={isCompleted || Boolean(it.is_fulfilled)}
+                            value={it.qty}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              const q = Math.max(1, parseFloat(e.target.value) || 1);
+                              setItems((prev) =>
+                                prev.map((row, rIdx) => {
+                                  if (rIdx !== idx) return row;
+                                  const base = q * row.unit_price;
+                                  const disc = (base * (row.discount_percent || 0)) / 100;
+                                  return { ...row, qty: q, line_total: Math.max(0, base - disc) };
+                                })
+                              );
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                focusRowUnitOrNext(idx);
+                              }
+                            }}
+                            className="w-16 h-5 px-1 border border-slate-300 rounded text-right text-[11px] font-bold bg-white focus:outline-none focus:border-sky-500 disabled:bg-transparent disabled:border-transparent"
+                          />
                         </td>
                         <td className="py-0.5 px-2 border-r border-slate-200 text-right font-mono text-slate-500">
                           {it.received_qty.toFixed(2)}
@@ -1625,6 +1653,8 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
                             name={it.unit_name}
                             disabled={isCompleted || Boolean(it.is_fulfilled)}
                             onPick={(u) => handleChangeUnit(idx, u)}
+                            rowIndex={idx}
+                            onEnterKey={focusInlineItemSearch}
                           />
                         </td>
                         <td className="py-0.5 px-1 border-r border-slate-200 text-right font-mono text-slate-800">

@@ -47,7 +47,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
   const [rackFilter, setRackFilter] = useState("");
   const [itemChoice, setItemChoice] = useState("Semua Data");
   const [filterSupplierCode, setFilterSupplierCode] = useState(supplierCode);
-  const [sortBy, setSortBy] = useState("code");
+  const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const pageSize = 20;
@@ -125,6 +125,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
       if (itemChoice === "Dibawah Stok Minimum") params.append("low_stock", "true");
       params.append("sort_by", sortBy);
       params.append("sort_dir", sortDir);
+      params.append("fallback_alpha", "true");
       if (spClass) {
         params.append("drug_classification", spClass);
       }
@@ -209,14 +210,15 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
         onClose();
         return;
       }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const isDown = e.key === "ArrowDown" || e.key === "PageDown";
+      const isUp = e.key === "ArrowUp" || e.key === "PageUp";
+      if (isDown || isUp) {
         if (tag === "SELECT" || items.length === 0) return;
         e.preventDefault();
         const idx = items.findIndex((it) => it.id === selectedProduct?.id);
-        const next =
-          e.key === "ArrowDown"
-            ? Math.min(items.length - 1, idx + 1)
-            : Math.max(0, idx < 0 ? 0 : idx - 1);
+        const next = isDown
+          ? Math.min(items.length - 1, idx + 1)
+          : Math.max(0, idx < 0 ? 0 : idx - 1);
         setSelectedProduct(items[next]);
         document
           .querySelector(`[data-cari-item-row="${items[next].id}"]`)
@@ -246,7 +248,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-2xs flex items-center justify-center p-2 sm:p-4">
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-7xl max-h-[96vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-xs">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-7xl h-[92vh] max-h-[96vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-xs">
         {/* Title Bar */}
         <div className="px-4 py-2 bg-[#00c875] text-white flex items-center justify-between">
           <h2 className="text-sm font-bold text-white">Cari Item...</h2>
@@ -271,7 +273,10 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
                 type="text"
                 autoFocus
                 value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
+                onChange={(e) => {
+                  setKeyword(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Cari kode, barcode, nama... (Enter = pilih)"
                 className="w-full h-6 px-2 py-0 border border-slate-300 rounded text-[11px] text-slate-800 focus:outline-none focus:border-sky-500 bg-white"
               />
@@ -473,7 +478,7 @@ export const CariItemModal: React.FC<CariItemModalProps> = ({
         </div>
 
         {/* 14-Column Table matching Screenshot 2 */}
-        <div className="overflow-x-auto overflow-y-auto max-h-[500px] flex-1 scrollbar-thin">
+        <div className="overflow-auto flex-1 min-h-0 scrollbar-thin">
           <table className="w-full text-left border-collapse text-[11px] whitespace-nowrap">
             <thead className="bg-slate-100 border-b border-slate-300 text-slate-700 font-semibold sticky top-0 z-10 shadow-2xs">
               <tr>

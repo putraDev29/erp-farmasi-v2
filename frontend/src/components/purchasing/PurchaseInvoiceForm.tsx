@@ -40,7 +40,7 @@ import { CurrencyInput } from "@/components/common/CurrencyInput";
 import { CariSupplierModal } from "./CariSupplierModal";
 import { CariItemModal } from "./CariItemModal";
 import { DetailItemModal } from "./DetailItemModal";
-import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
+import { InlineItemSearchRow, focusInlineItemSearch, focusRowQty, focusRowUnitOrNext } from "@/components/common/InlineItemSearchRow";
 import { IncludeBiayaModal } from "./IncludeBiayaModal";
 import { CariPesananModal } from "./CariPesananModal";
 import { BuktiPembayaranModal } from "./BuktiPembayaranModal";
@@ -616,6 +616,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       updated[existingIndex].line_total = baseTotal - discAmt;
       setItems(updated);
       setSelectedRowIndex(existingIndex);
+      focusRowQty(existingIndex);
     } else {
       const price = Number(product.purchase_price || 0);
       const defaultUnit =
@@ -641,6 +642,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       };
       setItems([...items, newItem]);
       setSelectedRowIndex(items.length);
+      focusRowQty(items.length);
     }
   };
 
@@ -1437,15 +1439,53 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                         <td className="py-0.5 px-2 text-right font-mono text-slate-500 border-r border-slate-200">
                           {Number(it.po_qty || 0).toFixed(2)}
                         </td>
-                        <td className="py-0.5 px-2 text-right font-mono font-semibold border-r border-slate-200 text-slate-900">
-                          {Number(it.qty || 0).toFixed(2)}
+                        <td className="py-0.5 px-1 text-right font-mono font-semibold border-r border-slate-200 text-slate-900">
+                          <input
+                            type="number"
+                            min={1}
+                            step="any"
+                            data-row-qty={idx}
+                            disabled={isVerifiedByAdmin}
+                            value={it.qty}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              const q = Math.max(1, parseFloat(e.target.value) || 1);
+                              setItems((prev) =>
+                                prev.map((row, rIdx) => {
+                                  if (rIdx !== idx) return row;
+                                  const base = q * row.unit_price;
+                                  const disc = (base * (row.discount_percent || 0)) / 100;
+                                  return {
+                                    ...row,
+                                    qty: q,
+                                    received_qty: q,
+                                    line_total: Math.max(0, base - disc),
+                                  };
+                                })
+                              );
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                focusRowUnitOrNext(idx);
+                              }
+                            }}
+                            className="w-16 h-5 px-1 border border-slate-300 rounded text-right text-[11px] font-semibold bg-white focus:outline-none focus:border-sky-500 disabled:bg-transparent disabled:border-transparent"
+                          />
                         </td>
                         <td className="py-0.5 px-1 text-center border-r border-slate-200">
                           {!isVerifiedByAdmin && unitOptionsOf(it.product_id).length > 1 ? (
                             <select
                               value={it.unit_id}
+                              data-row-unit={idx}
                               onClick={(e) => e.stopPropagation()}
                               onChange={(e) => handleChangeUnit(idx, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  focusInlineItemSearch();
+                                }
+                              }}
                               title="Pilih satuan beli. Stok masuk dan label ED mengikuti satuan ini."
                               className="h-5 max-w-[110px] px-0.5 border border-slate-300 rounded text-[10.5px] bg-white focus:outline-none focus:border-sky-500"
                             >

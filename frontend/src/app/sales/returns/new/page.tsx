@@ -21,6 +21,7 @@ import { FormWeight } from "@/components/common/Weight";
 import { CariPelangganModal } from "@/components/sales/CariPelangganModal";
 import { CariItemSalesModalMode1 } from "@/components/sales/CariItemSalesModalMode1";
 import { CariObatSalesModal } from "@/components/sales/CariObatSalesModal";
+import { InlineItemSearchRow } from "@/components/common/InlineItemSearchRow";
 
 type ReturnItemSource = "INVOICE" | "DIRECT";
 
@@ -65,6 +66,7 @@ export default function SalesReturnNewPage() {
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [isInvoiceItemModalOpen, setIsInvoiceItemModalOpen] = useState(false);
   const [isDirectItemModalOpen, setIsDirectItemModalOpen] = useState(false);
+  const [itemSearchKeyword, setItemSearchKeyword] = useState("");
 
   const [returnNo] = useState("Auto");
   const [returnDate] = useState(() => {
@@ -594,6 +596,15 @@ export default function SalesReturnNewPage() {
                     );
                   })
                 )}
+                <InlineItemSearchRow
+                  rowNumber={items.length + 1}
+                  leadingCells={1}
+                  trailingCells={9}
+                  onOpenModal={(kw) => {
+                    setItemSearchKeyword(kw);
+                    setIsDirectItemModalOpen(true);
+                  }}
+                />
               </tbody>
             </table>
           </div>
@@ -683,9 +694,10 @@ export default function SalesReturnNewPage() {
         defaultWarehouseId={warehouseId}
         customerId={selectedCustomer?.id || ""} />
 
-      <CariObatSalesModal isOpen={isDirectItemModalOpen} onClose={() => setIsDirectItemModalOpen(false)}
+      <CariObatSalesModal isOpen={isDirectItemModalOpen} onClose={() => { setIsDirectItemModalOpen(false); setItemSearchKeyword(""); }}
         onSelect={handleSelectDirectItem}
-        warehouseId={warehouseId} />
+        warehouseId={warehouseId}
+        initialKeyword={itemSearchKeyword} />
     </div>
   );
 }

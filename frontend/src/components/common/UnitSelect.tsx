@@ -11,6 +11,8 @@ export function UnitSelect({
   disabled,
   onPick,
   className = "",
+  rowIndex,
+  onEnterKey,
 }: {
   options: ProductUnitOption[];
   unitId: string;
@@ -18,13 +20,22 @@ export function UnitSelect({
   disabled?: boolean;
   onPick: (unitId: string) => void;
   className?: string;
+  rowIndex?: number;
+  onEnterKey?: () => void;
 }) {
   if (disabled || options.length < 2) return <>{name}</>;
   return (
     <select
       value={unitId}
+      data-row-unit={rowIndex}
       onClick={(e) => e.stopPropagation()}
       onChange={(e) => onPick(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && onEnterKey) {
+          e.preventDefault();
+          onEnterKey();
+        }
+      }}
       title="Pilih satuan. Stok, harga, dan rak mengikuti satuan ini."
       className={`h-5 max-w-[110px] px-0.5 border border-slate-300 rounded text-[10.5px] bg-white focus:outline-none focus:border-sky-500 ${className}`}
     >

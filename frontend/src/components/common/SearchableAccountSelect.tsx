@@ -194,19 +194,21 @@ export const SearchableAccountSelect: React.FC<SearchableAccountSelectProps> = (
 
   // Keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    const isDown = e.key === "ArrowDown" || e.key === "PageDown";
+    const isUp = e.key === "ArrowUp" || e.key === "PageUp";
     if (!isOpen) {
-      if (e.key === "Enter" || e.key === "ArrowDown" || e.key === " ") {
+      if (e.key === "Enter" || isDown || e.key === " ") {
         e.preventDefault();
         setIsOpen(true);
       }
       return;
     }
 
-    if (e.key === "ArrowDown") {
+    if (isDown) {
       e.preventDefault();
       setHighlightIndex((prev) => (prev + 1 < filteredAccounts.length ? prev + 1 : prev));
       scrollIntoView(highlightIndex + 1);
-    } else if (e.key === "ArrowUp") {
+    } else if (isUp) {
       e.preventDefault();
       setHighlightIndex((prev) => (prev - 1 >= 0 ? prev - 1 : 0));
       scrollIntoView(highlightIndex - 1);
