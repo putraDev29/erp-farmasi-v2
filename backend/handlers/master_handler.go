@@ -411,6 +411,7 @@ func productPriceError(p *models.Product) string {
 
 func (h *MasterHandler) CreateProduct(c *gin.Context) {
 	companyID := c.MustGet("company_id").(uuid.UUID)
+	userID := c.MustGet("user_id").(uuid.UUID)
 	var product models.Product
 	if err := c.ShouldBindJSON(&product); err != nil {
 		utils.SendError(c, http.StatusBadRequest, "Data produk tidak valid", err.Error())
@@ -431,6 +432,7 @@ func (h *MasterHandler) CreateProduct(c *gin.Context) {
 		return
 	}
 	product.CompanyID = companyID
+	product.UpdatedBy = &userID
 	product.DosageForm = strings.ToUpper(strings.TrimSpace(product.DosageForm))
 	if !services.ValidDosageForm(product.DosageForm) {
 		utils.SendError(c, http.StatusBadRequest, "Bentuk sediaan tidak dikenal", nil)
@@ -515,6 +517,8 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 	}
 	payload.ID = id
 	payload.CompanyID = existing.CompanyID
+	uid := c.MustGet("user_id").(uuid.UUID)
+	payload.UpdatedBy = &uid
 	payload.CreatedAt = existing.CreatedAt
 	payload.Code = strings.TrimSpace(payload.Code)
 	if payload.Code == "" {
@@ -637,6 +641,7 @@ func (h *MasterHandler) UpdateProductSellingPrice(c *gin.Context) {
 	}
 
 	companyID := c.MustGet("company_id").(uuid.UUID)
+	userID := c.MustGet("user_id").(uuid.UUID)
 	var product models.Product
 	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&product).Error; err != nil {
 		utils.SendError(c, http.StatusNotFound, "Produk tidak ditemukan", err.Error())
@@ -662,6 +667,7 @@ func (h *MasterHandler) UpdateProductSellingPrice(c *gin.Context) {
 			if err := tx.Model(&models.Product{}).Where("id = ? AND company_id = ?", id, companyID).Updates(map[string]any{
 				"selling_price":  req.SellingPrice,
 				"markup_percent": req.MarkupPercent,
+				"updated_by":     userID,
 			}).Error; err != nil {
 				return err
 			}
@@ -671,6 +677,7 @@ func (h *MasterHandler) UpdateProductSellingPrice(c *gin.Context) {
 				if err := tx.Model(&models.Product{}).Where("id = ? AND company_id = ?", id, companyID).Updates(map[string]any{
 					"selling_price":  req.SellingPrice,
 					"markup_percent": req.MarkupPercent,
+					"updated_by":     userID,
 				}).Error; err != nil {
 					return err
 				}
@@ -686,6 +693,7 @@ func (h *MasterHandler) UpdateProductSellingPrice(c *gin.Context) {
 					if err := tx.Model(&models.Product{}).Where("id = ? AND company_id = ?", id, companyID).Updates(map[string]any{
 						"selling_price":  baseSell,
 						"markup_percent": req.MarkupPercent,
+						"updated_by":     userID,
 					}).Error; err != nil {
 						return err
 					}

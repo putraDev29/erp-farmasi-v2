@@ -53,6 +53,7 @@ type Product struct {
 	Description   string     `gorm:"type:text" json:"description"`
 	Notes         string     `gorm:"type:text" json:"notes"`
 	IsActive      bool       `gorm:"default:true" json:"is_active"`
+	UpdatedBy     *uuid.UUID `gorm:"type:uuid" json:"updated_by"`
 
 	// Regulasi Farmasi BPOM & Saluran Distribusi (Apotek vs PBF / RS)
 	DistributionChannel  string `gorm:"size:30;default:'ALL';not null" json:"distribution_channel"` // ALL (Apotek & PBF), PBF_ONLY (Hanya PBF/RS), APOTEK_ONLY (Khusus Apotek)
