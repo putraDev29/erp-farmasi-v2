@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, TrendingDown, X } from "lucide-react";
 import { api, formatCurrency, formatDate } from "@/lib/api";
+import { isNavDownKey, isNavUpKey } from "@/components/common/useModalKeyboardNav";
 
 export type CheapestRow = {
   supplier_id: string;
@@ -94,9 +95,9 @@ export function CheapestPricePopup({
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
-      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "PageDown" || e.key === "PageUp") && tag !== "SELECT") {
+      } else if ((isNavDownKey(e) || isNavUpKey(e)) && tag !== "SELECT") {
         e.preventDefault();
-        const isDown = e.key === "ArrowDown" || e.key === "PageDown";
+        const isDown = isNavDownKey(e);
         const next = isDown ? Math.min(shown.length - 1, sel + 1) : Math.max(minActive, sel - 1);
         setActive(next);
         document.querySelector(`[data-cheapest-row="${next}"]`)?.scrollIntoView({ block: "nearest" });
@@ -108,8 +109,8 @@ export function CheapestPricePopup({
         else if (sel === -1 && active === -1 && onUseDefault) onUseDefault();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
 
   const field = "h-8 rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-800 focus:border-emerald-500 focus:outline-none";

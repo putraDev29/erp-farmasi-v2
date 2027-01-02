@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { Search } from "lucide-react";
+import { isNavDownKey } from "@/components/common/useModalKeyboardNav";
 
 interface InlineItemSearchRowProps {
   rowNumber: number;
@@ -101,7 +102,7 @@ export const InlineItemSearchRow: React.FC<InlineItemSearchRowProps> = ({
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "PageDown") {
+            if (e.key === "Enter" || isNavDownKey(e)) {
               e.preventDefault();
               triggerOpen(val);
             } else if (e.key === "Escape") {

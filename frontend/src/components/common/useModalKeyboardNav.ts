@@ -2,6 +2,20 @@
 
 import { useEffect, useState } from "react";
 
+/** Cek apakah tombol keyboard merupakan navigasi turun (ArrowDown / PageDown, termasuk tombol kombinasi laptop). */
+export function isNavDownKey(e: { key?: string; code?: string; keyCode?: number }) {
+  if (e.key === "ArrowDown" || e.key === "Down" || e.key === "PageDown" || e.key === "Next") return true;
+  if (e.code === "ArrowDown" || e.code === "PageDown") return true;
+  return (e.keyCode === 40 || e.keyCode === 34) && !/^[0-9]$/.test(e.key || "");
+}
+
+/** Cek apakah tombol keyboard merupakan navigasi naik (ArrowUp / PageUp, termasuk tombol kombinasi laptop). */
+export function isNavUpKey(e: { key?: string; code?: string; keyCode?: number }) {
+  if (e.key === "ArrowUp" || e.key === "Up" || e.key === "PageUp" || e.key === "Prior") return true;
+  if (e.code === "ArrowUp" || e.code === "PageUp") return true;
+  return (e.keyCode === 38 || e.keyCode === 33) && !/^[0-9]$/.test(e.key || "");
+}
+
 /**
  * Navigasi keyboard standar untuk popup/modal tabel transaksi:
  * - ArrowUp / PageUp: pindah sorotan ke baris sebelumnya
@@ -44,8 +58,8 @@ export function useModalKeyboardNav<T>({
         onClose();
         return;
       }
-      const isDown = e.key === "ArrowDown" || e.key === "PageDown";
-      const isUp = e.key === "ArrowUp" || e.key === "PageUp";
+      const isDown = isNavDownKey(e);
+      const isUp = isNavUpKey(e);
       if (isDown || isUp) {
         if ((!allowSelectTag && tag === "SELECT") || items.length === 0) return;
         e.preventDefault();
@@ -66,8 +80,8 @@ export function useModalKeyboardNav<T>({
         onConfirm(items[idx], idx);
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [isOpen, disabled, items, activeIndex, onConfirm, onClose, rowAttr, allowSelectTag]);
 
   return { activeIndex, setActiveIndex };

@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Search, ChevronDown, X, Check } from "lucide-react";
+import { isNavDownKey, isNavUpKey } from "@/components/common/useModalKeyboardNav";
 
 export interface AccountOption {
   id?: string;
@@ -194,8 +195,8 @@ export const SearchableAccountSelect: React.FC<SearchableAccountSelectProps> = (
 
   // Keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    const isDown = e.key === "ArrowDown" || e.key === "PageDown";
-    const isUp = e.key === "ArrowUp" || e.key === "PageUp";
+    const isDown = isNavDownKey(e);
+    const isUp = isNavUpKey(e);
     if (!isOpen) {
       if (e.key === "Enter" || isDown || e.key === " ") {
         e.preventDefault();

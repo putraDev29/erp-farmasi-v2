@@ -18,6 +18,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { api, formatCurrency } from "@/lib/api";
+import { isNavDownKey, isNavUpKey } from "@/components/common/useModalKeyboardNav";
 import { PilihBatchEDModal, SelectedBatchOption } from "./PilihBatchEDModal";
 import { useSPTypes, spDrugClass } from "@/lib/spTypes";
 import { useAuthStore } from "@/lib/auth-store";
@@ -251,8 +252,8 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
         onClose();
         return;
       }
-      const isDown = e.key === "ArrowDown" || e.key === "PageDown";
-      const isUp = e.key === "ArrowUp" || e.key === "PageUp";
+      const isDown = isNavDownKey(e);
+      const isUp = isNavUpKey(e);
       if (isDown || isUp) {
         if (tag === "SELECT" || items.length === 0) return;
         e.preventDefault();
@@ -276,8 +277,8 @@ export const CariObatSalesModal: React.FC<CariObatSalesModalProps> = ({
         }
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, infoModalOpen, isBatchModalOpen, items, selectedProduct]);
 
