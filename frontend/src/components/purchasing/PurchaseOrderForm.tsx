@@ -178,27 +178,31 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
   };
   const applyDefaultPrice = () => {
     if (!cheap) return;
+    const rowIdx = cheap.idx;
     const p = cheap.defaultPrice;
     setItems((prev) =>
       prev.map((row, i) => {
-        if (i !== cheap.idx) return row;
+        if (i !== rowIdx) return row;
         const base = row.qty * p;
         return { ...row, unit_price: p, line_total: Math.max(0, base - (base * (row.discount_percent || 0)) / 100) };
       })
     );
     setCheap(null);
+    focusRowQty(rowIdx);
   };
   const applyCheapest = (r: CheapestRow) => {
     if (!cheap) return;
+    const rowIdx = cheap.idx;
     const p = r.unit_price ?? r.base_price;
     setItems((prev) =>
       prev.map((row, i) => {
-        if (i !== cheap.idx) return row;
+        if (i !== rowIdx) return row;
         const base = row.qty * p;
         return { ...row, unit_price: p, supplier_id: r.supplier_id, supplier_name: r.supplier_name, line_total: Math.max(0, base - (base * (row.discount_percent || 0)) / 100) };
       })
     );
     setCheap(null);
+    focusRowQty(rowIdx);
   };
 
   // Isi otomatis dari halaman Usulan Pembelian
@@ -2849,7 +2853,11 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
           rows={cheap.rows}
           currentSupplierId={cheap.supplierId}
           onUse={applyCheapest}
-          onClose={() => setCheap(null)}
+          onClose={() => {
+            const rowIdx = cheap.idx;
+            setCheap(null);
+            focusRowQty(rowIdx);
+          }}
           defaultPrice={cheap.defaultPrice}
           defaultUnit={cheap.unitName}
           onUseDefault={applyDefaultPrice}
