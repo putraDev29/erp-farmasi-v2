@@ -40,6 +40,7 @@ import { CurrencyInput } from "@/components/common/CurrencyInput";
 import { CariSupplierModal } from "./CariSupplierModal";
 import { CariItemModal } from "./CariItemModal";
 import { HargaJualModal } from "./HargaJualModal";
+import { CheapestPricePopup, type CheapestRow } from "./CheapestPricePopup";
 import { DetailItemModal } from "./DetailItemModal";
 import { InlineItemSearchRow, focusInlineItemSearch, focusRowQty, focusRowUnitOrNext } from "@/components/common/InlineItemSearchRow";
 import { IncludeBiayaModal } from "./IncludeBiayaModal";
@@ -167,6 +168,68 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   };
   const [isPbfDocModalOpen, setIsPbfDocModalOpen] = useState(false);
   const [pbfDocCount, setPbfDocCount] = useState(0);
+
+  // Popup history harga beli per supplier (muncul saat item dipilih atau klik Cek harga termurah)
+  const [cheap, setCheap] = useState<{
+    idx: number;
+    productId: string;
+    unitId: string;
+    name: string;
+    rows: CheapestRow[];
+    defaultPrice: number;
+    unitName: string;
+  } | null>(null);
+  const showCheapest = async (
+    idx: number,
+    row: { product_id: string; unit_id: string; code: string; name: string },
+    manual = false
+  ) => {
+    try {
+      const res = await api.get(
+        `/purchases/cheapest-price?product_id=${row.product_id}&unit_id=${row.unit_id || ""}`
+      );
+      const d = res.data?.data || {};
+      setCheap({
+        idx,
+        productId: row.product_id,
+        unitId: row.unit_id || "",
+        name: `${row.code} - ${row.name}`,
+        rows: d.rows || [],
+        defaultPrice: Number(d.default_price) || 0,
+        unitName: d.unit_name || "",
+      });
+    } catch {
+      if (manual) alert("Gagal mengambil history harga pembelian");
+    }
+  };
+  const applyDefaultPrice = () => {
+    if (!cheap) return;
+    const rowIdx = cheap.idx;
+    const p = cheap.defaultPrice;
+    setItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== rowIdx) return row;
+        const base = row.qty * p;
+        return { ...row, unit_price: p, line_total: Math.max(0, base - (base * (row.discount_percent || 0)) / 100) };
+      })
+    );
+    setCheap(null);
+    focusRowQty(rowIdx);
+  };
+  const applyCheapest = (r: CheapestRow) => {
+    if (!cheap) return;
+    const rowIdx = cheap.idx;
+    const p = r.unit_price ?? r.base_price;
+    setItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== rowIdx) return row;
+        const base = row.qty * p;
+        return { ...row, unit_price: p, line_total: Math.max(0, base - (base * (row.discount_percent || 0)) / 100) };
+      })
+    );
+    setCheap(null);
+    focusRowQty(rowIdx);
+  };
 
   // Persistent / Draft Purchase Invoice ID for linking documents before creation
   const [draftInvoiceId] = useState<string>(() => {
@@ -618,6 +681,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       setItems(updated);
       setSelectedRowIndex(existingIndex);
       focusRowQty(existingIndex);
+      if (!isVerifiedByAdmin) showCheapest(existingIndex, updated[existingIndex]);
     } else {
       const price = Number(product.purchase_price || 0);
       const defaultUnit =
@@ -644,6 +708,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       setItems([...items, newItem]);
       setSelectedRowIndex(items.length);
       focusRowQty(items.length);
+      if (!isVerifiedByAdmin) showCheapest(items.length, newItem);
     }
   };
 
@@ -1522,6 +1587,18 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                             }}
                             className="w-full px-1 py-0.5 text-right font-mono bg-transparent hover:bg-white focus:bg-white border border-transparent hover:border-slate-300 focus:border-sky-500 rounded text-slate-900 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                           />
+                          {!isVerifiedByAdmin && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                showCheapest(idx, it, true);
+                              }}
+                              className="block w-full text-right text-[10px] font-sans font-semibold text-emerald-700 hover:underline"
+                            >
+                              Cek harga termurah
+                            </button>
+                          )}
                         </td>
                         <td className="py-0.5 px-1.5 text-right font-mono border-r border-slate-200">
                           {Number(it.discount_percent || 0).toFixed(2)}
@@ -2872,6 +2949,25 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {cheap && (
+        <CheapestPricePopup
+          key={`${cheap.idx}-${cheap.productId}`}
+          productId={cheap.productId}
+          unitId={cheap.unitId}
+          productName={cheap.name}
+          rows={cheap.rows}
+          currentSupplierId={selectedSupplier?.id || ""}
+          onUse={applyCheapest}
+          onClose={() => {
+            const rowIdx = cheap.idx;
+            setCheap(null);
+            focusRowQty(rowIdx);
+          }}
+          defaultPrice={cheap.defaultPrice}
+          defaultUnit={cheap.unitName}
+          onUseDefault={applyDefaultPrice}
+        />
       )}
     </div>
   );
