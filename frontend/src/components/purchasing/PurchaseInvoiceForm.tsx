@@ -39,6 +39,7 @@ import { api, formatCurrency, formatDate } from "@/lib/api";
 import { CurrencyInput } from "@/components/common/CurrencyInput";
 import { CariSupplierModal } from "./CariSupplierModal";
 import { CariItemModal } from "./CariItemModal";
+import { HargaJualModal } from "./HargaJualModal";
 import { DetailItemModal } from "./DetailItemModal";
 import { InlineItemSearchRow, focusInlineItemSearch, focusRowQty, focusRowUnitOrNext } from "@/components/common/InlineItemSearchRow";
 import { IncludeBiayaModal } from "./IncludeBiayaModal";
@@ -2304,43 +2305,24 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       />
 
       {/* MODAL 6: HARGA JUAL */}
-      {isHargaJualModalOpen && selectedItemRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-2xs p-3">
-          <div className="bg-white rounded-lg shadow-xl border border-slate-300 w-full max-w-sm overflow-hidden text-xs">
-            <div className="px-3.5 py-2 border-b border-slate-200 flex justify-between items-center bg-slate-50">
-              <span className="font-bold text-slate-800">Daftar Harga Jual Produk</span>
-              <button
-                type="button"
-                onClick={() => setIsHargaJualModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="p-3.5 space-y-2">
-              <div className="font-semibold text-slate-800">{selectedItemRow.name}</div>
-              <div className="grid grid-cols-2 gap-2 text-slate-600">
-                <div>Harga Pokok (Beli):</div>
-                <div className="font-mono text-right font-medium">
-                  {formatCurrency(selectedItemRow.unit_price)}
-                </div>
-                <div>Harga Jual Utama:</div>
-                <div className="font-mono text-right font-bold text-emerald-700">
-                  {formatCurrency(selectedItemRow.selling_price || 0)}
-                </div>
-              </div>
-            </div>
-            <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setIsHargaJualModalOpen(false)}
-                className="px-3 py-1 bg-white border border-slate-300 rounded text-slate-700 text-xs hover:bg-slate-100"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
+      {isHargaJualModalOpen && selectedItemRow && selectedRowIndex !== null && (
+        <HargaJualModal
+          isOpen={isHargaJualModalOpen}
+          onClose={() => setIsHargaJualModalOpen(false)}
+          productId={selectedItemRow.product_id}
+          productName={selectedItemRow.name}
+          unitId={selectedItemRow.unit_id}
+          unitName={selectedItemRow.unit_name}
+          purchasePrice={selectedItemRow.unit_price || 0}
+          currentSellingPrice={selectedItemRow.selling_price || 0}
+          onSaved={(newPrice) => {
+            setItems((prev) =>
+              prev.map((row, idx) =>
+                idx === selectedRowIndex ? { ...row, selling_price: newPrice } : row
+              )
+            );
+          }}
+        />
       )}
 
       {/* MODAL 7: INFO ROW */}

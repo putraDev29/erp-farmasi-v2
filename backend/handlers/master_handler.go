@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -595,6 +596,151 @@ func (h *MasterHandler) UpdateProduct(c *gin.Context) {
 		return
 	}
 	utils.SendSuccess(c, "Produk berhasil diperbarui", payload)
+}
+
+// UpdateProductSellingPrice memperbarui harga jual dan persentase margin produk (serta level harga 1..6) dari transaksi pembelian/PO.
+func (h *MasterHandler) UpdateProductSellingPrice(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		utils.SendError(c, http.StatusBadRequest, "ID tidak valid", err.Error())
+		return
+	}
+	type tierInput struct {
+		TierIndex     int     `json:"tier_index"`
+		MarkupPercent float64 `json:"markup_percent"`
+		Price         float64 `json:"price"`
+	}
+	var req struct {
+		UnitID        string      `json:"unit_id"`
+		MarkupPercent float64     `json:"markup_percent"`
+		SellingPrice  float64     `json:"selling_price"`
+		Tiers         []tierInput `json:"tiers"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Data harga jual tidak valid", err.Error())
+		return
+	}
+	if math.IsNaN(req.SellingPrice) || math.IsInf(req.SellingPrice, 0) || req.SellingPrice < 0 ||
+		math.IsNaN(req.MarkupPercent) || math.IsInf(req.MarkupPercent, 0) || req.MarkupPercent < 0 {
+		utils.SendError(c, http.StatusBadRequest, "Harga jual dan persentase harus bernilai 0 atau positif", nil)
+		return
+	}
+	for _, t := range req.Tiers {
+		if t.TierIndex < 1 || t.TierIndex > 6 || math.IsNaN(t.Price) || t.Price < 0 || math.IsNaN(t.MarkupPercent) || t.MarkupPercent < 0 {
+			utils.SendError(c, http.StatusBadRequest, "Data level harga tidak valid", nil)
+			return
+		}
+		if t.TierIndex == 1 && (t.Price > 0 || t.MarkupPercent > 0) {
+			req.SellingPrice = t.Price
+			req.MarkupPercent = t.MarkupPercent
+		}
+	}
+
+	companyID := c.MustGet("company_id").(uuid.UUID)
+	var product models.Product
+	if err := database.DB.Where("id = ? AND company_id = ?", id, companyID).First(&product).Error; err != nil {
+		utils.SendError(c, http.StatusNotFound, "Produk tidak ditemukan", err.Error())
+		return
+	}
+
+	unitIDStr := strings.TrimSpace(req.UnitID)
+	isBase := unitIDStr == "" || (product.BaseUnitID != nil && unitIDStr == product.BaseUnitID.String())
+	var targetUnitID uuid.UUID
+	if isBase && product.BaseUnitID != nil {
+		targetUnitID = *product.BaseUnitID
+	} else if unitIDStr != "" {
+		parsedUID, err := uuid.Parse(unitIDStr)
+		if err != nil {
+			utils.SendError(c, http.StatusBadRequest, "Satuan tidak valid", nil)
+			return
+		}
+		targetUnitID = parsedUID
+	}
+
+	err = database.DB.Transaction(func(tx *gorm.DB) error {
+		if isBase {
+			if err := tx.Model(&models.Product{}).Where("id = ? AND company_id = ?", id, companyID).Updates(map[string]any{
+				"selling_price":  req.SellingPrice,
+				"markup_percent": req.MarkupPercent,
+			}).Error; err != nil {
+				return err
+			}
+		} else {
+			var conv models.UnitConversion
+			if err := tx.Where("product_id = ? AND from_unit_id = ?", id, targetUnitID).First(&conv).Error; err != nil {
+				if err := tx.Model(&models.Product{}).Where("id = ? AND company_id = ?", id, companyID).Updates(map[string]any{
+					"selling_price":  req.SellingPrice,
+					"markup_percent": req.MarkupPercent,
+				}).Error; err != nil {
+					return err
+				}
+			} else {
+				if err := tx.Model(&models.UnitConversion{}).Where("id = ?", conv.ID).Updates(map[string]any{
+					"selling_price":  req.SellingPrice,
+					"markup_percent": req.MarkupPercent,
+				}).Error; err != nil {
+					return err
+				}
+				if product.SellingPrice <= 0 && conv.Multiplier > 0 {
+					baseSell := math.Round((req.SellingPrice/conv.Multiplier)*100) / 100
+					if err := tx.Model(&models.Product{}).Where("id = ? AND company_id = ?", id, companyID).Updates(map[string]any{
+						"selling_price":  baseSell,
+						"markup_percent": req.MarkupPercent,
+					}).Error; err != nil {
+						return err
+					}
+				}
+			}
+		}
+
+		if len(req.Tiers) > 0 && targetUnitID != uuid.Nil {
+			for _, t := range req.Tiers {
+				var existing models.ProductPrice
+				findErr := tx.Where("product_id = ? AND unit_id = ? AND price_type = 'LEVEL' AND tier_index = ?", id, targetUnitID, t.TierIndex).First(&existing).Error
+				if t.Price <= 0 && t.MarkupPercent <= 0 {
+					if findErr == nil {
+						if err := tx.Delete(&existing).Error; err != nil {
+							return err
+						}
+					}
+					continue
+				}
+				if findErr == nil {
+					if err := tx.Model(&existing).Updates(map[string]any{
+						"price":          t.Price,
+						"markup_percent": t.MarkupPercent,
+					}).Error; err != nil {
+						return err
+					}
+				} else {
+					np := models.ProductPrice{
+						ProductID:     id,
+						UnitID:        targetUnitID,
+						PriceType:     "LEVEL",
+						TierIndex:     t.TierIndex,
+						MinQty:        1,
+						MarkupPercent: t.MarkupPercent,
+						Price:         t.Price,
+					}
+					if err := tx.Create(&np).Error; err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		utils.SendError(c, http.StatusBadRequest, "Gagal memperbarui harga jual", err.Error())
+		return
+	}
+
+	utils.SendSuccess(c, "Harga jual berhasil diperbarui", gin.H{
+		"id":             id,
+		"unit_id":        unitIDStr,
+		"selling_price":  req.SellingPrice,
+		"markup_percent": req.MarkupPercent,
+	})
 }
 
 func (h *MasterHandler) DeleteProduct(c *gin.Context) {

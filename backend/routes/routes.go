@@ -190,6 +190,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			protected.POST("/products", masterHandler.CreateProduct)
 			protected.POST("/products/upload", masterHandler.UploadProductImage)
 			protected.PUT("/products/:id", masterHandler.UpdateProduct)
+			protected.PATCH("/products/:id/selling-price", masterHandler.UpdateProductSellingPrice)
 			protected.DELETE("/products/:id", masterHandler.DeleteProduct)
 
 			protected.GET("/categories", masterHandler.GetCategories)

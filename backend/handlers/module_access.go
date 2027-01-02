@@ -89,6 +89,7 @@ var apiRules = []apiRule{
 	{pat: "/products/weights", read: m("Daftar Item"), write: m("Daftar Item"), act: "edit"},
 	{pat: "/products/barcode-import", write: m("Daftar Item", "Item Baru"), act: "create"},
 	{pat: "/products/upload", write: m("Daftar Item", "Item Baru"), act: "open"},
+	{pat: "/products/:id/selling-price", write: m("Daftar Item", "Item Baru", "Pesanan Pembelian", "Pembelian")},
 	{pat: "/products", anyR: true, write: m("Daftar Item", "Item Baru")},
 	{pat: "/categories", anyR: true, write: m("Jenis")},
 	{pat: "/sub-categories", anyR: true, write: m("Jenis")},

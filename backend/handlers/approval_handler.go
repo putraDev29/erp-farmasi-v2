@@ -123,6 +123,64 @@ var approvalRules = map[string]approvalRule{
 	"DELETE /inventory/transfer-orders/:id":            {scope: "stock", action: "Hapus Pesanan Transfer", table: "item_transfer_orders", doc: "order_no", party: "-"},
 	"DELETE /inventory/initial-stock/:id":              {scope: "stock", action: "Hapus Stok Awal", table: "initial_stock_entries", doc: "doc_no", party: "-"},
 	"DELETE /inventory/opname/:id":                     {scope: "stock", action: "Batalkan Stok Opname", table: "stock_opnames", doc: "opname_no", party: "-"},
+	"PATCH /products/:id/selling-price":                  {scope: "products", action: "Ubah Harga Jual & Margin", table: "products", doc: "name", party: "-"},
+}
+
+func productPriceApprovalCheck(id uuid.UUID, req map[string]interface{}) (skip bool, oldPrice, oldPct, newPrice, newPct float64) {
+	var p struct {
+		BaseUnitID    *uuid.UUID
+		SellingPrice  float64
+		MarkupPercent float64
+	}
+	database.DB.Raw("SELECT base_unit_id, selling_price, markup_percent FROM products WHERE id = ? AND deleted_at IS NULL", id).Scan(&p)
+	oldPrice, oldPct = p.SellingPrice, p.MarkupPercent
+	var targetUnitID *uuid.UUID = p.BaseUnitID
+	if uidStr := strings.TrimSpace(rowStr(req, "unit_id")); uidStr != "" && (p.BaseUnitID == nil || uidStr != p.BaseUnitID.String()) {
+		if uid, err := uuid.Parse(uidStr); err == nil {
+			targetUnitID = &uid
+			var c struct {
+				SellingPrice  float64
+				MarkupPercent float64
+			}
+			database.DB.Raw("SELECT selling_price, markup_percent FROM unit_conversions WHERE product_id = ? AND from_unit_id = ? AND deleted_at IS NULL LIMIT 1", id, uid).Scan(&c)
+			if c.SellingPrice > 0 || c.MarkupPercent > 0 {
+				oldPrice, oldPct = c.SellingPrice, c.MarkupPercent
+			}
+		}
+	}
+	newPrice = rowNum(req, "selling_price")
+	newPct = rowNum(req, "markup_percent")
+	if oldPrice <= 0 || oldPct <= 0 {
+		return true, oldPrice, oldPct, newPrice, newPct
+	}
+	if tiers, ok := req["tiers"].([]interface{}); ok && len(tiers) > 0 && targetUnitID != nil {
+		var rows []struct {
+			TierIndex     int
+			Price         float64
+			MarkupPercent float64
+		}
+		database.DB.Raw("SELECT tier_index, price, markup_percent FROM product_prices WHERE product_id = ? AND unit_id = ? AND price_type = 'LEVEL' AND deleted_at IS NULL", id, *targetUnitID).Scan(&rows)
+		oldMap := map[int][2]float64{}
+		for _, r := range rows {
+			oldMap[r.TierIndex] = [2]float64{r.Price, r.MarkupPercent}
+		}
+		for _, rawT := range tiers {
+			t, _ := rawT.(map[string]interface{})
+			ti := int(rowNum(t, "tier_index"))
+			np, nm := rowNum(t, "price"), rowNum(t, "markup_percent")
+			op, om := oldMap[ti][0], oldMap[ti][1]
+			if ti == 1 && op == 0 && om == 0 {
+				op, om = oldPrice, oldPct
+			}
+			if math.Abs(np-op) >= 0.01 || math.Abs(nm-om) >= 0.01 {
+				return false, oldPrice, oldPct, newPrice, newPct
+			}
+		}
+	}
+	if math.Abs(newPrice-oldPrice) < 0.01 && math.Abs(newPct-oldPct) < 0.01 {
+		return true, oldPrice, oldPct, newPrice, newPct
+	}
+	return false, oldPrice, oldPct, newPrice, newPct
 }
 
 func rowStr(row map[string]interface{}, k string) string {
@@ -214,6 +272,12 @@ func RequireApproval() gin.HandlerFunc {
 			c.Next() // pencairan BG/Cek: alur biasa
 			return
 		}
+		if rule.table == "products" {
+			if skip, _, _, _, _ := productPriceApprovalCheck(id, req); skip {
+				c.Next() // belum ada harga jual/persentase atau tidak ada perubahan
+				return
+			}
+		}
 
 		var raw string
 		database.DB.Raw("SELECT to_jsonb(t)::text FROM "+rule.table+" t WHERE id = ? AND company_id = ? AND deleted_at IS NULL", id, companyID).Scan(&raw)
@@ -230,7 +294,7 @@ func RequireApproval() gin.HandlerFunc {
 				scope = "orders" // belum dikirim ke supplier
 			}
 		}
-		if !contains(scopes, scope) {
+		if rule.table != "products" && !contains(scopes, scope) {
 			c.Next()
 			return
 		}
@@ -471,6 +535,10 @@ func describeChanges(method string, rule approvalRule, id uuid.UUID, row, req ma
 	}
 	if rule.bgCancel {
 		return "Status BG/Cek menjadi " + strings.ReplaceAll(strings.ToUpper(fmt.Sprint(req["check_status"])), "_", " ")
+	}
+	if rule.table == "products" {
+		_, oldP, oldM, newP, newM := productPriceApprovalCheck(id, req)
+		return fmt.Sprintf("Harga Jual: Rp %s -> Rp %s; Margin: %s%% -> %s%%", trimNum(oldP), trimNum(newP), trimNum(oldM), trimNum(newM))
 	}
 	var out []string
 	if rule.items != "" {

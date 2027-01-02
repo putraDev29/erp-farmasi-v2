@@ -22,6 +22,7 @@ import { DokumenSPModal } from "./DokumenSPModal";
 import { SearchableAccountSelect } from "@/components/common/SearchableAccountSelect";
 import { UploadDokumenPBFModal } from "./UploadDokumenPBFModal";
 import { CheapestPricePopup, type CheapestRow } from "./CheapestPricePopup";
+import { HargaJualModal } from "./HargaJualModal";
 import { useSPTypes, spTypeOptions } from "@/lib/spTypes";
 import { NotaDiscountModeToggle, NotaDiscountMode, inferNotaDiscountMode } from "@/components/common/NotaDiscountModeToggle";
 import { ItemSortHeader, useItemSortOrder } from "@/components/common/ItemSortHeader";
@@ -2243,63 +2244,24 @@ export const PurchaseOrderForm: React.FC<PurchaseOrderFormProps> = ({
       />
 
       {/* MODAL 4: HARGA JUAL */}
-      {isHargaJualModalOpen && selectedItemRow && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 p-4 max-w-sm w-full space-y-3">
-            <div className="flex items-center justify-between border-b pb-2">
-              <h3 className="font-bold text-slate-800 text-sm">Daftar Harga Jual</h3>
-              <button
-                type="button"
-                onClick={() => setIsHargaJualModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-2 text-xs">
-              <p className="font-semibold text-slate-800">{selectedItemRow.name}</p>
-              <div className="border border-slate-200 rounded overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-100 border-b border-slate-200 font-semibold text-slate-700">
-                    <tr>
-                      <th className="p-2">Level / Satuan</th>
-                      <th className="p-2 text-right">Harga Jual</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="border-b">
-                      <td className="p-2">Harga Standar Kasir</td>
-                      <td className="p-2 text-right font-mono font-bold text-emerald-700">
-                        {formatCurrency(selectedItemRow.selling_price || 0)}
-                      </td>
-                    </tr>
-                    <tr className="border-b">
-                      <td className="p-2">Harga Grosir / Partai</td>
-                      <td className="p-2 text-right font-mono font-bold text-sky-700">
-                        {formatCurrency((selectedItemRow.selling_price || 0) * 0.95)}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="p-2">Harga Reseller / Member</td>
-                      <td className="p-2 text-right font-mono font-bold text-purple-700">
-                        {formatCurrency((selectedItemRow.selling_price || 0) * 0.92)}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setIsHargaJualModalOpen(false)}
-                className="px-4 py-1.5 bg-slate-800 text-white rounded font-medium text-xs hover:bg-slate-900"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
+      {isHargaJualModalOpen && selectedItemRow && selectedRowIndex !== null && (
+        <HargaJualModal
+          isOpen={isHargaJualModalOpen}
+          onClose={() => setIsHargaJualModalOpen(false)}
+          productId={selectedItemRow.product_id}
+          productName={selectedItemRow.name}
+          unitId={selectedItemRow.unit_id}
+          unitName={selectedItemRow.unit_name}
+          purchasePrice={selectedItemRow.unit_price || 0}
+          currentSellingPrice={selectedItemRow.selling_price || 0}
+          onSaved={(newPrice) => {
+            setItems((prev) =>
+              prev.map((row, idx) =>
+                idx === selectedRowIndex ? { ...row, selling_price: newPrice } : row
+              )
+            );
+          }}
+        />
       )}
 
       {/* MODAL 5: INFORMASI ROW */}
